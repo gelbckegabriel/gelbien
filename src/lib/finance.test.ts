@@ -16,6 +16,7 @@ import {
   topMerchants,
   recentAverages,
   runway,
+  runwayCost,
   subscriptionTotals,
   suggestBudget,
   suggestFromHistory,
@@ -227,11 +228,20 @@ describe("trend, year matrix, subscriptions and runway", () => {
     expect(totals.trialMonthly).toBe(15);
   });
 
-  it("computes runway from net burn (spreadsheet: reserve ÷ burn)", () => {
-    expect(runway(20000, 3000, 5000).sustainable).toBe(true);
-    const r = runway(20000, 6000, 5000);
-    expect(r.sustainable).toBe(false);
-    expect(r.months).toBe(20);
+  it("measures the runway against the budget plus a margin, not the months' swings", () => {
+    const ds = dataset([tx({ date: "2026-08-10", amount: 9000, category: "Groceries" }), tx({ date: "2026-09-10", amount: 1000, category: "Groceries" })], {
+      budgets: [{ month: "default", category: "Groceries", amount: 2000 }],
+    });
+    expect(runwayCost(ds, "2026-10")).toEqual({ monthly: 2200, planned: true });
+    // without a budget: what the last full months averaged
+    expect(runwayCost({ ...ds, budgets: [] }, "2026-10")).toEqual({ monthly: 5000, planned: false });
+  });
+
+  it("computes runway as the months of that cost the reserve covers, whatever the income", () => {
+    expect(runway(20000, 4000)).toBe(5);
+    // money owed on cards beyond what's in the bank covers nothing
+    expect(runway(-1500, 4000)).toBe(0);
+    expect(runway(20000, 0)).toBeNull();
   });
 });
 

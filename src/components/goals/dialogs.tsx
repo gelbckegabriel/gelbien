@@ -347,8 +347,22 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
     onClose();
   };
 
-  const remove = () => {
-    if (!account || !window.confirm(t("acc.deleteConfirm"))) return;
+  const remove = async () => {
+    if (!account || saving) return;
+    // With balances from before today it's closed instead, like a category in use: deleting would take
+    // its balances out of every past month's net worth. Once closed, deleting erases it for good.
+    if (!account.archived && ds.balances.some((b) => b.accountId === account.id && b.date < todayISO())) {
+      if (!window.confirm(t("acc.closeInstead"))) return;
+      const writes = [
+        mutate.save({ op: "upsertAccount", account: { ...account, archived: true } }),
+        mutate.save({ op: "saveBalances", balances: [{ accountId: account.id, date: todayISO(), balance: 0 }] }),
+      ];
+      if (!(await run(() => Promise.all(writes)))) return;
+      toast.success(t("acc.closed"));
+      onClose();
+      return;
+    }
+    if (!window.confirm(t("acc.deleteConfirm"))) return;
     mutate.mutate({ op: "deleteAccount", id: account.id });
     toast(t("acc.deleted"));
     onClose();

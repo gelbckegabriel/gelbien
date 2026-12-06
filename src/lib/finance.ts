@@ -383,10 +383,25 @@ export function recentAverages(ds: Dataset, month: string, n = 3) {
   };
 }
 
-export function runway(reserve: number, avgSpend: number, netIncome: number) {
-  const burn = avgSpend - netIncome;
-  if (burn <= 0) return { sustainable: true as const, months: Infinity, burn: 0 };
-  return { sustainable: false as const, months: reserve / burn, burn };
+/**
+ * How many months the reserve would cover a month's cost (see runwayCost) if your income stopped: the
+ * yardstick for an emergency fund (three to six months is the usual advice). null with no cost to measure by.
+ */
+export function runway(reserve: number, monthly: number): number | null {
+  return monthly > 0 ? Math.max(0, reserve) / monthly : null;
+}
+
+/** Plans run a little optimistic: the runway counts on the budget plus this share. */
+export const RUNWAY_MARGIN = 0.1;
+
+/**
+ * What a month costs, for the runway: the budget (category limits and commitments) plus a margin — steadier
+ * than actual months, which swing with one-offs. Without a budget, the average of the last full months.
+ */
+export function runwayCost(ds: Dataset, month: string, s = summarizeMonth(ds, month)) {
+  return s.budgetTotal > 0
+    ? { monthly: round2(s.budgetTotal * (1 + RUNWAY_MARGIN)), planned: true }
+    : { monthly: recentAverages(ds, month).spent, planned: false };
 }
 
 export function projection(ds: Dataset, month: string, start: number, horizon = 12) {

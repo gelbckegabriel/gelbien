@@ -128,6 +128,17 @@ body {
   background: linear-gradient(135deg, var(--color-gold-bright), var(--color-gold) 50%, var(--color-gold-deep));
 }
 
+/* a bar's gold: lit from above, so a long thin bar reads as one bar rather than a fade */
+.gold-bar {
+  background: linear-gradient(180deg, var(--color-gold-bright), var(--color-gold) 55%, #b8933f);
+  box-shadow: inset 0 1px 0 #ffffff59;
+}
+
+/* money already spoken for (bills still due): gold, striped */
+.gold-hatch {
+  background: repeating-linear-gradient(135deg, #d9b45f70 0 3px, #d9b45f1c 3px 7px);
+}
+
 .card {
   background: linear-gradient(180deg, #16161a, var(--color-surface));
   border: 1px solid var(--color-line);

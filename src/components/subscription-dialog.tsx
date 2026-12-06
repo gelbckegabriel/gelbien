@@ -165,18 +165,16 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
         )}
         {/* Monthly bills repeat on a day of the month; longer (or weekly) cycles need one known charge date */}
         {s.cycle === "monthly" ? (
-          <Field label={t("budget.subs.day")}>
-            <Input
-              type="number"
-              min={1}
-              max={31}
-              inputMode="numeric"
-              value={s.billingDay ?? ""}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                set({ billingDay: n >= 1 && n <= 31 ? Math.round(n) : null });
-              }}
-            />
+          <Field label={t("budget.subs.day")} htmlFor="sub-day">
+            {/* a native select: a scroll wheel on phones */}
+            <Select id="sub-day" value={s.billingDay ?? ""} onChange={(e) => set({ billingDay: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">—</option>
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  {t("ci.dayN", { day: d })}
+                </option>
+              ))}
+            </Select>
           </Field>
         ) : (
           <Field label={t("budget.subs.nextCharge")} hint={t("budget.subs.nextChargeHint")}>

@@ -18,14 +18,13 @@ import { GoalsSnapshot } from "@/components/dashboard/goals-snapshot";
 import { Hero } from "@/components/dashboard/hero";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { ReviewPrompt } from "@/components/month-review";
-import { Insights } from "@/components/dashboard/insights";
 import { Commitments } from "@/components/plans/commitments";
 import { TopMerchants } from "@/components/dashboard/merchants";
 import { Button } from "@/components/ui/button";
 import { Card, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { Delta, EmptyState } from "@/components/ui/misc";
-import { monthForecast, recentAverages, runway, subscriptionTotals, summarizeMonth, yearMatrix } from "@/lib/finance";
+import { effectiveBudget, expectedPace, monthForecast, runway, runwayCost, RUNWAY_MARGIN, subscriptionTotals, summarizeMonth, yearMatrix } from "@/lib/finance";
 import { committedBills } from "@/lib/bills";
 import { commitments } from "@/lib/plans";
 import { accountsReserve } from "@/lib/goals";
@@ -34,7 +33,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, round2, todayISO } from "@/lib/utils";
+import { addMonths, daysInMonth, round2, todayISO } from "@/lib/utils";
 
 export default function DashboardPage() {
   const ds = useDataset().data as Dataset;
@@ -47,27 +46,33 @@ export default function DashboardPage() {
   const wide = useMediaQuery("(min-width: 768px)");
 
   // the month's numbers, worked out once per change of data or month — not on every render
-  const { s, prev, subs, year, reserve, run, bills, forecast, hasPlans } = useMemo(() => {
+  const { s, prev, subs, year, reserve, run, runPlanned, bills, forecast, planToday, hasPlans } = useMemo(() => {
     const s = summarizeMonth(ds, month);
-    // the reserve is what's across the accounts (Goals), not a number typed in by hand
-    const reserve = accountsReserve(ds);
     const today = todayISO();
+    // the reserve is what's across the accounts (Goals), not a number typed in by hand — at the end of
+    // the month shown, or today for this one
+    const end = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+    const reserve = accountsReserve(ds, end < today ? end : today);
+    const cost = runwayCost(ds, month, s);
     return {
       s,
       prev: summarizeMonth(ds, addMonths(month, -1)),
       subs: subscriptionTotals(ds.subscriptions),
       year: yearMatrix(ds, Number(month.slice(0, 4))),
       reserve,
-      run: runway(reserve ?? 0, recentAverages(ds, month).spent, s.income.net),
+      // months of the budget (and a margin) it would cover if the income stopped
+      run: reserve === null ? null : runway(reserve, cost.monthly),
+      runPlanned: cost.planned,
       // bills this month with nothing logged yet — taken out of what's left to spend
       bills: round2(committedBills(ds, month, today, skipped).reduce((a, c) => a + c.sub.amount, 0)),
       // where this month is heading (the current month only)
       forecast: monthForecast(ds, month, today, skipped),
+      // where the planned pace (the pace chart's) is by today: the hero's coin
+      planToday: s.isCurrent ? (expectedPace(ds, month, effectiveBudget(ds.budgets, month).lines, today)[s.elapsed - 1] ?? null) : null,
       // installments and loans still being paid: their card shows only while there are some
       hasPlans: commitments(ds).lines.length > 0,
     };
   }, [ds, month, skipped]);
-  const noReserve = reserve === null && !run.sustainable;
   const change = (a: number, b: number) => (b ? (a - b) / Math.abs(b) : NaN);
 
   return (
@@ -78,10 +83,9 @@ export default function DashboardPage() {
       {/* Every row is one grid row whose height comes from a "natural" block (text, lists, tiles);
           the cards beside it stretch to that height and their charts grow to fill it — no gaps. */}
       <Stagger className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 lg:col-span-8">
-          <Hero s={s} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} />
-          {/* four across, except beside the insights on a laptop (lg), where four would be too narrow */}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+        <div className="flex flex-col gap-4 lg:col-span-12">
+          <Hero s={s} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatTile
               label={s.saved >= 0 ? t("dash.kpi.saved") : t("dash.kpi.deficit")}
               value={s.income.net > 0 ? s.saved : 0}
@@ -111,9 +115,10 @@ export default function DashboardPage() {
             />
             <StatTile
               label={t("dash.kpi.runway")}
-              value={run.sustainable || noReserve ? 0 : run.months}
-              format={(n) => (run.sustainable ? "∞" : noReserve ? "—" : t("dash.kpi.runwayValue", { n: f.num(n) }))}
-              tone={run.sustainable ? "good" : !noReserve && run.months < 6 ? "bad" : undefined}
+              value={run ?? 0}
+              // rounded down: 2.97 months isn't three
+              format={(n) => (run === null ? "—" : t("dash.kpi.runwayValue", { n: f.num(Math.floor(n * 10) / 10) }))}
+              tone={run === null ? undefined : run < 3 ? "bad" : run < 6 ? "warn" : "good"}
               icon={<ShieldCheck className="h-4 w-4" />}
               detail={
                 reserve === null
@@ -125,7 +130,10 @@ export default function DashboardPage() {
                         </Link>
                       ),
                     }
-                  : { label: run.sustainable ? t("dash.kpi.reserveSustainable") : t("dash.proj.reserve"), value: f.amount(reserve) }
+                  : {
+                      label: runPlanned ? t("dash.kpi.runwayPlan", { pct: f.pct(RUNWAY_MARGIN) }) : t("dash.kpi.runwayAvg"),
+                      value: f.amount(reserve),
+                    }
               }
             />
             <StatTile label={t("dash.kpi.fixed")} value={s.fixed} format={f.amount} icon={<Wallet className="h-4 w-4" />} detail={{ label: t("dash.kpi.variable"), value: f.amount(s.variable) }} />
@@ -152,11 +160,6 @@ export default function DashboardPage() {
             />
           </div>
         </div>
-        {/* Height-bound to the hero + KPI column on desktop; the insight list scrolls inside. */}
-        <div className="relative lg:col-span-4">
-          <Insights ds={ds} month={month} className="h-full lg:absolute lg:inset-0" />
-        </div>
-
         {s.count === 0 ? (
           <Card className="lg:col-span-12">
             <EmptyState
