@@ -3,12 +3,13 @@
 import { CalendarDays, CircleAlert, CircleCheck, Receipt, TrendingUp, Wallet } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
+import { useId } from "react";
 import type { MonthForecast, MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Card } from "../ui/card";
-import { AnimatedNumber, Badge, Delta, fitFont } from "../ui/misc";
+import { AnimatedNumber, Badge, Delta, fitFont, MoneyText } from "../ui/misc";
 
 /**
  * The budget as one capsule: spent (gold, red past the budget), the bills still due (hatched) and what's
@@ -91,6 +92,92 @@ function StatMoney({ value, format }: { value: number; format: (n: number) => st
   return <AnimatedNumber smallCents value={value} format={format} style={{ fontSize: fitFont(format(value), "17px") }} className="block whitespace-nowrap" />;
 }
 
+const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad" } as const;
+
+/**
+ * The bar's budget as a donut, for a phone: spent from the top (amber when heading over, red once over),
+ * then the bills still due, striped; the rest of the ring is what's free.
+ */
+function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number; used: number; tone: keyof typeof TONE_TEXT | null }) {
+  const { f } = useI18n();
+  // unique per donut, and plain: they go in url(#…)
+  const id = useId().replace(/[^\w-]/g, "");
+  const r = 40;
+  const c = 2 * Math.PI * r;
+  const gap = 3;
+  const spent = Math.max(0, s.total);
+  const due = Math.max(0, bills);
+  const scale = Math.max(s.budgetTotal, spent + due);
+  const spentLen = (spent / scale) * c;
+  const dueLen = (due / scale) * c;
+  const stroke = tone === "bad" ? "var(--color-bad)" : tone === "warn" ? "var(--color-warn)" : `url(#${id}-gold)`;
+  return (
+    <div className="relative h-[88px] w-[88px] shrink-0">
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden>
+        <defs>
+          <linearGradient id={`${id}-gold`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#f3d894" />
+            <stop offset="0.5" stopColor="#d9b45f" />
+            <stop offset="1" stopColor="#b8933f" />
+          </linearGradient>
+          <pattern id={`${id}-hatch`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="6" height="6" fill="#d9b45f22" />
+            <rect width="2.5" height="6" fill="#d9b45f88" />
+          </pattern>
+        </defs>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#ffffff0f" strokeWidth="12" />
+        {dueLen > gap * 2 && (
+          <motion.circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            stroke={`url(#${id}-hatch)`}
+            strokeWidth="12"
+            strokeDasharray={`${dueLen - gap * 2} ${c}`}
+            strokeDashoffset={-(spentLen + gap)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.5, duration: 0.4 }}
+          />
+        )}
+        {spentLen > 0 && (
+          <motion.circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            stroke={stroke}
+            strokeWidth="12"
+            strokeDasharray={c}
+            initial={{ strokeDashoffset: c }}
+            animate={{ strokeDashoffset: c - spentLen }}
+            transition={{ type: "spring", stiffness: 60, damping: 18, delay: 0.15 }}
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 grid place-items-center">
+        <AnimatedNumber value={used} format={f.pct} className={cn("text-lg font-semibold", tone === "bad" || tone === "warn" ? TONE_TEXT[tone] : "text-ink")} />
+      </div>
+    </div>
+  );
+}
+
+/** A line of the donut's key: its swatch, what it is, how much */
+function KeyRow({ swatch, label, value, tone }: { swatch?: string; label: string; value: string; tone?: "good" | "bad" }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="flex min-w-0 items-center gap-2 text-ink-2">
+        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-[3px]", swatch ?? "invisible")} />
+        <span className="truncate">{label}</span>
+      </span>
+      <span className={cn("shrink-0 whitespace-nowrap font-medium tabular", tone ? TONE_TEXT[tone] : "text-ink")}>
+        <MoneyText text={value} />
+      </span>
+    </div>
+  );
+}
+
 export function Hero({
   s,
   prevTotal,
@@ -121,24 +208,79 @@ export function Hero({
   const perDay = live ? Math.max(0, left) / s.daysLeft : 0;
   const heading = forecast && forecast.daysLeft > 0 ? forecast.end : null;
 
-  // over budget already, heading over, on track — or, for a closed month, how it ended
+  // over budget already, heading over, on track — or, for a closed month, how it ended (`short`: on a phone)
   const status = !hasBudget
     ? null
     : s.total > s.budgetTotal
-      ? { tone: "bad" as const, icon: <CircleAlert className="h-3.5 w-3.5" />, text: t("dash.overBy", { amount: f.money(s.total - s.budgetTotal) }) }
+      ? { tone: "bad" as const, icon: <CircleAlert className="h-3.5 w-3.5" />, text: t("dash.overBy", { amount: f.money(s.total - s.budgetTotal) }), short: t("dash.hero.statusOver") }
       : heading !== null
         ? heading > s.budgetTotal
-          ? { tone: "warn" as const, icon: <TrendingUp className="h-3.5 w-3.5" />, text: t("dash.hero.headingOver", { amount: f.amount(heading) }) }
-          : { tone: "good" as const, icon: <CircleCheck className="h-3.5 w-3.5" />, text: t("dash.hero.onTrack", { amount: f.amount(heading) }) }
+          ? { tone: "warn" as const, icon: <TrendingUp className="h-3.5 w-3.5" />, text: t("dash.hero.headingOver", { amount: f.amount(heading) }), short: t("dash.hero.statusHeadingOver") }
+          : { tone: "good" as const, icon: <CircleCheck className="h-3.5 w-3.5" />, text: t("dash.hero.onTrack", { amount: f.amount(heading) }), short: t("dash.hero.statusOnTrack") }
         : s.isPast
-          ? { tone: "good" as const, icon: <CircleCheck className="h-3.5 w-3.5" />, text: t("dash.hero.under", { amount: f.money(s.remaining) }) }
+          ? { tone: "good" as const, icon: <CircleCheck className="h-3.5 w-3.5" />, text: t("dash.hero.under", { amount: f.money(s.remaining) }), short: t("dash.hero.statusUnder") }
           : null;
+  const free = live ? left : s.remaining;
 
   return (
     <Card className="p-6 sm:p-7">
       {/* a soft glow from a gradient, not a blur filter: blurred layers flicker as dark boxes on phones while the card repaints */}
       <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-[radial-gradient(circle,#d9b45f2a,transparent_68%)]" />
-      <div className="relative">
+      {/* a phone gets a shorter card: what's spent, then a donut of the budget with its key, then the daily allowance */}
+      {hasBudget && (
+        <div className="relative sm:hidden">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-[15px] font-medium text-ink">
+              {greeting}
+              {name ? `, ${name.split(" ")[0]}` : ""}
+            </p>
+            {status && (
+              <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {status.short}
+              </span>
+            )}
+          </div>
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-ink-3">
+            <span className="gold-bar h-2 w-2 rounded-full" />
+            {t("dash.spentIn", { month: f.monthName(s.month) })}
+          </p>
+          <div className="@container">
+            <AnimatedNumber
+              smallCents
+              value={s.total}
+              format={f.money}
+              style={{ fontSize: fitFont(f.money(s.total), "44px") }}
+              className="mt-0.5 block whitespace-nowrap font-semibold leading-tight tracking-tight text-ink"
+            />
+          </div>
+          <div className="mt-4 flex items-center gap-4">
+            <BudgetDonut s={s} bills={live ? bills : 0} used={used} tone={status?.tone ?? null} />
+            <div className="grid min-w-0 flex-1 gap-2 text-[13px]">
+              {live && <KeyRow swatch="gold-hatch" label={t("dash.hero.billsDueShort")} value={f.money(bills)} />}
+              <KeyRow
+                swatch={free >= 0 ? "border border-good/60" : "bg-bad"}
+                label={free >= 0 ? t("dash.hero.freeShort") : t("dash.hero.overShort")}
+                value={f.money(Math.abs(free))}
+                tone={free >= 0 ? "good" : "bad"}
+              />
+              <KeyRow label={t("dash.hero.budget")} value={f.money(s.budgetTotal)} />
+            </div>
+          </div>
+          {live && (
+            <p className="mt-4 border-t border-line pt-3.5 text-[13px] text-ink-3">
+              {left > 0 ? (
+                <>
+                  <span className="text-[15px] font-semibold text-gold-bright">{f.money(perDay)}</span> {t("dash.hero.aDay", { days: s.daysLeft })}
+                </>
+              ) : (
+                <span className="text-bad">{t("dash.hero.hold", { days: s.daysLeft })}</span>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      <div className={cn("relative", hasBudget && "hidden sm:block")}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p className="text-sm text-ink-3">
             {greeting}
