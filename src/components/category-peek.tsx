@@ -1,0 +1,166 @@
+"use client";
+
+import { motion } from "motion/react";
+import { Popover } from "radix-ui";
+import { REST_COLOR } from "@/lib/defaults";
+import { budgetStatus, subcategorySpend } from "@/lib/finance";
+import { useI18n } from "@/lib/i18n";
+import { growX } from "@/lib/motion";
+import type { Category, Dataset } from "@/lib/types";
+import { cn, round2 } from "@/lib/utils";
+import { CategoryIcon } from "./icons";
+import { STATUS_TONE } from "./ui/misc";
+
+const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad", gold: "text-gold" } as const;
+// the category's own colour, fainter for each smaller subcategory
+const SHADES = ["ff", "c8", "9a", "72", "52", "3a"];
+const TOP = SHADES.length;
+
+/**
+ * A category's icon that opens a small card about its month: what each subcategory took, as one bar
+ * against the limit, and how far over or under the plan it is.
+ */
+export function CategoryPeek({
+  ds,
+  month,
+  category,
+  limit,
+  committed,
+  covered = 0,
+  className,
+}: {
+  ds: Pick<Dataset, "transactions" | "plans" | "settings">;
+  month: string;
+  category: Category;
+  /** the limit as shown on the row (while it's being edited, too) */
+  limit: number;
+  /** installments and loan payments in this category: they're the Commitments line's */
+  committed: number;
+  /** what the month's money in paid of its overspending (coverOverspending) */
+  covered?: number;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={t("budget.peek.open", { category: category.name })}
+        className={cn(
+          "group/peek relative z-10 cursor-pointer rounded-xl outline-none transition-[scale] duration-200 ease-out hover:scale-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60 data-[state=open]:ring-2 data-[state=open]:ring-white/20",
+          className,
+        )}
+      >
+        {/* a little shake on hover says it opens something (the row itself goes to the expenses) */}
+        <span className="block group-hover/peek:motion-safe:animate-wiggle">
+          <CategoryIcon icon={category.icon} color={category.color} />
+        </span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          className="z-50 w-[min(17rem,calc(100vw-1.5rem))] origin-[var(--radix-popover-content-transform-origin)] rounded-2xl border border-line-strong bg-[#16161b] p-3.5 shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
+        >
+          <Popover.Arrow width={14} height={7} className="fill-[#16161b]" />
+          {/* only worked out while it's open */}
+          <PeekBody ds={ds} month={month} category={category} limit={limit} committed={committed} covered={covered} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function PeekBody({
+  ds,
+  month,
+  category,
+  limit,
+  committed,
+  covered,
+}: {
+  ds: Pick<Dataset, "transactions" | "plans" | "settings">;
+  month: string;
+  category: Category;
+  limit: number;
+  committed: number;
+  covered: number;
+}) {
+  const { t, f } = useI18n();
+  const all = subcategorySpend(ds, month, category.name);
+  const spent = round2(all.reduce((a, s) => a + s.amount, 0));
+  const count = all.reduce((a, s) => a + s.count, 0);
+  // refunds bigger than what was spent in a subcategory can't be drawn: listed, not in the bar
+  const shown = all.filter((s) => s.amount > 0);
+  const parts =
+    shown.length > TOP
+      ? [...shown.slice(0, TOP - 1), { name: t("common.rest"), amount: round2(shown.slice(TOP - 1).reduce((a, s) => a + s.amount, 0)), rest: true }]
+      : shown;
+  const listed = [...parts, ...all.filter((s) => s.amount < 0)];
+  const drawn = parts.reduce((a, s) => a + s.amount, 0);
+  const scale = Math.max(limit, drawn, 0.01);
+  const status = budgetStatus(spent, limit, ds.settings.warnAt);
+  const color = (i: number, rest?: boolean) => (rest ? REST_COLOR : `${category.color}${SHADES[i] ?? SHADES[TOP - 1]}`);
+
+  return (
+    <div className="text-xs">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="truncate text-sm font-medium text-ink">{category.name}</p>
+        {limit > 0 ? (
+          <span className={cn("shrink-0 whitespace-nowrap font-medium", TONE_TEXT[STATUS_TONE[status]])}>
+            {spent > limit ? t("budget.peek.over", { amount: f.amount(round2(spent - limit)) }) : t("budget.peek.left", { amount: f.amount(round2(limit - spent)) })}
+          </span>
+        ) : (
+          <span className="shrink-0 whitespace-nowrap text-ink-3">{t("budget.peek.noLimit")}</span>
+        )}
+      </div>
+
+      {listed.length === 0 ? (
+        <p className="mt-2 text-ink-3">{t("budget.peek.nothing", { month: f.monthName(month) })}</p>
+      ) : (
+        <>
+          {/* one bar: each subcategory's share of the limit (or of the spending, past it) */}
+          <div className="relative mt-2.5" role="img" aria-label={t("budget.peek.barLabel", { spent: f.amount(spent), limit: f.amount(limit) })}>
+            <div className="flex h-2 gap-[2px] overflow-hidden rounded-full bg-white/5">
+              {parts.map((s, i) => (
+                <motion.span
+                  key={s.name || "-"}
+                  className="h-full shrink-0 origin-left first:rounded-l-full last:rounded-r-full"
+                  style={{ width: `${(s.amount / scale) * 100}%`, background: color(i, "rest" in s) }}
+                  {...growX(0.08 + i * 0.05, 140, 22)}
+                />
+              ))}
+            </div>
+            {limit > 0 && drawn > limit && (
+              <span aria-hidden className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${(limit / scale) * 100}%` }} />
+            )}
+          </div>
+
+          <ul className="mt-3 space-y-1.5">
+            {listed.map((s, i) => (
+              <li key={`${s.name}|${i}`} className="flex items-center gap-2">
+                <span className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: s.amount > 0 ? color(i, "rest" in s) : "transparent", boxShadow: s.amount > 0 ? undefined : `inset 0 0 0 1px ${category.color}80` }} />
+                <span className={cn("min-w-0 flex-1 truncate", s.name ? "text-ink-2" : "italic text-ink-3")}>{s.name || t("budget.peek.noSub")}</span>
+                <span className={cn("tabular shrink-0 whitespace-nowrap", s.amount < 0 ? "text-good" : "text-ink")}>{f.amount(s.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {(count > 0 || committed > 0 || covered > 0) && (
+        <div className="mt-3 space-y-0.5 border-t border-line/60 pt-2.5 text-[11px] text-ink-3">
+          {count > 0 && (
+            <p>
+              {limit > 0 ? `${t("budget.peek.ofLimit", { spent: f.amount(spent), limit: f.amount(limit) })} · ` : ""}
+              {t(count === 1 ? "budget.peek.countOne" : "budget.peek.count", { count })}
+            </p>
+          )}
+          {covered > 0 && <p className="text-extra">{t("budget.coveredBy", { amount: f.amount(covered) })}</p>}
+          {committed > 0 && <p>{t("budget.peek.committed", { amount: f.amount(committed) })}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

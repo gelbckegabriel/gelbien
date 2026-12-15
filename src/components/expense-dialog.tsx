@@ -1,8 +1,8 @@
 "use client";
 
-import { AlertTriangle, Ban, Camera, ExternalLink, FileText, Loader2, Paperclip, Plus, Repeat, Sparkles, Split, Trash2, Undo2, X } from "lucide-react";
+import { AlertTriangle, Ban, Camera, ChevronDown, ExternalLink, FileText, Loader2, Paperclip, Plus, Repeat, SlidersHorizontal, Sparkles, Split, Trash2, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { friendlyAiError, parseReceipt, RECEIPT_FIELDS, type ReceiptField } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
@@ -14,11 +14,13 @@ import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
 import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { prepareReceipt, receiptFromTransfer, type PreparedReceipt } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
-import { CYCLES, EXPENSE_TYPES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type Mutation, type Priority, type Transaction } from "@/lib/types";
+import { CYCLES, EXPENSE_TYPES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 import { CategoryIcon } from "./icons";
 import { GuardedLink } from "./shell/unsaved";
+import { EntrySwitch } from "./entry-switch";
+import { MoneyInFields, moneyInDraft, type MoneyInDraft } from "./money-in-fields";
 import { installmentPlan, InstallmentsFields, NO_INSTALLMENTS, type InstallmentsDraft } from "./plans/installments-fields";
 import { Collapse } from "./ui/collapse";
 import { newItem, newPart, partTotal, SplitEditor, type SplitPart } from "./split-editor";
@@ -127,9 +129,12 @@ export function ExpenseDialog() {
       editing={state.editing}
       draft={state.draft}
       draftGroup={state.draftGroup}
+      editingIn={state.editingIn}
+      draftIn={state.draftIn}
+      startIn={state.startIn}
       initialFile={state.file}
       onClose={close}
-      onAnother={() => openExpense()}
+      onAnother={(startIn) => openExpense({ startIn })}
     />
   );
 }
@@ -140,6 +145,9 @@ function ExpenseForm({
   editing,
   draft,
   draftGroup,
+  editingIn,
+  draftIn,
+  startIn,
   initialFile,
   onClose,
   onAnother,
@@ -150,9 +158,14 @@ function ExpenseForm({
   /** Prefill from a save that failed (same id, so retrying can't duplicate the row) */
   draft: Transaction | null;
   draftGroup: Transaction[] | null;
+  /** money in being edited, or typed before a save that failed: the sheet opens on "Money in" */
+  editingIn: MoneyIn | null;
+  draftIn: MoneyIn | null;
+  startIn: boolean;
   initialFile: File | null;
   onClose: () => void;
-  onAnother: () => void;
+  /** a fresh sheet after "Save and add another" — on "Money in" if that's what was just saved */
+  onAnother: (startIn: boolean) => void;
 }) {
   const { t, f, locale } = useI18n();
   const ai = useActiveAi();
@@ -181,6 +194,11 @@ function ExpenseForm({
   const [aiNote, setAiNote] = useState<{ tone: "gold" | "bad" | "muted"; text: string } | null>(null);
   const [suggestedFrom, setSuggestedFrom] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(() => !!editing && (!!editing.notes || editing.recurring || editing.amount < 0));
+  // Money in: not an expense at all (see MoneyIn). Its own fields, chosen at the top of the sheet.
+  const [inMode, setInMode] = useState(() => !!(editingIn ?? draftIn) || (startIn && !editing));
+  const [inForm, setInForm] = useState<MoneyInDraft>(() => moneyInDraft(draftIn ?? editingIn));
+  const [inError, setInError] = useState<string | undefined>();
+  const inAmountRef = useRef<HTMLInputElement>(null);
   // a new purchase can be split into installments: one expense per month (not a refund, not split by category)
   const [inst, setInst] = useState<InstallmentsDraft>(NO_INSTALLMENTS);
   const canInstall = !editing && !(groupTxs && groupTxs.length > 1) && !split && !form.refund;
@@ -351,6 +369,7 @@ function ExpenseForm({
   useEffect(() => {
     if (!open) return;
     const onPaste = (e: ClipboardEvent) => {
+      if (inMode) return;
       const file = receiptFromTransfer(e.clipboardData);
       if (!file) return;
       e.preventDefault();
@@ -358,7 +377,7 @@ function ExpenseForm({
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [open, handleFile]);
+  }, [open, handleFile, inMode]);
 
   useEffect(() => () => {
     if (receipt?.previewUrl) URL.revokeObjectURL(receipt.previewUrl);
@@ -377,8 +396,63 @@ function ExpenseForm({
     setMissingCategory(new Set());
   };
 
+  // ---- money in ----
+  const saveIn = (another: boolean) => {
+    const value = parseAmount(inForm.amount);
+    if (!value || value <= 0) {
+      setInError(t("form.requiredAmount"));
+      inAmountRef.current?.focus();
+      return;
+    }
+    const now = new Date().toISOString();
+    const previous = editingIn;
+    const entry: MoneyIn = {
+      id: previous?.id ?? draftIn?.id ?? uid("in"),
+      date: isValidISODate(inForm.date) ? inForm.date : todayISO(),
+      amount: round2(value),
+      kind: inForm.kind,
+      from: inForm.from.trim(),
+      description: inForm.description.trim(),
+      notes: inForm.notes.trim(),
+      createdAt: previous?.createdAt || draftIn?.createdAt || now,
+      updatedAt: now,
+    };
+    mutate.mutate(
+      { op: "upsertMoneyIn", entry },
+      {
+        onFailure: () => {
+          const ui = useUi.getState();
+          const reopen = () => ui.openExpense({ editingIn: previous, draftIn: entry });
+          if (!ui.expense.open) return reopen();
+          return { label: t("err.review"), onClick: reopen };
+        },
+      },
+    );
+    toast.success(previous ? t("in.updated") : t("in.saved"), {
+      description: `+${f.money(entry.amount)} · ${entry.description || entry.from || t(`in.kind.${entry.kind}`)}`,
+      action: {
+        label: t("common.undo"),
+        onClick: () => mutate.mutate(previous ? { op: "upsertMoneyIn", entry: previous } : { op: "deleteMoneyIn", id: entry.id }),
+      },
+    });
+    if (another) onAnother(true);
+    else onClose();
+  };
+
+  const removeIn = () => {
+    if (!editingIn || !window.confirm(t("in.deleteConfirm"))) return;
+    const removed = editingIn;
+    mutate.mutate({ op: "deleteMoneyIn", id: removed.id });
+    toast(t("in.deleted"), {
+      description: `+${f.money(removed.amount)} · ${removed.description || removed.from || t(`in.kind.${removed.kind}`)}`,
+      action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertMoneyIn", entry: removed }) },
+    });
+    onClose();
+  };
+
   // ---- save ----
   const save = async (another: boolean) => {
+    if (inMode) return saveIn(another);
     // parts without an amount are ignored; one part left is just an expense in that category
     const parts = split?.filter((p) => partTotal(p) > 0) ?? null;
     const value = parts ? round2(parts.reduce((a, p) => a + partTotal(p), 0)) : parseAmount(form.amount);
@@ -456,7 +530,7 @@ function ExpenseForm({
           },
         },
       });
-      if (another) onAnother();
+      if (another) onAnother(false);
       else onClose();
       return;
     }
@@ -523,11 +597,12 @@ function ExpenseForm({
         },
       },
     });
-    if (another) onAnother();
+    if (another) onAnother(false);
     else onClose();
   };
 
   const remove = () => {
+    if (inMode) return removeIn();
     if (!editing || !window.confirm(t("form.deleteConfirm"))) return;
     if (groupTxs && groupTxs.length > 1) {
       const removed = groupTxs;
@@ -548,17 +623,27 @@ function ExpenseForm({
     onClose();
   };
 
+  // what "More options" holds, and which of them are on
+  const extras = [
+    { label: t("form.notes"), on: !!form.notes.trim() },
+    { label: t("form.recurring"), on: form.recurring || !!linkedPlan },
+    { label: t("exp.refund"), on: form.refund },
+  ];
+  // what's being entered, picked at the top: only for something new (an expense and money in are two lists)
+  const canPickKind = !editing && !editingIn;
+  const title = editingIn ? t("in.editTitle") : inMode ? t("in.newTitle") : editing ? t("form.editTitle") : form.refund ? t("form.refundTitle") : t("form.newTitle");
+
   const flag = (k: string) => (uncertain.has(k) ? <span className="inline-flex items-center gap-1 text-warn"><AlertTriangle className="h-3 w-3" /></span> : aiFields.has(k) ? <span className="rounded bg-gold-soft px-1.5 text-[10px] font-semibold text-gold-bright">{t("form.receipt.aiTag")}</span> : null);
 
   return (
     <Sheet
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title={editing ? t("form.editTitle") : t("form.newTitle")}
+      title={title}
       wide
       footer={
         <div className="flex items-center gap-2">
-          {editing && (
+          {(inMode ? editingIn : editing) && (
             <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")}>
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -566,7 +651,7 @@ function ExpenseForm({
           <Button variant="ghost" className="ml-auto hidden sm:inline-flex" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          {!editing && (
+          {!(inMode ? editingIn : editing) && (
             <Button variant="secondary" className="hidden sm:inline-flex" onClick={() => save(true)} disabled={saving || reading}>
               {t("form.saveAndNew")}
             </Button>
@@ -578,6 +663,26 @@ function ExpenseForm({
       }
     >
       <div className="space-y-5">
+        {canPickKind && (
+          <EntrySwitch value={inMode ? "in" : "expense"} onChange={(k) => setInMode(k === "in")} />
+        )}
+        {inMode ? (
+          <div key="in" className="animate-fade-in motion-reduce:animate-none">
+            <MoneyInFields
+              ds={ds}
+              value={inForm}
+              onChange={(patch) => {
+                setInForm((v) => ({ ...v, ...patch }));
+                if (patch.amount !== undefined) setInError(undefined);
+              }}
+              editingId={editingIn?.id ?? draftIn?.id}
+              currency={currencySymbol}
+              amountError={inError}
+              amountRef={inAmountRef}
+            />
+          </div>
+        ) : (
+          <div key="expense" className="animate-fade-in space-y-5 motion-reduce:animate-none">
         {/* Receipt zone */}
         <ReceiptZone
           receipt={receipt}
@@ -816,8 +921,29 @@ function ExpenseForm({
         </Field>
 
         <div>
-          <button type="button" onClick={() => setShowMore((s) => !s)} className="text-[13px] font-medium text-ink-3 hover:text-ink">
-            {showMore ? "−" : "+"} {t("form.notes")} · {t("form.recurring").toLowerCase()} · {t("exp.refund").toLowerCase()}
+          {/* the options it holds are named under it, the ones that are on in gold (and a dot) */}
+          <button
+            type="button"
+            onClick={() => setShowMore((s) => !s)}
+            aria-expanded={showMore}
+            className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-surface-2/70"
+          >
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gold-soft text-gold">
+              <SlidersHorizontal className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-ink">{t("form.more")}</span>
+              <span className="block truncate text-xs text-ink-3">
+                {extras.map((e, i) => (
+                  <Fragment key={e.label}>
+                    {i > 0 && ", "}
+                    <span className={cn(e.on && "text-gold")}>{i > 0 ? e.label.toLowerCase() : e.label}</span>
+                  </Fragment>
+                ))}
+              </span>
+            </span>
+            {extras.some((e) => e.on) && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />}
+            <ChevronDown className={cn("h-4 w-4 shrink-0 text-ink-3 transition-transform duration-300", showMore && "rotate-180")} />
           </button>
           <Collapse show={showMore}>
             <div className="space-y-4 pt-4">
@@ -882,6 +1008,8 @@ function ExpenseForm({
             </div>
           </Collapse>
         </div>
+          </div>
+        )}
         {/* last, so these never-visible inputs don't hold up the sections cascading in above */}
         <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />

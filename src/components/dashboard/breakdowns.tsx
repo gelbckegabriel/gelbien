@@ -1,22 +1,23 @@
 "use client";
 
-import { AlertTriangle, Infinity as InfinityIcon, Paperclip, Repeat } from "lucide-react";
+import { AlertTriangle, CircleCheck, Infinity as InfinityIcon, Paperclip, Repeat } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { COMMITMENTS_STYLE } from "@/lib/defaults";
-import type { MonthSummary } from "@/lib/finance";
+import { monthCover, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import { PRIORITIES, type Dataset, type PaymentStyle } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn } from "@/lib/utils";
+import { cn, round2 } from "@/lib/utils";
 import { ChartCard, DataTable, GOLD, PRIORITY_COLORS } from "../charts/kit";
+import { CoveredBadge, CoveredHatch } from "../covered-badge";
 import { CategoryIcon } from "../icons";
 import { PaymentIcon } from "../pickers";
 import { Card, CardHeader } from "../ui/card";
 import { Badge, Progress, STATUS_TONE } from "../ui/misc";
 
-export function BudgetBars({ summary, className }: { summary: MonthSummary; className?: string }) {
+export function BudgetBars({ summary, extraNames, className }: { summary: MonthSummary; /** what the month's money in was */ extraNames: string[]; className?: string }) {
   const { t, f } = useI18n();
   // the Commitments line first (installments and loans: due vs. paid), then each category against its limit
   const { planned, paid } = summary.commitments;
@@ -27,6 +28,9 @@ export function BudgetBars({ summary, className }: { summary: MonthSummary; clas
       : []),
     ...summary.byCategory.filter((c) => c.budget > 0 || c.own > 0).sort((a, b) => b.own - a.own || b.budget - a.budget),
   ];
+  // overspending the month's money in paid for (as on the Budget page): covered, not a warning
+  const { covered } = monthCover(summary);
+  const isCovered = (c: (typeof rows)[number]) => c.status === "over" && (covered.get(c.name) ?? 0) >= round2(c.own - c.budget);
   return (
     // two columns of categories when the card itself is wide enough (it's half the row on big screens)
     <ChartCard viewKey="dash.budgets"
@@ -41,7 +45,7 @@ export function BudgetBars({ summary, className }: { summary: MonthSummary; clas
       table={
         <DataTable
           head={[t("exp.col.category"), t("budget.plan.spent", { amount: "" }).trim(), t("nav.budget"), ""]}
-          rows={rows.map((c) => [c.name, f.money(c.own), c.budget ? f.money(c.budget) : "—", t(`budgetStatus.${c.status}`)])}
+          rows={rows.map((c) => [c.name, f.money(c.own), c.budget ? f.money(c.budget) : "—", isCovered(c) ? t("budget.covered") : t(`budgetStatus.${c.status}`)])}
         />
       }
     >
@@ -55,10 +59,28 @@ export function BudgetBars({ summary, className }: { summary: MonthSummary; clas
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-ink-2">{c.name}</span>
                   {/* only when it says something: a green bar already reads "on track" */}
-                  {c.status !== "within" && (
+                  {isCovered(c) ? (
+                    <CoveredBadge
+                      category={c.name}
+                      month={summary.month}
+                      spent={c.own}
+                      limit={c.budget}
+                      covered={covered.get(c.name) ?? 0}
+                      sources={extraNames}
+                      badgeClassName="px-1.5 py-0 text-[10px]"
+                      iconClassName="@[19rem]:hidden"
+                      labelClassName="sr-only @[19rem]:not-sr-only"
+                    />
+                  ) : c.status !== "within" && (
                     <span title={t(`budgetStatus.${c.status}`)} className="shrink-0">
                       <Badge tone={c.status === "none" ? "neutral" : STATUS_TONE[c.status]} className="px-1.5 py-0 text-[10px]">
-                        {c.status === "none" ? <InfinityIcon className="h-3 w-3 @[19rem]:hidden" aria-hidden /> : <AlertTriangle className="h-3 w-3 @[19rem]:hidden" aria-hidden />}
+                        {c.status === "none" ? (
+                          <InfinityIcon className="h-3 w-3 @[19rem]:hidden" aria-hidden />
+                        ) : c.status === "exact" ? (
+                          <CircleCheck className="h-3 w-3 @[19rem]:hidden" aria-hidden />
+                        ) : (
+                          <AlertTriangle className="h-3 w-3 @[19rem]:hidden" aria-hidden />
+                        )}
                         <span className="sr-only @[19rem]:not-sr-only">{t(`budgetStatus.${c.status}`)}</span>
                       </Badge>
                     </span>
@@ -70,7 +92,10 @@ export function BudgetBars({ summary, className }: { summary: MonthSummary; clas
                 </span>
               </div>
               {c.budget > 0 ? (
-                <Progress value={c.used} tone={STATUS_TONE[c.status]} className="mt-1.5 h-1.5" delay={i * 0.04} />
+                <div className="relative mt-1.5">
+                  <Progress value={c.used} tone={STATUS_TONE[c.status]} className="h-1.5" delay={i * 0.04} />
+                  <CoveredHatch spent={c.own} covered={covered.get(c.name) ?? 0} />
+                </div>
               ) : (
                 <div className="mt-1.5 h-1.5 rounded-full bg-white/5" />
               )}

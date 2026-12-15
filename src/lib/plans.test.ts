@@ -237,6 +237,7 @@ describe("commitments in the budget", () => {
     balances: [],
     goals: [],
     plans: [car, phone],
+    moneyIn: [],
     settings: defaultSettings("en"),
     meta: { source: "demo", syncedAt: "" },
   };

@@ -1,4 +1,4 @@
-import type { Category, Locale, PaymentStyle, Settings, SubKind } from "./types";
+import type { Category, Locale, MoneyInKind, PaymentStyle, Settings, SubKind } from "./types";
 import { normalize } from "./utils";
 
 /**
@@ -49,6 +49,15 @@ export const CATEGORY_COLORS = [
 export const OTHER_COLOR = "#6b6a72";
 /** How the budget's Commitments line (installments and loans) looks wherever it sits beside the categories */
 export const COMMITMENTS_STYLE = { icon: "CalendarSync", color: "#6f7fe0" } as const;
+/** How each kind of money in looks (icon names from components/icons): green leads, it's money coming in */
+export const MONEY_IN_LOOK: Record<MoneyInKind, { icon: string; color: string }> = {
+  gift: { icon: "Gift", color: "#36c47c" },
+  sideJob: { icon: "Briefcase", color: "#d9b45f" },
+  sold: { icon: "Tag", color: "#5b9be0" },
+  cashback: { icon: "Coins", color: "#b98be0" },
+  interest: { icon: "Percent", color: "#4fb8c4" },
+  other: { icon: "HandCoins", color: "#8e8d96" },
+};
 /** Fold bucket in charts ("everything else") — darker than the "Other" category so the two never look alike. */
 export const REST_COLOR = "#46454c";
 

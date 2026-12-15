@@ -1,24 +1,28 @@
 "use client";
 
-import { AlertTriangle, CalendarClock, ChevronRight, ClipboardCheck, Copy, Plus, Repeat, RotateCcw, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, ChevronRight, CircleCheck, ClipboardCheck, Copy, Gauge, Gift, PiggyBank, Plus, Receipt, Repeat, RotateCcw, Wand2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { BillCheck, useSkippedBills } from "@/components/dashboard/bills";
-import { OVER_STRIPES } from "@/components/charts/kit";
+import { AllocationBar } from "@/components/allocation-bar";
+import { CategoryPeek } from "@/components/category-peek";
+import { CoveredBadge, CoveredHatch } from "@/components/covered-badge";
 import { CategoryIcon } from "@/components/icons";
+import { PageGate } from "@/components/shell/page-gate";
+import { IncomeSide } from "@/components/income-side";
 import { GuardedLink } from "@/components/shell/unsaved";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, PageHeader, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
-import { Field, MoneyInput, Segmented } from "@/components/ui/form";
-import { AnimatedNumber, Badge, EmptyState, Progress, STATUS_TONE } from "@/components/ui/misc";
+import { FactIcon, FactLine } from "@/components/ui/fact-line";
+import { MoneyInput, Segmented } from "@/components/ui/form";
+import { AnimatedNumber, Badge, EmptyState, fitFont, Progress, STATUS_TONE } from "@/components/ui/misc";
 import { SaveBar } from "@/components/ui/save-bar";
 import { committedBills, monthCharges, type BillCharge } from "@/lib/bills";
 import { useDataset, useMutate } from "@/lib/data/hooks";
-import { budgetStatus, effectiveBudget, effectiveIncome, expectedPace, monthlyCost, subscriptionTotals, suggestBudget, summarizeMonth } from "@/lib/finance";
+import { budgetStatus, coverOverspending, effectiveBudget, effectiveIncome, expectedPace, moneyInFor, monthlyCost, subscriptionTotals, suggestBudget, summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
 import { SUB_KINDS, type Dataset, type Subscription } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { Commitments } from "@/components/plans/commitments";
@@ -52,6 +56,14 @@ function draftFor(ds: Dataset, month: string): Draft {
 }
 
 export default function BudgetPage() {
+  return (
+    <PageGate>
+      <Budget />
+    </PageGate>
+  );
+}
+
+function Budget() {
   const ds = useDataset().data as Dataset;
   const month = useUi((s) => s.month);
   // Remount the editor when the month or the underlying data changes.
@@ -79,6 +91,7 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
   const summary = summarizeMonth(ds, month);
   // against each limit: without installments and loans, which are a line of their own (Commitments)
   const spentBy = new Map(summary.byCategory.map((c) => [c.name, c.own]));
+  const committedBy = new Map(summary.byCategory.map((c) => [c.name, c.committed]));
   const plans = summary.commitments;
   const skipped = useSkippedBills();
   const committed = useMemo(() => committedBills(ds, month, todayISO(), skipped), [ds, month, skipped]);
@@ -88,6 +101,12 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
   const [order, setOrder] = useView("budget.limits", "spent", ["spent", "category"] as const);
   // biggest spending first (ties keep the category order); spending doesn't change while limits are typed, so rows stay put
   const rows = order === "spent" ? [...categories].sort((a, b) => (spentBy.get(b.name) ?? 0) - (spentBy.get(a.name) ?? 0)) : categories;
+  const extraNames = moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`));
+  // the month's money in covers what went over (against the limits as typed), the biggest first
+  const cover = coverOverspending(
+    categories.map((c) => ({ name: c.name, limit: parseAmount(draft.lines[c.name]) })).filter((c) => c.limit > 0).map((c) => ({ name: c.name, over: round2((spentBy.get(c.name) ?? 0) - c.limit) })),
+    summary.extra,
+  );
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const gross = parseAmount(draft.gross);
@@ -96,7 +115,6 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
   // what installments and loans take this month is planned already: it counts without being typed in
   const planned = round2(limits + plans.planned);
   const unallocated = net - planned;
-  const taxRate = gross > 0 && net > 0 ? 1 - net / gross : 0;
 
   const setLine = (name: string, v: string) => setDraft((d) => ({ ...d, lines: { ...d.lines, [name]: v } }));
 
@@ -130,8 +148,7 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
     setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));
   };
 
-  // allocation bar: each category's share of net income, then what's left to save
-  const base = Math.max(net, planned, 1);
+  // allocation bar: each category's share of net income (what's left to save comes last, see AllocationBar)
   const segments = [
     // commitments first: they're spoken for before any limit is set
     ...(plans.planned > 0 ? [{ name: t("plans.c.title"), color: COMMITMENTS_STYLE.color, value: plans.planned }] : []),
@@ -158,84 +175,42 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
         }
       />
 
-      {/* Income and the plan it funds share one card, so the two halves always line up. */}
+      {/* Income and the plan it funds share one card. Side by side they share its three rows too (the
+          numbers, the bars, the details), so the bars are always on one line. */}
       <Card className="p-6">
-        <div className="grid gap-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="space-y-4 xl:border-r xl:border-line xl:pr-8">
-            <h2 className="text-[15px] font-semibold tracking-tight text-ink">{t("budget.income.title")}</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t("budget.income.gross")}>
-                <MoneyInput value={draft.gross} onChange={(v) => setDraft((d) => ({ ...d, gross: v }))} placeholder="0.00" />
-              </Field>
-              <Field label={t("budget.income.net")}>
-                <MoneyInput value={draft.net} onChange={(v) => setDraft((d) => ({ ...d, net: v }))} placeholder="0.00" className="text-good" />
-              </Field>
-            </div>
-            {gross > 0 && net > 0 && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/60 px-3 py-2.5 text-sm">
-                <span className="min-w-0 text-ink-2">
-                  {t("budget.income.tax")}
-                  <span className="block text-xs text-ink-3">{t("budget.income.taxRate", { pct: f.pct1(taxRate) })}</span>
-                </span>
-                <span className="tabular shrink-0 whitespace-nowrap text-bad">
-                  {gross - net > 0 && "−"}
-                  {f.money(gross - net)}
-                </span>
-              </div>
-            )}
-          </div>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,5fr)] xl:gap-x-8 xl:gap-y-4">
+          <IncomeSide
+            gross={draft.gross}
+            net={draft.net}
+            onGross={(v) => setDraft((d) => ({ ...d, gross: v }))}
+            onNet={(v) => setDraft((d) => ({ ...d, net: v }))}
+            className="xl:row-span-3 xl:grid-rows-subgrid xl:border-r xl:border-line xl:pr-8"
+          />
 
-          <div className="flex flex-col gap-5">
-            <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-line pt-6 xl:row-span-3 xl:grid-rows-subgrid xl:border-t-0 xl:pt-0">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div>
-                <p className="text-xs text-ink-3">{t("dash.kpi.income")}</p>
-                <AnimatedNumber smallCents value={net} format={f.amount} className="mt-1 block text-2xl font-semibold text-good" />
+                <p className="text-xs text-ink-3 xl:leading-5">{t("dash.kpi.income")}</p>
+                <AnimatedNumber smallCents value={net} format={f.amount} className="mt-1 block text-2xl font-semibold text-good xl:mt-1.5 xl:leading-[2.75rem]" />
               </div>
               <div>
-                <p className="text-xs text-ink-3">{t("budget.plan.planned")}</p>
-                <AnimatedNumber smallCents value={planned} format={f.amount} className="mt-1 block text-2xl font-semibold text-ink" />
+                <p className="text-xs text-ink-3 xl:leading-5">{t("budget.plan.planned")}</p>
+                <AnimatedNumber smallCents value={planned} format={f.amount} className="mt-1 block text-2xl font-semibold text-ink xl:mt-1.5 xl:leading-[2.75rem]" />
               </div>
               <div>
-                <p className="text-xs text-ink-3">{unallocated >= 0 ? t("budget.plan.savings") : t("budget.plan.overAllocated")}</p>
-                <AnimatedNumber smallCents value={Math.abs(unallocated)} format={f.amount} className={cn("mt-1 block text-2xl font-semibold", unallocated >= 0 ? "text-gold-bright" : "text-bad")} />
+                <p className="text-xs text-ink-3 xl:leading-5">{unallocated >= 0 ? t("budget.plan.savings") : t("budget.plan.overAllocated")}</p>
+                <AnimatedNumber smallCents value={Math.abs(unallocated)} format={f.amount} className={cn("mt-1 block text-2xl font-semibold xl:mt-1.5 xl:leading-[2.75rem]", unallocated >= 0 ? "text-gold-bright" : "text-bad")} />
               </div>
               <div>
-                <p className="text-xs text-ink-3">{t("dash.kpi.savingsRate")}</p>
-                <AnimatedNumber value={net > 0 ? unallocated / net : 0} format={f.pct} className="mt-1 block text-2xl font-semibold text-ink" />
+                <p className="text-xs text-ink-3 xl:leading-5">{t("dash.kpi.savingsRate")}</p>
+                <AnimatedNumber value={net > 0 ? unallocated / net : 0} format={f.pct} className="mt-1 block text-2xl font-semibold text-ink xl:mt-1.5 xl:leading-[2.75rem]" />
               </div>
             </div>
 
-            <div>
-              <div className="relative flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-white/5">
-                {segments.map((s, i) => (
-                  <motion.div
-                    key={s.name}
-                    title={`${s.name}: ${f.amount(s.value)}`}
-                    className="h-full origin-left transition-[width] duration-500 ease-out first:rounded-l-full"
-                    style={{ background: s.color, width: `${(s.value / base) * 100}%` }}
-                    {...growX(i * 0.03, 90, 20)}
-                  />
-                ))}
-                {/* planned past the income: money that isn't there, hatched in red */}
-                {unallocated < 0 && net > 0 && (
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-y-0 rounded-r-full"
-                    style={{ left: `${(net / base) * 100}%`, width: `${(-unallocated / base) * 100}%`, background: OVER_STRIPES }}
-                    title={`${t("budget.plan.overAllocated")}: ${f.amount(-unallocated)}`}
-                  />
-                )}
-                {unallocated < 0 && net > 0 && <div aria-hidden className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `calc(${(net / base) * 100}% - 1px)` }} />}
-                {unallocated > 0 && (
-                  <motion.div
-                    className="gold-fill h-full rounded-r-full origin-left transition-[width] duration-500 ease-out"
-                    style={{ width: `${(unallocated / base) * 100}%` }}
-                    {...growX(segments.length * 0.03, 90, 20)}
-                    title={`${t("budget.plan.savings")}: ${f.amount(unallocated)}`}
-                  />
-                )}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-3">
+            <AllocationBar segments={segments} net={net} planned={planned} />
+
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
                 <CalendarClock className="h-3.5 w-3.5" />
                 {isOverride || hasIncomeOverride ? t("budget.hasOverride") : t("budget.usingDefault")}
                 {(isOverride || hasIncomeOverride) && (
@@ -244,18 +219,17 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
                   </button>
                 )}
               </div>
-            </div>
-
-            <div className="mt-auto flex flex-wrap items-center gap-3">
-              <span className="text-xs text-ink-3">{t("budget.scope.label")}</span>
-              <Segmented
-                value={draft.scope}
-                onChange={(scope) => setDraft((d) => ({ ...d, scope }))}
-                options={[
-                  { value: "month" as Scope, label: t("budget.scope.month", { month: f.monthName(month) }) },
-                  { value: "default" as Scope, label: t("budget.scope.default") },
-                ]}
-              />
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs text-ink-3">{t("budget.scope.label")}</span>
+                <Segmented
+                  value={draft.scope}
+                  onChange={(scope) => setDraft((d) => ({ ...d, scope }))}
+                  options={[
+                    { value: "month" as Scope, label: t("budget.scope.month", { month: f.monthName(month) }) },
+                    { value: "default" as Scope, label: t("budget.scope.default") },
+                  ]}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -269,6 +243,8 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
         unplanned={round2(summary.byCategory.filter((c) => !(parseAmount(draft.lines[c.name]) > 0)).reduce((a, c) => a + c.own, 0))}
         warnAt={ds.settings.warnAt}
         committed={committed}
+        extra={summary.extra}
+        cover={cover}
         // the limits as they're being edited
         paceByDay={expectedPace(ds, month, Object.fromEntries(categories.map((c) => [c.name, parseAmount(draft.lines[c.name])])))}
       />
@@ -295,6 +271,9 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
             const limit = parseAmount(draft.lines[c.name]);
             const spent = spentBy.get(c.name) ?? 0;
             const status = budgetStatus(spent, limit, ds.settings.warnAt);
+            const covered = cover.covered.get(c.name) ?? 0;
+            // all of what went over is paid by extra money: no longer a warning
+            const isCovered = status === "over" && covered >= round2(spent - limit);
             return (
               // Phones: two lines — name and limit, then the progress bar across the card. Larger screens:
               // the bar under the name, the limit beside both (a grid, so it's one set of elements for both).
@@ -307,9 +286,10 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
                   aria-hidden
                   className="pointer-events-none absolute inset-y-1.5 -left-1.5 right-[calc(6rem+0.75rem)] -z-10 rounded-xl bg-white/[0.04] opacity-0 transition-opacity group-has-[a:hover]:opacity-100 sm:right-[calc(8rem+0.75rem)]"
                 />
-                <CategoryIcon icon={c.icon} color={c.color} className="row-span-2" />
+                {/* the icon opens a small card of what went into it; the rest of the row, its expenses */}
+                <CategoryPeek ds={ds} month={month} category={c} limit={limit} committed={committedBy.get(c.name) ?? 0} covered={covered} className="row-span-2" />
                 <div className="flex min-w-0 items-center gap-2">
-                  {/* the whole row (but the limit field) opens this month's expenses for the category */}
+                  {/* the whole row (but the limit field and icon) opens this month's expenses for the category */}
                   <GuardedLink
                     href={`/expenses?category=${encodeURIComponent(c.name)}`}
                     title={t("budget.plan.viewExpenses", { category: c.name })}
@@ -317,25 +297,47 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
                   >
                     {c.name}
                   </GuardedLink>
-                  {limit > 0 && status !== "within" && (
-                    // Icon-only on phones so long names fit; the coloured % below carries the same status
-                    <Badge tone={STATUS_TONE[status]} className="px-1.5 sm:px-2">
-                      <span title={t(`budgetStatus.${status}`)} className="sm:hidden">
-                        <AlertTriangle className="h-3 w-3" aria-hidden />
-                      </span>
-                      <span className="sr-only sm:not-sr-only">{t(`budgetStatus.${status}`)}</span>
-                    </Badge>
+                  {limit > 0 && isCovered ? (
+                    <CoveredBadge
+                      category={c.name}
+                      month={month}
+                      spent={spent}
+                      limit={limit}
+                      covered={covered}
+                      sources={extraNames}
+                      badgeClassName="px-1.5 sm:px-2"
+                      iconClassName="sm:hidden"
+                      labelClassName="sr-only sm:not-sr-only"
+                    />
+                  ) : (
+                    limit > 0 &&
+                    status !== "within" && (
+                      // Icon-only on phones so long names fit; the coloured % below carries the same status
+                      <Badge tone={STATUS_TONE[status]} className="px-1.5 sm:px-2">
+                        <span title={t(`budgetStatus.${status}`)} className="sm:hidden">
+                          {status === "exact" ? <CircleCheck className="h-3 w-3" aria-hidden /> : <AlertTriangle className="h-3 w-3" aria-hidden />}
+                        </span>
+                        <span className="sr-only sm:not-sr-only">{t(`budgetStatus.${status}`)}</span>
+                      </Badge>
+                    )
                   )}
                 </div>
                 <div className="relative z-10 w-24 sm:row-span-2 sm:w-32">
                   <MoneyInput value={draft.lines[c.name] ?? ""} onChange={(v) => setLine(c.name, v)} placeholder="0" className="h-10 text-right" aria-label={c.name} />
                 </div>
                 <div className="col-span-2 col-start-2 flex items-center gap-2 sm:col-span-1">
-                  {limit > 0 ? <Progress value={spent / limit} tone={STATUS_TONE[status]} className="h-1.5" delay={i * 0.03} /> : <div className="h-1.5 flex-1 rounded-full bg-white/5" />}
+                  {limit > 0 ? (
+                    <div className="relative min-w-0 flex-1">
+                      <Progress value={spent / limit} tone={STATUS_TONE[status]} className="h-1.5" delay={i * 0.03} />
+                      <CoveredHatch spent={spent} covered={covered} />
+                    </div>
+                  ) : (
+                    <div className="h-1.5 flex-1 rounded-full bg-white/5" />
+                  )}
                   <span className="tabular min-w-20 shrink-0 whitespace-nowrap text-right text-[11px] text-ink-3 sm:min-w-28">
                     {limit > 0 ? (
                       <>
-                        <span className={cn("font-semibold", TONE_TEXT[STATUS_TONE[status]])}>{f.pct(spent / limit)}</span> · {f.amount(spent)}
+                        <span className={cn("font-semibold", isCovered ? "text-ink-2" : TONE_TEXT[STATUS_TONE[status]])}>{f.pct(spent / limit)}</span> · {f.amount(spent)}
                       </>
                     ) : (
                       t("budget.plan.spent", { amount: f.amount(spent) })
@@ -399,10 +401,13 @@ function CommitmentsRow({ planned, paid, extra }: { planned: number; paid: numbe
   );
 }
 
-/** How the month is going against the plan: spent vs. planned, pace for the current month, savings once it's over. */
 // the part of the plan already spoken for by bills
 const BILL_STRIPES = { background: "repeating-linear-gradient(135deg, #d9b45fb3 0 3px, #d9b45f40 3px 6px)" };
 
+/**
+ * How the month is going against the plan: what's free to spend next to what was planned, the bar, then a line for
+ * each thing behind it (spent, bills still to pay, pace, extra money, and what was saved once it's over).
+ */
 function PlanVsActual({
   s,
   planned,
@@ -410,6 +415,8 @@ function PlanVsActual({
   unplanned,
   warnAt,
   committed,
+  extra,
+  cover,
   paceByDay,
 }: {
   s: ReturnType<typeof summarizeMonth>;
@@ -419,6 +426,9 @@ function PlanVsActual({
   warnAt: number;
   /** bills this month with nothing logged yet */
   committed: BillCharge[];
+  /** money in this month, what of it covers overspending and what's saved (coverOverspending) */
+  extra: number;
+  cover: { used: number; saved: number };
   /** spending on plan by day, cumulative (expectedPace) */
   paceByDay: number[];
 }) {
@@ -427,40 +437,68 @@ function PlanVsActual({
   const spent = s.total;
   const bills = round2(committed.reduce((a, c) => a + c.sub.amount, 0));
   // what's free once the bills still to pay are set aside
-  const left = planned - spent - bills;
+  const left = round2(planned - spent - bills);
   const tone = STATUS_TONE[budgetStatus(spent + bills, planned, warnAt)];
   const at = (amount: number) => Math.min(100, (amount / planned) * 100);
-  const names = [...new Set(committed.map((c) => c.sub.name))];
+  // without a plan's "· 15/57": this is just to say which ones
+  const names = [...new Set(committed.map((c) => c.sub.name.replace(/ · \d+\/\d+$/, "")))];
   // bills on their day and the rest spread evenly, same as the dashboard's pace chart
   const expected = s.isCurrent && planned > 0 ? (paceByDay[s.elapsed - 1] ?? null) : null;
-  const pace = expected === null ? 0 : expected - spent;
+  const pace = expected === null ? 0 : round2(expected - spent);
   const month = f.monthName(s.month);
   // a month that hasn't started has nothing to compare yet (unless something was already logged in it)
   const compare = planned > 0 && (!s.isFuture || spent > 0 || bills > 0);
+  const saved = round2(net + extra - spent);
   const subtitle = s.isCurrent
     ? t("budget.vs.soFar", { month, day: s.elapsed, days: s.days })
     : s.isPast
       ? t("budget.vs.closed", { month })
       : t("budget.vs.notStarted", { month });
 
+  const headline = !(planned > 0)
+    ? { value: spent, label: t("budget.vs.spent") }
+    : !compare
+      ? { value: planned, label: t("budget.vs.plannedFor", { month }) }
+      : // the same words the dashboard uses for this amount
+        { value: Math.abs(left), label: t(left < 0 ? "budget.vs.overBy" : s.isPast ? "budget.vs.leftOver" : "dash.hero.free") };
+  const status = !compare
+    ? null
+    : left < 0
+      ? { tone: "bad" as const, text: t("budget.vs.over") }
+      : s.isPast
+        ? { tone: "good" as const, text: t("budget.vs.under") }
+        : expected !== null
+          ? pace >= 0
+            ? { tone: "good" as const, text: t("budget.vs.onPace") }
+            : { tone: "warn" as const, text: t("budget.vs.fast") }
+          : null;
+
   return (
-    <Card>
-      <CardHeader title={t("budget.vs.title")} subtitle={subtitle} />
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <AnimatedNumber smallCents value={spent} format={f.amount} className="text-2xl font-semibold text-ink" />
-          <span className="text-sm text-ink-3">
-            {planned > 0 ? t("budget.vs.ofPlanned", { pct: f.pct(spent / planned), amount: f.amount(planned) }) : t("budget.vs.noPlan", { month })}
-          </span>
-        </p>
+    <Card className="@container">
+      <CardHeader title={t("budget.vs.title")} subtitle={subtitle} action={status && <Badge tone={status.tone}>{status.text}</Badge>} />
+      {/* what's free and what was planned, one at each end of the bar */}
+      <div className="flex items-end justify-between gap-4">
+        <div className="@container min-w-0 flex-1">
+          <p className="text-sm font-medium text-ink-2">{headline.label}</p>
+          <AnimatedNumber
+            smallCents
+            value={headline.value}
+            format={f.amount}
+            style={{ fontSize: fitFont(f.amount(headline.value), "1.875rem") }}
+            className={cn("mt-0.5 block whitespace-nowrap font-semibold leading-tight tracking-tight", compare && left < 0 ? "text-bad" : "text-ink")}
+          />
+        </div>
         {compare && (
-          <Badge tone={left >= 0 ? "good" : "bad"}>
-            {left < 0 ? t("budget.vs.over") : s.isPast ? t("budget.vs.under") : t("budget.vs.left")} · {f.amount(Math.abs(left))}
-          </Badge>
+          <div className="shrink-0 pb-1 text-right">
+            <p className="text-xs text-ink-3">{t("budget.vs.planned")}</p>
+            <p className="tabular mt-0.5 text-base font-medium text-ink-2">{f.amount(planned)}</p>
+          </div>
         )}
       </div>
+      {!(planned > 0) && <p className="mt-1 text-[13px] text-ink-3">{t("budget.vs.noPlan", { month })}</p>}
+
       {compare && (
-        <div className="relative mt-3">
+        <div className={cn("relative mt-4", expected !== null && "mb-7")}>
           <Progress value={spent / planned} tone={tone} className="h-2.5" />
           {bills > 0 && (
             <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
@@ -468,38 +506,90 @@ function PlanVsActual({
             </div>
           )}
           {expected !== null && (
-            <span
-              title={t("budget.vs.todayMarker")}
-              className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 rounded-full bg-ink/80"
-              style={{ left: `${Math.min(100, (expected / planned) * 100)}%` }}
-            />
+            <span title={t("budget.vs.todayMarker")} className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 rounded-full bg-ink/80" style={{ left: `${at(expected)}%` }}>
+              {/* kept inside the card when the mark is near an end */}
+              <span
+                className={cn("absolute top-full mt-0.5 text-[11px] leading-4 text-ink-3", at(expected) < 8 ? "left-0" : at(expected) > 92 ? "right-0" : "left-1/2 -translate-x-1/2")}
+              >
+                {t("budget.vs.today")}
+              </span>
+            </span>
           )}
         </div>
       )}
-      <div className="mt-3 space-y-1 text-xs text-ink-3">
+
+      <ul className="mt-4 grid gap-x-10 *:border-t *:border-line @[44rem]:grid-cols-2">
+        {compare && (
+          <FactLine
+            icon={
+              <FactIcon tone={tone}>
+                <Receipt />
+              </FactIcon>
+            }
+            label={t("budget.vs.spent")}
+            note={`${t("budget.vs.ofPlan", { pct: f.pct(spent / planned) })}${unplanned > 0 ? ` · ${t("budget.vs.noLimit", { amount: f.amount(unplanned) })}` : ""}`}
+            value={f.amount(spent)}
+          />
+        )}
         {bills > 0 && (
-          <p className="flex items-start gap-1.5">
-            <span className="mt-0.5 h-2.5 w-3 shrink-0 rounded-sm" style={BILL_STRIPES} />
-            <span>
-              {t("budget.vs.bills", {
-                amount: f.amount(bills),
-                month,
-                names: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}`,
-              })}
-            </span>
-          </p>
+          <FactLine
+            icon={
+              // hatched like its part of the bar, fainter so the icon reads
+              <FactIcon tone="gold" style={{ background: "repeating-linear-gradient(135deg, #d9b45f3d 0 3px, #d9b45f14 3px 6px)" }}>
+                <CalendarClock className="text-gold-bright" />
+              </FactIcon>
+            }
+            label={t("budget.vs.bills")}
+            note={`${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`}
+            value={f.amount(bills)}
+          />
         )}
         {expected !== null && (
-          <p>
-            {t("budget.vs.pace", { expected: f.amount(expected) })} ·{" "}
-            <span className={pace >= 0 ? "text-good" : "text-bad"}>
-              {pace >= 0 ? t("budget.vs.paceBehind", { amount: f.amount(pace) }) : t("budget.vs.paceAhead", { amount: f.amount(-pace) })}
-            </span>
-          </p>
+          <FactLine
+            icon={
+              <FactIcon>
+                <Gauge />
+              </FactIcon>
+            }
+            label={t("budget.vs.pace")}
+            note={t("budget.vs.paceNote", { expected: f.amount(expected) })}
+            value={t(pace >= 0 ? "budget.vs.paceUnder" : "budget.vs.paceOver", { amount: f.amount(Math.abs(pace)) })}
+            valueClassName={pace >= 0 ? "text-good" : "text-warn"}
+          />
         )}
-        {s.isPast && net > 0 && <p>{t("budget.vs.savings", { actual: f.amount(net - spent), planned: f.amount(net - planned) })}</p>}
-        {unplanned > 0 && <p>{t("budget.vs.unplanned", { amount: f.amount(unplanned) })}</p>}
-      </div>
+        {extra > 0 && (
+          <FactLine
+            icon={
+              <FactIcon tone="extra">
+                <Gift />
+              </FactIcon>
+            }
+            label={t("dash.extra")}
+            note={
+              cover.used > 0 && cover.saved > 0
+                ? t("budget.vs.extraSplit", { covers: f.amount(cover.used), saved: f.amount(cover.saved) })
+                : cover.used > 0
+                  ? t("budget.vs.extraAllCovers")
+                  : t("budget.vs.extraAllSaved")
+            }
+            value={`+${f.amount(extra)}`}
+            valueClassName="text-extra"
+          />
+        )}
+        {s.isPast && net + extra > 0 && (
+          <FactLine
+            icon={
+              <FactIcon tone="gold">
+                <PiggyBank />
+              </FactIcon>
+            }
+            label={t("in.split.saved")}
+            note={planned > 0 ? t("budget.vs.savedNote", { planned: f.amount(round2(net - planned)) }) : undefined}
+            value={f.amount(saved)}
+            valueClassName={saved < 0 ? "text-bad" : "text-gold-bright"}
+          />
+        )}
+      </ul>
       {s.isPast && s.count > 0 && (
         <button onClick={() => openReview(s.month)} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-gold hover:underline">
           <ClipboardCheck className="h-4 w-4" /> {t("review.openFull")}

@@ -7,6 +7,7 @@ import { Popover } from "radix-ui";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CategoryIcon, ICONS } from "@/components/icons";
+import { PageGate } from "@/components/shell/page-gate";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { TranslateCategoriesDialog } from "@/components/translate-categories";
 import { Button } from "@/components/ui/button";
@@ -81,9 +82,11 @@ const subNames = (c: Draft) => c.subs.map((s) => s.name.trim()).filter(Boolean);
 
 export default function ConfigPage() {
   return (
-    <Suspense>
-      <Config />
-    </Suspense>
+    <PageGate>
+      <Suspense>
+        <Config />
+      </Suspense>
+    </PageGate>
   );
 }
 

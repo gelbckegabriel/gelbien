@@ -35,6 +35,7 @@ export const RECORD: Records = {
     id: "", kind: "other", name: "", category: "", subcategory: "", merchant: "", payment: "", price: 0, downPayment: 0, rate: 0, count: 1,
     amortization: "price", firstDate: "", extras: [], prepayments: [], rateChanges: [], accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: "",
   },
+  moneyIn: { id: "", date: "", amount: 0, kind: "other", from: "", description: "", notes: "", createdAt: "", updatedAt: "" },
 };
 
 const COLLECTIONS = Object.keys(RECORD) as Collection[];

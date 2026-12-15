@@ -38,7 +38,7 @@ describe("sheet schema", () => {
       ],
       accounts: [
         { id: "a1", name: "HISA", institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0 },
-        { id: "a2", name: "Visa", institution: "Scotiabank", type: "credit", color: "#e0707a", archived: true, notes: "closed", depreciation: 0 },
+        { id: "a2", name: "Visa", institution: "Scotiabank", type: "lineOfCredit", color: "#e0707a", archived: true, notes: "closed", depreciation: 0 },
       ],
       balances: [
         { accountId: "a1", date: "2026-08-01", balance: 4200.5 },
@@ -68,6 +68,11 @@ describe("sheet schema", () => {
           downPayment: 0, rate: 0, count: 12, amortization: "price", firstDate: "2026-10-10", extras: [], prepayments: [], rateChanges: [], accountId: "",
           countAsDebt: false, status: "cancelled", notes: "refunded", createdAt: "2026-10-10T00:00:00.000Z",
         },
+      ],
+      // camelCase kinds come back spelled the same (they used to read back as "other")
+      moneyIn: [
+        { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z" },
+        { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z" },
       ],
       settings: { ...defaultSettings("en"), reserve: 15000, checkInDay: 5, tourSeen: 1, paymentStyles: { Credit: { icon: "Gift", color: "#d55181" } } },
     };

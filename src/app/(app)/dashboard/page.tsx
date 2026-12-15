@@ -20,11 +20,12 @@ import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { ReviewPrompt } from "@/components/month-review";
 import { Commitments } from "@/components/plans/commitments";
 import { TopMerchants } from "@/components/dashboard/merchants";
+import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { Card, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { Delta, EmptyState } from "@/components/ui/misc";
-import { effectiveBudget, expectedPace, monthForecast, runway, runwayCost, RUNWAY_MARGIN, subscriptionTotals, summarizeMonth, yearMatrix } from "@/lib/finance";
+import { effectiveBudget, expectedPace, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, subscriptionTotals, summarizeMonth, yearMatrix } from "@/lib/finance";
 import { committedBills } from "@/lib/bills";
 import { commitments } from "@/lib/plans";
 import { accountsReserve } from "@/lib/goals";
@@ -36,6 +37,14 @@ import { useMediaQuery } from "@/lib/use-media";
 import { addMonths, daysInMonth, round2, todayISO } from "@/lib/utils";
 
 export default function DashboardPage() {
+  return (
+    <PageGate>
+      <Dashboard />
+    </PageGate>
+  );
+}
+
+function Dashboard() {
   const ds = useDataset().data as Dataset;
   const month = useUi((s) => s.month);
   const openExpense = useUi((s) => s.openExpense);
@@ -88,13 +97,14 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatTile
               label={s.saved >= 0 ? t("dash.kpi.saved") : t("dash.kpi.deficit")}
-              value={s.income.net > 0 ? s.saved : 0}
+              value={s.received > 0 ? s.saved : 0}
               format={f.amount}
-              tone={s.income.net > 0 ? (s.saved >= 0 ? "good" : "bad") : undefined}
+              tone={s.received > 0 ? (s.saved >= 0 ? "good" : "bad") : undefined}
               icon={<PiggyBank className="h-4 w-4" />}
               detail={
-                s.income.net > 0
-                  ? { label: t("dash.kpi.savingsRate"), value: t("dash.kpi.rateOf", { pct: f.pct(s.savingsRate), amount: f.amount(s.income.net) }) }
+                s.received > 0
+                  ? // what came in: the planned income and, this month, any money in on top
+                    { label: t("dash.kpi.savingsRate"), value: t("dash.kpi.rateOf", { pct: f.pct(s.savingsRate), amount: f.amount(s.received) }) }
                   : { label: t("dash.kpi.income"), value: "—" }
               }
             />
@@ -187,7 +197,7 @@ export default function DashboardPage() {
         {/* big screens: budgets beside the bills, then goals beside the projection; a laptop: budgets across,
             bills and goals side by side, the projection across */}
         <Deferred className="lg:col-span-12 xl:col-span-8">
-          <BudgetBars summary={s} className="h-full" />
+          <BudgetBars summary={s} extraNames={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))} className="h-full" />
         </Deferred>
         <Deferred className="lg:col-span-6 xl:col-span-4">
           <UpcomingBills ds={ds} className="h-full" />

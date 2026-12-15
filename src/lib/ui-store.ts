@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Subscription, Transaction } from "./types";
+import type { MoneyIn, Subscription, Transaction } from "./types";
 import { currentMonth } from "./utils";
 
 interface ExpenseDialogState {
@@ -14,6 +14,12 @@ interface ExpenseDialogState {
   draft: Transaction | null;
   /** Same, for a split purchase (all its parts) */
   draftGroup: Transaction[] | null;
+  /** Money in being edited (the sheet opens on "Money in") */
+  editingIn: MoneyIn | null;
+  /** Money in typed last time, when that save failed */
+  draftIn: MoneyIn | null;
+  /** a new entry that starts on "Money in" */
+  startIn: boolean;
   /** bump to re-initialize the form when reopened */
   nonce: number;
 }
@@ -24,7 +30,15 @@ interface UiState {
   demo: boolean;
   setDemo: (on: boolean) => void;
   expense: ExpenseDialogState;
-  openExpense: (opts?: { editing?: Transaction | null; file?: File | null; draft?: Transaction | null; draftGroup?: Transaction[] | null }) => void;
+  openExpense: (opts?: {
+    editing?: Transaction | null;
+    file?: File | null;
+    draft?: Transaction | null;
+    draftGroup?: Transaction[] | null;
+    editingIn?: MoneyIn | null;
+    draftIn?: MoneyIn | null;
+    startIn?: boolean;
+  }) => void;
   closeExpense: () => void;
   subscription: { open: boolean; editing: Subscription | null; nonce: number };
   openSubscription: (editing?: Subscription | null) => void;
@@ -50,7 +64,7 @@ export const useUi = create<UiState>()(
       setMonth: (month) => set({ month }),
       demo: false,
       setDemo: (demo) => set({ demo }),
-      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, nonce: 0 },
+      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, editingIn: null, draftIn: null, startIn: false, nonce: 0 },
       openExpense: (opts) =>
         set((s) => ({
           expense: {
@@ -59,10 +73,13 @@ export const useUi = create<UiState>()(
             file: opts?.file ?? null,
             draft: opts?.draft ?? null,
             draftGroup: opts?.draftGroup ?? null,
+            editingIn: opts?.editingIn ?? null,
+            draftIn: opts?.draftIn ?? null,
+            startIn: opts?.startIn ?? false,
             nonce: s.expense.nonce + 1,
           },
         })),
-      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null } })),
+      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null, draftIn: null } })),
       subscription: { open: false, editing: null, nonce: 0 },
       openSubscription: (editing) => set((s) => ({ subscription: { open: true, editing: editing ?? null, nonce: s.subscription.nonce + 1 } })),
       closeSubscription: () => set((s) => ({ subscription: { ...s.subscription, open: false } })),

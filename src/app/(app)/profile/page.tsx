@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { clearCachedData, useSignOut } from "@/components/shell/load-error";
+import { PageGate } from "@/components/shell/page-gate";
 import { GuardedLink } from "@/components/shell/unsaved";
 import { Avatar } from "@/components/shell/user-chip";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -32,8 +33,16 @@ import { datasetSchema } from "@/lib/validation";
 import { cn, parseAmount, round2 } from "@/lib/utils";
 
 export default function ProfilePage() {
+  return (
+    <PageGate>
+      <Profile />
+    </PageGate>
+  );
+}
+
+function Profile() {
   const { t } = useI18n();
-  // Reachable even when the data can't be loaded (see AppShell) — then only what works without it
+  // Reachable even when the data can't be loaded (see useGate) — then only what works without it
   const { data } = useDataset();
   return (
     <div>
@@ -357,11 +366,12 @@ function DataCard() {
       how === "replace"
         ? {
             ...pending.data,
-            // The workbook has no accounts, goals or plans — never wipe the ones set up in the app.
+            // The workbook has no accounts, goals, plans or money in — never wipe the ones set up in the app.
             accounts: ds.accounts,
             balances: ds.balances,
             goals: ds.goals,
             plans: ds.plans,
+            moneyIn: ds.moneyIn,
             settings: { ...pending.data.settings, locale: ds.settings.locale, currency: ds.settings.currency, checkInDay: ds.settings.checkInDay, tourSeen: ds.settings.tourSeen },
           }
         : mergeImport(current, pending.data);
@@ -426,6 +436,7 @@ function DataCard() {
                   balances: ds.balances,
                   goals: ds.goals,
                   plans: ds.plans,
+                  moneyIn: ds.moneyIn,
                   settings: ds.settings,
                 };
                 downloadFile(`gelbien-backup-${stamp}.json`, JSON.stringify(data, null, 2), "application/json");

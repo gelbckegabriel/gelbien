@@ -7,14 +7,14 @@ import { defaultCategories, defaultSettings } from "./defaults";
 import { billTransaction } from "./bills";
 import { estimatedValue } from "./goals";
 import { balanceAt, installmentTransactions, planCharges } from "./plans";
-import type { Account, BalanceSnapshot, BudgetLine, Dataset, ExpenseType, Goal, IncomeLine, Locale, Plan, Priority, Subscription, Transaction } from "./types";
+import type { Account, BalanceSnapshot, BudgetLine, Dataset, ExpenseType, Goal, IncomeLine, Locale, MoneyIn, Plan, Priority, Subscription, Transaction } from "./types";
 import { addMonths, currentMonth, monthOf, round2, todayISO } from "./utils";
 
 /**
  * Bump when the demo itself changes (new features to show): a copy kept in the browser from an older
  * version is then built again. See demoSource.
  */
-export const DEMO_VERSION = 2;
+export const DEMO_VERSION = 3;
 
 type Tri = [string, string, string];
 const L: Record<Locale, 0 | 1 | 2> = { pt: 0, en: 1, fr: 2 };
@@ -302,6 +302,16 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
   }
   txs.sort((a, b) => (a.date < b.date ? 1 : -1));
 
+  // money that came in outside the salary: a gift this month (it covers what went over), older ones before
+  const inStamp = (date: string) => `${date}T12:00:00.000Z`;
+  const moneyIn: MoneyIn[] = [
+    { date: `${nowMonth}-${pad(Math.max(1, Number(today.slice(8, 10)) - 2))}`, amount: 200, kind: "gift" as const, from: ["Vó", "Grandma", "Mamie"], d: ["Presente de Natal", "Christmas gift", "Cadeau de Noël"] },
+    { date: `${addMonths(nowMonth, -2)}-18`, amount: 450, kind: "sideJob" as const, from: ["", "", ""], d: ["Logo para um amigo", "Logo for a friend", "Logo pour un ami"] },
+    { date: `${addMonths(nowMonth, -5)}-09`, amount: 120, kind: "sold" as const, from: ["Marketplace", "Marketplace", "Marketplace"], d: ["Bicicleta velha", "Old bike", "Vieux vélo"] },
+  ]
+    .filter((m) => m.date <= today)
+    .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date) }));
+
   return {
     transactions: txs,
     categories,
@@ -312,6 +322,7 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
     balances,
     goals,
     plans: [car, phone, sofa],
+    moneyIn,
     settings,
     meta: { source: "demo", syncedAt: new Date().toISOString() },
   };

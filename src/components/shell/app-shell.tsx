@@ -12,18 +12,17 @@ import { LOCALES, useI18n, usePrefs } from "@/lib/i18n";
 import { useIntroDelay } from "@/lib/motion";
 import type { Locale } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { useHydrated } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 import { ExpenseDialog } from "../expense-dialog";
 import { Logo, LogoMark } from "../logo";
 import { MonthReviewSheet } from "../month-review";
 import { SubscriptionDialog } from "../subscription-dialog";
 import { buttonClasses } from "../ui/button";
-import { Skeleton } from "../ui/misc";
 import { WelcomeTour } from "../welcome-tour";
 import { MonthPicker } from "./month-picker";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
 import { LoadError, WriteBlocked } from "./load-error";
+import { useGate } from "./page-gate";
 import { GuardedLink, UnsavedDialog } from "./unsaved";
 import { AccountMenu, guideHref } from "./user-chip";
 
@@ -239,50 +238,17 @@ function PublicShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Splash() {
-  return (
-    <div className="grid min-h-dvh place-items-center">
-      <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4 }}>
-        <LogoMark className="h-14 w-14 animate-pulse" />
-      </motion.div>
-    </div>
-  );
-}
-
-function ContentSkeleton() {
-  return (
-    <div className="space-y-4 pt-6">
-      <Skeleton className="h-8 w-56" />
-      <div className="grid gap-4 md:grid-cols-3">
-        <Skeleton className="h-44 md:col-span-2" />
-        <Skeleton className="h-44" />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-24" />
-        ))}
-      </div>
-      <Skeleton className="h-72" />
-    </div>
-  );
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const hydrated = useHydrated();
   const router = useRouter();
   // the one place that asks the server again when the app starts (see useSession)
-  const { mode } = useMode(true);
+  useMode(true);
   const ds = useDataset();
   const refresh = useRefresh();
-  const pathname = usePathname();
-  // Profile works without the data (sign out, clear the cache, AI keys): the way out when loading fails.
-  // The guide is only text, so it doesn't wait for the data either — and can be read before signing in.
-  const standalone = pathname === "/profile" || pathname === "/guide";
-  const isPublic = pathname === "/guide";
+  const { shell, toLogin, standalone } = useGate();
 
   useEffect(() => {
-    if (hydrated && mode === "signedOut" && !isPublic) router.replace("/login");
-  }, [hydrated, mode, router, isPublic]);
+    if (toLogin) router.replace("/login");
+  }, [toLogin, router]);
 
   useEffect(() => {
     const err = ds.error as { status?: number } | null;
@@ -290,38 +256,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (err?.status === 401) router.replace("/login?error=expired");
   }, [ds.error, router]);
 
-  if (!hydrated || mode === "loading") return <Splash />;
-  if (mode === "signedOut") return isPublic ? <PublicShell>{children}</PublicShell> : <Splash />;
+  if (shell === "public") return <PublicShell>{children}</PublicShell>;
 
-  const ready = !!ds.data;
+  const inApp = shell === "app";
+  const ready = inApp && !!ds.data;
   return (
     <div className="relative min-h-dvh">
-      <div className="app-aura" />
-      <Sidebar />
+      {inApp && (
+        <>
+          <div className="app-aura" />
+          <Sidebar />
+        </>
+      )}
       <div className="relative z-10 lg:pl-64">
-        <TopBar />
+        {inApp && <TopBar />}
         <main className={cn("mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6 lg:px-8 lg:pb-16")}>
-          {ready ? (
-            <>
-              {ds.data?.meta.warning && <WriteBlocked code={ds.data.meta.warning} />}
-              {children}
-            </>
-          ) : standalone ? (
-            // children keep their place whether or not the error shows: remounting the page would
-            // start a new load, which hides the error, which remounts the page… (a request loop)
-            <>
-              {ds.isError && <LoadError error={ds.error} onRetry={() => refresh()} className="mb-4 max-w-none" />}
-              {children}
-            </>
-          ) : ds.isError ? (
-            <LoadError error={ds.error} onRetry={() => refresh()} />
-          ) : (
-            <ContentSkeleton />
-          )}
+          {ready && ds.data?.meta.warning && <WriteBlocked code={ds.data.meta.warning} />}
+          {inApp && !ready && standalone && ds.isError && <LoadError error={ds.error} onRetry={() => refresh()} className="mb-4 max-w-none" />}
+          {/* always here, in the same place: remounting the page would start a new load, which hides the
+              error, which remounts the page… (a request loop). What it shows meanwhile is up to PageGate. */}
+          {children}
         </main>
       </div>
-      <BottomNav />
-      <RouteWarmup />
+      {inApp && (
+        <>
+          <BottomNav />
+          <RouteWarmup />
+        </>
+      )}
       {ready && (
         <>
           <DesktopFab />

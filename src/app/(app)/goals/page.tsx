@@ -9,6 +9,7 @@ import { GoalCard } from "@/components/goals/goal-card";
 import { AccountsCard, NetWorthCard, PlanCard } from "@/components/goals/overview";
 import { Simulator } from "@/components/goals/simulator";
 import { LoanCalculator } from "@/components/plans/loan-calculator";
+import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { Card, FillGrid, PageHeader, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
@@ -28,9 +29,11 @@ type Dialog =
 
 export default function GoalsPage() {
   return (
-    <Suspense>
-      <Goals />
-    </Suspense>
+    <PageGate>
+      <Suspense>
+        <Goals />
+      </Suspense>
+    </PageGate>
   );
 }
 

@@ -233,7 +233,7 @@ describe("savingsPlan", () => {
   const ds = (extra: Partial<Dataset>): Dataset => ({
     transactions: [], categories: defaultCategories("en"), budgets: [], incomes: [], subscriptions: [], accounts: [], balances: [],
     goals: [goal({ id: "car", monthlyContribution: 1100, target: 30000 }), goal({ id: "home", monthlyContribution: 900, target: 50000 })],
-    plans: [], settings: defaultSettings("en"), meta: { source: "demo", syncedAt: "" }, ...extra,
+    plans: [], moneyIn: [], settings: defaultSettings("en"), meta: { source: "demo", syncedAt: "" }, ...extra,
   });
 
   it("weighs goals against planned savings, with what was actually saved alongside", () => {

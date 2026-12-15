@@ -1,11 +1,12 @@
 "use client";
 
-import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, Rectangle, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { trend } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, Legend, TooltipBox } from "./kit";
+import { round2 } from "@/lib/utils";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, GOLD, GOOD, INK, Legend, TooltipBox } from "./kit";
 
 export function TrendChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
@@ -13,7 +14,15 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
   // Start at the first month with any spending, so months before you began tracking don't read as "saved everything".
   const all = trend(ds, month, 12);
   const first = all.findIndex((d) => d.spent !== 0);
-  const data = first > 0 ? all.slice(first) : all;
+  // one-off money in stands on top of the planned income, in its own colour
+  const data = (first > 0 ? all.slice(first) : all).map((d) => ({ ...d, net: round2(d.income - d.extra) }));
+  const hasExtra = data.some((d) => d.extra > 0);
+  const series = {
+    net: { label: t("dash.trend.income"), color: GOOD },
+    extra: { label: t("dash.extra"), color: EXTRA },
+    spent: { label: t("dash.trend.spent"), color: BAD },
+    saved: { label: t("dash.trend.saved"), color: GOLD },
+  };
   const hasIncome = data.some((d) => d.income > 0);
 
   return (
@@ -24,16 +33,17 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
       legend={
         <Legend
           items={[
-            ...(hasIncome ? [{ label: t("dash.trend.income"), color: GOOD }] : []),
-            { label: t("dash.trend.spent"), color: BAD },
-            ...(hasIncome ? [{ label: t("dash.trend.saved"), color: GOLD, kind: "line" as const }] : []),
+            ...(hasIncome ? [series.net] : []),
+            ...(hasExtra ? [series.extra] : []),
+            series.spent,
+            ...(hasIncome ? [{ ...series.saved, kind: "line" as const }] : []),
           ]}
         />
       }
       table={
         <DataTable
-          head={["", t("dash.trend.income"), t("dash.trend.spent"), t("dash.trend.saved")]}
-          rows={data.map((d) => [f.monthLong(d.month), f.money(d.income), f.money(d.spent), f.money(d.saved)])}
+          head={["", t("dash.trend.income"), ...(hasExtra ? [t("dash.extra")] : []), t("dash.trend.spent"), t("dash.trend.saved")]}
+          rows={data.map((d) => [f.monthLong(d.month), f.money(d.net), ...(hasExtra ? [f.money(d.extra)] : []), f.money(d.spent), f.money(d.saved)])}
         />
       }
     >
@@ -59,17 +69,44 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
                 active && payload?.length ? (
                   <TooltipBox
                     title={f.monthLong(String(label))}
-                    rows={payload.map((p) => ({
-                      label: p.dataKey === "income" ? t("dash.trend.income") : p.dataKey === "spent" ? t("dash.trend.spent") : t("dash.trend.saved"),
-                      value: f.money(Number(p.value)),
-                      color: p.dataKey === "income" ? GOOD : p.dataKey === "spent" ? BAD : GOLD,
-                      kind: p.dataKey === "saved" ? "line" : "rect",
-                    }))}
+                    rows={payload
+                      .filter((p) => p.dataKey !== "extra" || Number(p.value) > 0)
+                      .map((p) => ({
+                        ...series[p.dataKey as keyof typeof series],
+                        value: `${p.dataKey === "extra" ? "+" : ""}${f.money(Number(p.value))}`,
+                        kind: p.dataKey === "saved" ? "line" : "rect",
+                      }))}
                   />
                 ) : null
               }
             />
-            {hasIncome && <Bar isAnimationActive={false} dataKey="income" fill={GOOD} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={900} />}
+            {hasIncome && (
+              <Bar
+                isAnimationActive={false}
+                dataKey="net"
+                stackId="in"
+                fill={GOOD}
+                fillOpacity={0.85}
+                maxBarSize={18}
+                // only the top of the pile is rounded
+                shape={(p) => <Rectangle {...p} radius={(p.payload as { extra: number }).extra > 0 ? 0 : [4, 4, 0, 0]} />}
+              />
+            )}
+            {hasExtra && (
+              <Bar
+                isAnimationActive={false}
+                dataKey="extra"
+                stackId="in"
+                fill={EXTRA}
+                maxBarSize={18}
+                // a sliver of the card between the two, and never too thin to see
+                shape={(p) => {
+                  if (!((p.payload as { extra: number }).extra > 0)) return <g />;
+                  const height = Math.max(3, Number(p.height) - 2);
+                  return <Rectangle {...p} y={Number(p.y) + Number(p.height) - 2 - height} height={height} radius={[Math.min(4, height), Math.min(4, height), 0, 0]} />;
+                }}
+              />
+            )}
             <Bar isAnimationActive={false} dataKey="spent" fill={BAD} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={900} className="cursor-pointer" />
             {hasIncome && (
               <Line isAnimationActive={false} type="monotone" dataKey="saved" stroke={GOLD} strokeWidth={2} dot={{ r: 3, fill: GOLD, stroke: INK.surface, strokeWidth: 2 }} activeDot={{ r: 5 }} animationDuration={1100} />

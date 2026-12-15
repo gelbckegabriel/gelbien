@@ -27,6 +27,9 @@
 
   --color-good: #36c47c;
   --color-good-soft: #36c47c1f;
+  /* extra money (money in): a mint told apart from the income green, the red and the gold with any colour vision */
+  --color-extra: #7ff5e0;
+  --color-extra-soft: #7ff5e01a;
   --color-bad: #f2605f;
   --color-bad-soft: #f2605f1f;
   --color-warn: #f2b233;
@@ -50,6 +53,7 @@
   --animate-pop-in: pop-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-pop-in-up: pop-in-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-in: fade-in 320ms ease-out both;
+  --animate-wiggle: wiggle 460ms ease-in-out;
 
   /* deferred content (charts) arriving under a page that's already shown */
   @keyframes fade-in {
@@ -79,6 +83,13 @@
      that motion is animating on the same element. (No blur: animating a filter repaints every frame.) */
   @keyframes rise-in {
     from { opacity: 0; translate: 0 14px; }
+  }
+  /* an icon that opens something, nudged on hover. `rotate`, so a hover `scale` on it stays put. */
+  @keyframes wiggle {
+    0%, 100% { rotate: 0deg; }
+    25% { rotate: -10deg; }
+    55% { rotate: 7deg; }
+    80% { rotate: -3deg; }
   }
   @keyframes rise-in-small {
     from { opacity: 0; translate: 0 6px; scale: 0.94; }

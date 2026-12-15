@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { LogoMark } from "@/components/logo";
+import { PageGate } from "@/components/shell/page-gate";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card, PageHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/misc";
@@ -68,6 +69,14 @@ function Markdown({ text }: { text: string }) {
 }
 
 export default function ChatPage() {
+  return (
+    <PageGate>
+      <Chat />
+    </PageGate>
+  );
+}
+
+function Chat() {
   const ds = useDataset().data as Dataset;
   const ai = useActiveAi();
   const { mode } = useMode();

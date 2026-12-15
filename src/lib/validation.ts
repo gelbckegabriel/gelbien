@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { guessKind } from "./defaults";
-import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT, type Dataset, type Mutation } from "./types";
+import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT, type Dataset, type Mutation } from "./types";
 
 const text = (max = 500) => z.string().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -132,6 +132,18 @@ export const planSchema = z.object({
   createdAt: text(40),
 });
 
+export const moneyInSchema = z.object({
+  id: text(64).min(1),
+  date: isoDate,
+  amount: money.gt(0),
+  kind: z.enum(MONEY_IN_KINDS),
+  from: text(160),
+  description: text(500),
+  notes: text(2000),
+  createdAt: text(40),
+  updatedAt: text(40),
+});
+
 /** A full dataset (also the JSON backup format). */
 export const datasetSchema = z.object({
   transactions: z.array(transactionSchema).max(50000),
@@ -144,6 +156,8 @@ export const datasetSchema = z.object({
   goals: z.array(goalSchema).max(200).default([]),
   // backups made before payment plans existed still restore
   plans: z.array(planSchema).max(500).default([]),
+  // and before money in
+  moneyIn: z.array(moneyInSchema).max(20000).default([]),
   settings: settingsSchema,
 });
 
@@ -183,6 +197,8 @@ export const mutationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("deleteGoal"), id: text(64).min(1) }),
   z.object({ op: z.literal("upsertPlan"), plan: planSchema }),
   z.object({ op: z.literal("deletePlan"), id: text(64).min(1) }),
+  z.object({ op: z.literal("upsertMoneyIn"), entry: moneyInSchema }),
+  z.object({ op: z.literal("deleteMoneyIn"), id: text(64).min(1) }),
   z.object({ op: z.literal("replaceAll"), data: datasetSchema }),
 ]);
 

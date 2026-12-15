@@ -93,14 +93,16 @@ export function Progress({ value, tone = "gold", className, delay = 0 }: { value
 export const STATUS_TONE: Record<BudgetStatus, "good" | "warn" | "bad" | "gold"> = {
   within: "good",
   attention: "warn",
+  exact: "gold",
   over: "bad",
   none: "gold",
 };
 
-export function Badge({ tone = "neutral", children, className }: { tone?: "neutral" | "good" | "warn" | "bad" | "gold"; children: React.ReactNode; className?: string }) {
+export function Badge({ tone = "neutral", children, className }: { tone?: "neutral" | "good" | "extra" | "warn" | "bad" | "gold"; children: React.ReactNode; className?: string }) {
   const tones = {
     neutral: "bg-white/5 text-ink-2 border-line",
     good: "bg-good-soft text-good border-good/25",
+    extra: "bg-extra-soft text-extra border-extra/25",
     warn: "bg-warn-soft text-warn border-warn/25",
     bad: "bg-bad-soft text-bad border-bad/25",
     gold: "bg-gold-soft text-gold-bright border-gold/25",

@@ -11,12 +11,16 @@ import {
   monthlyCost,
   expectedPace,
   monthForecast,
+  coverOverspending,
+  moneyFlow,
+  moneyInFor,
   paceSeries,
   priorityTrend,
   topMerchants,
   recentAverages,
   runway,
   runwayCost,
+  subcategorySpend,
   subscriptionTotals,
   suggestBudget,
   suggestFromHistory,
@@ -26,7 +30,7 @@ import {
 } from "./finance";
 import { applyMutationToDataset } from "./data/reducer";
 import { monthReview } from "./review";
-import type { Dataset, Transaction } from "./types";
+import type { Dataset, MoneyIn, Transaction } from "./types";
 
 function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" | "category">): Transaction {
   return {
@@ -48,6 +52,10 @@ function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" 
   };
 }
 
+function moneyIn(date: string, amount: number, id = date): MoneyIn {
+  return { id, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "" };
+}
+
 function dataset(transactions: Transaction[], extra: Partial<Dataset> = {}): Dataset {
   return {
     transactions,
@@ -59,6 +67,7 @@ function dataset(transactions: Transaction[], extra: Partial<Dataset> = {}): Dat
     balances: [],
     goals: [],
     plans: [],
+    moneyIn: [],
     settings: defaultSettings("en"),
     meta: { source: "demo", syncedAt: "" },
     ...extra,
@@ -70,8 +79,38 @@ describe("budgetStatus (spreadsheet rule: >100% over, >=85% attention)", () => {
     expect(budgetStatus(50, 0)).toBe("none");
     expect(budgetStatus(101, 100)).toBe("over");
     expect(budgetStatus(85, 100)).toBe("attention");
+    // shown as 100% and not over: spot on, not a warning
+    expect(budgetStatus(100, 100)).toBe("exact");
+    expect(budgetStatus(1694, 1700)).toBe("exact");
+    expect(budgetStatus(1690, 1700)).toBe("attention");
+    expect(budgetStatus(100.01, 100)).toBe("over");
     expect(budgetStatus(84.99, 100)).toBe("within");
     expect(budgetStatus(90, 100, 0.95)).toBe("within");
+  });
+});
+
+describe("subcategorySpend", () => {
+  it("sums a category's month by subcategory, biggest first, leaving out plan payments", () => {
+    const ds = dataset(
+      [
+        tx({ date: "2026-12-02", amount: 40, category: "Eating out", subcategory: "Lunch" }),
+        tx({ date: "2026-12-05", amount: 60, category: "Eating out", subcategory: "Bar" }),
+        tx({ date: "2026-12-09", amount: 15, category: "Eating out", subcategory: "Lunch" }),
+        tx({ date: "2026-12-10", amount: 8, category: "Eating out" }),
+        tx({ date: "2026-12-11", amount: -8, category: "Eating out", subcategory: "Coffee" }),
+        tx({ date: "2026-12-12", amount: 99, category: "Eating out", subcategory: "Oven", billId: "plan1" }),
+        tx({ date: "2026-11-30", amount: 70, category: "Eating out", subcategory: "Bar" }),
+        tx({ date: "2026-12-03", amount: 50, category: "Groceries", subcategory: "Supermarket" }),
+      ],
+      { plans: [{ id: "plan1" }] as Dataset["plans"] },
+    );
+    expect(subcategorySpend(ds, "2026-12", "Eating out")).toEqual([
+      { name: "Bar", amount: 60, count: 1 },
+      { name: "Lunch", amount: 55, count: 2 },
+      { name: "", amount: 8, count: 1 },
+      { name: "Coffee", amount: -8, count: 1 },
+    ]);
+    expect(subcategorySpend(ds, "2026-12", "Health")).toEqual([]);
   });
 });
 
@@ -299,7 +338,102 @@ describe("recentAverages", () => {
   });
 });
 
+describe("money in", () => {
+  it("covers what went over, biggest first, and the rest is saved", () => {
+    const overs = [
+      { name: "Eating out", over: 40 },
+      { name: "Personal care", over: 69 },
+      { name: "Groceries", over: -120 },
+    ];
+    const all = coverOverspending(overs, 200);
+    expect([...all.covered]).toEqual([["Personal care", 69], ["Eating out", 40]]);
+    expect(all).toMatchObject({ used: 109, saved: 91 });
+    // not enough for everything: the biggest overspending gets it first
+    const part = coverOverspending(overs, 80);
+    expect([...part.covered]).toEqual([["Personal care", 69], ["Eating out", 11]]);
+    expect(part).toMatchObject({ used: 80, saved: 0 });
+    expect(coverOverspending([{ name: "Groceries", over: -5 }], 50)).toMatchObject({ used: 0, saved: 50 });
+    expect(coverOverspending(overs, 0).covered.size).toBe(0);
+  });
+
+  it("is extra income for its month: savings, the money flow and the trend count it, the usual averages don't", () => {
+    const ds = dataset(
+      [tx({ date: "2026-08-10", amount: 3000, category: "Groceries" }), tx({ date: "2026-09-10", amount: 3000, category: "Groceries" })],
+      { incomes: [{ month: "default", gross: 0, net: 4000, note: "" }], moneyIn: [moneyIn("2026-09-20", 500), moneyIn("2026-10-02", 75)] },
+    );
+    expect(moneyInFor(ds.moneyIn, "2026-09").map((m) => m.amount)).toEqual([500]);
+    const s = summarizeMonth(ds, "2026-09", "2026-10-15");
+    expect(s).toMatchObject({ extra: 500, received: 4500, saved: 1500 });
+    expect(s.income.net).toBe(4000);
+    expect(s.savingsRate).toBeCloseTo(1500 / 4500);
+    expect(moneyFlow(s)).toMatchObject({ income: 4000, extra: 500, saved: 1500 });
+    expect(trend(ds, "2026-09", 2)).toEqual([
+      { month: "2026-08", spent: 3000, income: 4000, extra: 0, saved: 1000 },
+      { month: "2026-09", spent: 3000, income: 4500, extra: 500, saved: 1500 },
+    ]);
+    // a gift isn't something to plan on: the usual month is the salary alone
+    expect(recentAverages(ds, "2026-10")).toMatchObject({ income: 4000, saved: 1000, spent: 3000 });
+  });
+});
+
+describe("money flow with money in", () => {
+  // Groceries has a 100 limit; the rest of the spending is within its own
+  const month = (net: number, extra: number, groceries: number, housing: number) =>
+    moneyFlow(
+      summarizeMonth(
+        dataset([tx({ date: "2026-09-10", amount: groceries, category: "Groceries" }), tx({ date: "2026-09-11", amount: housing, category: "Housing" })], {
+          incomes: [{ month: "default", gross: 0, net, note: "" }],
+          budgets: [
+            { month: "default", category: "Groceries", amount: 100 },
+            { month: "default", category: "Housing", amount: 1000 },
+          ],
+          moneyIn: extra ? [moneyIn("2026-09-05", extra)] : [],
+        }),
+        "2026-09",
+        "2026-10-15",
+      ),
+    )!;
+  const from = (flow: ReturnType<typeof month>, name: string) => flow.categories.find((c) => c.name === name)!.from;
+  // every source is used up exactly, and every category is fully paid
+  const balances = (flow: ReturnType<typeof month>) => {
+    const out = (k: "income" | "extra" | "deficit") => flow.categories.reduce((a, c) => a + c.from[k], 0) + (k === "deficit" ? 0 : flow.savedFrom[k]);
+    expect(out("income")).toBeCloseTo(flow.income);
+    expect(out("extra")).toBeCloseTo(flow.extra);
+    expect(out("deficit")).toBeCloseTo(flow.deficit);
+    for (const c of flow.categories) expect(c.from.income + c.from.extra + c.from.deficit).toBeCloseTo(c.value);
+  };
+
+  it("sends extra money to what went over, then to savings", () => {
+    const flow = month(2000, 200, 169, 800);
+    expect(from(flow, "Groceries")).toEqual({ income: 100, extra: 69, deficit: 0 });
+    expect(from(flow, "Housing").extra).toBe(0);
+    expect(flow.savedFrom.extra).toBe(131);
+    balances(flow);
+  });
+
+  it("still adds up when the month spent more than came in, and without extra money or income", () => {
+    const short = month(500, 100, 150, 800);
+    expect(short).toMatchObject({ deficit: 350, saved: 0 });
+    expect(from(short, "Groceries").extra).toBeGreaterThan(50);
+    balances(short);
+    const none = month(2000, 0, 169, 800);
+    expect(from(none, "Groceries")).toEqual({ income: 169, extra: 0, deficit: 0 });
+    balances(none);
+    balances(month(0, 300, 120, 100));
+  });
+});
+
 describe("reducer", () => {
+  it("adds, edits and deletes money in, newest first", () => {
+    let ds = dataset([]);
+    ds = applyMutationToDataset(ds, { op: "upsertMoneyIn", entry: moneyIn("2026-09-01", 50, "a") });
+    ds = applyMutationToDataset(ds, { op: "upsertMoneyIn", entry: moneyIn("2026-09-20", 80, "b") });
+    ds = applyMutationToDataset(ds, { op: "upsertMoneyIn", entry: { ...moneyIn("2026-09-01", 60, "a") } });
+    expect(ds.moneyIn.map((m) => [m.id, m.amount])).toEqual([["b", 80], ["a", 60]]);
+    ds = applyMutationToDataset(ds, { op: "deleteMoneyIn", id: "b" });
+    expect(ds.moneyIn.map((m) => m.id)).toEqual(["a"]);
+  });
+
   it("renames categories everywhere", () => {
     const ds = dataset([tx({ date: "2026-09-01", amount: 1, category: "Groceries" })], {
       budgets: [{ month: "default", category: "Groceries", amount: 10 }],

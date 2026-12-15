@@ -7,6 +7,7 @@ import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { CategorySelect, PaymentSelect } from "@/components/pickers";
 import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
+import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { Card, PageHeader } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form";
@@ -15,7 +16,8 @@ import { useDataset } from "@/lib/data/hooks";
 import { toCsv } from "@/lib/csv";
 import { downloadFile } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
-import { PRIORITIES, type Dataset, type Priority, type Transaction } from "@/lib/types";
+import { MONEY_IN_LOOK } from "@/lib/defaults";
+import { PRIORITIES, type Dataset, type MoneyIn, type Priority, type Transaction } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { addMonths, cn, monthOf, newestFirst, normalize, round2, todayISO } from "@/lib/utils";
 import { REVEAL } from "@/lib/motion";
@@ -24,9 +26,11 @@ const PAGE = 120;
 
 export default function ExpensesPage() {
   return (
-    <Suspense>
-      <Expenses />
-    </Suspense>
+    <PageGate>
+      <Suspense>
+        <Expenses />
+      </Suspense>
+    </PageGate>
   );
 }
 
@@ -68,14 +72,33 @@ function Expenses() {
     return m;
   }, [ds.transactions]);
 
+  // Money in (gifts, side jobs…) shows in its day, in green, and never counts in the totals of spending.
+  // It has no category, priority or payment method, so those filters leave it out.
+  const ins = useMemo(
+    () =>
+      category || priority || payment
+        ? []
+        : (ds.moneyIn ?? []).filter(
+            (m) =>
+              (scope === "all" || monthOf(m.date) === month) &&
+              (!q || normalize(`${m.description} ${m.from} ${m.notes} ${t(`in.kind.${m.kind}`)}`).includes(q)),
+          ),
+    [ds.moneyIn, scope, month, category, priority, payment, q, t],
+  );
+  const inTotal = round2(ins.reduce((a, m) => a + m.amount, 0));
+
   const total = round2(rows.reduce((a, r) => a + r.amount, 0));
   const visible = rows.slice(0, limit);
   const groups = useMemo(() => {
-    if (sort === "amount") return [{ key: "all", date: "", items: visible }];
-    const map = new Map<string, Transaction[]>();
-    for (const tx of visible) map.set(tx.date, [...(map.get(tx.date) ?? []), tx]);
-    return [...map.entries()].map(([date, items]) => ({ key: date, date, items }));
-  }, [visible, sort]);
+    if (sort === "amount") return [{ key: "all", date: "", items: visible, ins }];
+    // while more expenses wait behind "show more", money in older than the last one shown waits too
+    const oldest = rows.length > limit ? (visible[visible.length - 1]?.date ?? "") : "";
+    const map = new Map<string, { items: Transaction[]; ins: MoneyIn[] }>();
+    const day = (date: string) => map.get(date) ?? map.set(date, { items: [], ins: [] }).get(date)!;
+    for (const tx of visible) day(tx.date).items.push(tx);
+    for (const m of ins) if (m.date >= oldest) day(m.date).ins.push(m);
+    return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([date, g]) => ({ key: date, date, ...g }));
+  }, [visible, sort, ins, rows.length, limit]);
 
   const today = todayISO();
   const yesterday = (() => {
@@ -111,7 +134,7 @@ function Expenses() {
     <div>
       <PageHeader
         title={t("exp.title")}
-        subtitle={t("exp.summary", { count: rows.length, total: f.money(total) })}
+        subtitle={`${t("exp.summary", { count: rows.length, total: f.money(total) })}${inTotal > 0 ? ` · ${t("exp.inTotal", { amount: f.money(inTotal) })}` : ""}`}
         action={
           <>
             <Button size="sm" variant="outline" onClick={() => downloadFile(`gelbien-${scope === "all" ? "all" : month}.csv`, toCsv(rows), "text/csv;charset=utf-8")}>
@@ -182,7 +205,7 @@ function Expenses() {
         )}
       </AnimatePresence>
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && ins.length === 0 ? (
         <Card>
           <EmptyState
             icon={<Search className="h-6 w-6" />}
@@ -225,11 +248,38 @@ function Expenses() {
               {g.date && (
                 <header className="flex items-center justify-between border-b border-line/70 bg-white/[0.015] px-4 py-2.5">
                   <span className="text-[13px] font-medium text-ink-2">{dayLabel(g.date)}</span>
-                  <span className="tabular text-[13px] text-ink-3">{f.money(round2(g.items.reduce((a, x) => a + x.amount, 0)))}</span>
+                  <span className="tabular text-[13px] text-ink-3">
+                    {g.items.length > 0 && f.money(round2(g.items.reduce((a, x) => a + x.amount, 0)))}
+                    {g.ins.length > 0 && (
+                      <span className="text-extra">
+                        {g.items.length > 0 && " · "}+{f.money(round2(g.ins.reduce((a, x) => a + x.amount, 0)))}
+                      </span>
+                    )}
+                  </span>
                 </header>
               )}
               <ul className="divide-y divide-line/50">
                 <AnimatePresence initial={false}>
+                  {g.ins.map((m) => {
+                    const look = MONEY_IN_LOOK[m.kind];
+                    return (
+                      <motion.li key={m.id} layout exit={{ opacity: 0, height: 0 }}>
+                        <button onClick={() => openExpense({ editingIn: m })} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.03]">
+                          <CategoryIcon icon={look.icon} color={look.color} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[14px] text-ink">{m.description || m.from || t(`in.kind.${m.kind}`)}</span>
+                            <span className="block truncate text-xs text-ink-3">
+                              {[sort === "amount" ? f.dateShort(m.date) : null, t(`in.kind.${m.kind}`), m.from].filter(Boolean).join(" · ")}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 flex-col items-end gap-1">
+                            <span className="tabular text-[14px] font-medium text-extra">+{f.money(m.amount)}</span>
+                            <span className="text-[10px] text-extra/80">{t("in.row")}</span>
+                          </span>
+                        </button>
+                      </motion.li>
+                    );
+                  })}
                   {rowsOf(g.items).map((row) => {
                     if (row.kind === "split") {
                       const [first] = row.txs;

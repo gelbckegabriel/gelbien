@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
 import { NAV } from "@/components/shell/nav";
+import { useGate } from "@/components/shell/page-gate";
 import { introRemaining } from "@/lib/motion";
 
 // The order of the pages in each layout's navigation: phones' bottom bar (then the rest), the sidebar
@@ -37,10 +38,11 @@ function direction(from: string | null, to: string, computer: boolean) {
 export default function Template({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const ref = useRef<HTMLDivElement>(null);
+  const { open } = useGate();
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !open) return;
     const first = previous === null;
     const computer = window.matchMedia("(min-width: 1024px)").matches;
     const dir = direction(previous, pathname, computer);
@@ -68,7 +70,7 @@ export default function Template({ children }: { children: React.ReactNode }) {
       scrolledTo.set(pathname, mine.y);
       if (here === mine) here = null;
     };
-  }, [pathname]);
+  }, [pathname, open]);
 
   return <div ref={ref}>{children}</div>;
 }

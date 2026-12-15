@@ -20,6 +20,8 @@ import type {
   GoalStatus,
   IncomeLine,
   Locale,
+  MoneyIn,
+  MoneyInKind,
   Plan,
   Prepayment,
   RateChange,
@@ -31,7 +33,7 @@ import type {
   Transaction,
   WorthIt,
 } from "./types";
-import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT } from "./types";
+import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT } from "./types";
 import { newestFirst, parseAmount, serialToISO } from "./utils";
 
 export const TABS = {
@@ -60,6 +62,7 @@ export const TABS = {
     // payment stays in column G, as on Transactions and Subscriptions (renaming a payment method rewrites that column)
     headers: ["id", "kind", "name", "category", "subcategory", "merchant", "payment", "price", "downPayment", "rate", "payments", "amortization", "firstDate", "extras", "prepayments", "account", "(unused)", "countAsDebt", "status", "notes", "createdAt", "rateChanges"],
   },
+  moneyIn: { title: "Money in", headers: ["id", "date", "amount", "kind", "from", "description", "notes", "createdAt", "updatedAt"] },
 } as const;
 
 export type TabKey = keyof typeof TABS;
@@ -87,9 +90,10 @@ export function dataRange(tab: TabKey, fromRow = 2): string {
 const str = (v: Cell) => (v === null || v === undefined ? "" : String(v).trim());
 const bool = (v: Cell) => v === true || /^(true|yes|sim|oui|1|x)$/i.test(str(v));
 const num = (v: Cell) => parseAmount(v as never);
+/** Case doesn't matter (a sheet edited by hand), but what comes back is spelled as the app spells it: "lineOfCredit" */
 function oneOf<T extends string>(v: Cell, allowed: readonly T[], fallback: T): T {
-  const s = str(v).toLowerCase() as T;
-  return allowed.includes(s) ? s : fallback;
+  const s = str(v).toLowerCase();
+  return allowed.find((a) => a.toLowerCase() === s) ?? fallback;
 }
 function date(v: Cell): string {
   if (typeof v === "number") return serialToISO(v);
@@ -375,6 +379,26 @@ export function settingsToRows(s: Settings): Row[] {
   ];
 }
 
+export function rowToMoneyIn(r: Row): MoneyIn | null {
+  const id = str(r[0]);
+  const d = date(r[1]);
+  const amount = num(r[2]);
+  if (!id || !d || !(amount > 0)) return null;
+  return {
+    id,
+    date: d,
+    amount,
+    kind: oneOf<MoneyInKind>(r[3], MONEY_IN_KINDS, "other"),
+    from: str(r[4]),
+    description: str(r[5]),
+    notes: str(r[6]),
+    createdAt: str(r[7]),
+    updatedAt: str(r[8]),
+  };
+}
+
+export const moneyInToRow = (m: MoneyIn): Row => [m.id, m.date, m.amount, m.kind, m.from, m.description, m.notes, m.createdAt, m.updatedAt];
+
 /** Build a Dataset from the raw value ranges of every tab (in TAB_KEYS order). */
 export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale: Locale): Omit<Dataset, "meta"> {
   const pick = <T>(rows: Row[], f: (r: Row) => T | null) => rows.map(f).filter((x): x is T => x !== null);
@@ -391,6 +415,7 @@ export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale:
       .filter((g): g is Goal => g !== null)
       .sort((a, b) => a.order - b.order),
     plans: pick(ranges.plans ?? [], rowToPlan),
+    moneyIn: pick(ranges.moneyIn ?? [], rowToMoneyIn).sort(newestFirst),
     settings: rowsToSettings(ranges.settings, fallbackLocale),
   };
 }
@@ -410,5 +435,6 @@ export function datasetToRanges(data: Omit<Dataset, "meta">): Record<TabKey, Row
     balances: data.balances.map(balanceToRow),
     goals: data.goals.map(goalToRow),
     plans: data.plans.map(planToRow),
+    moneyIn: data.moneyIn.map(moneyInToRow),
   };
 }

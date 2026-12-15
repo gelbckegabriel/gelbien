@@ -281,8 +281,8 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
   transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
   return {
-    // The workbook has no accounts, goals or plans; callers keep the ones already in the app.
-    data: { transactions, categories, budgets, incomes, subscriptions, accounts: [], balances: [], goals: [], plans: [], settings },
+    // The workbook has no accounts, goals, plans or money in; callers keep the ones already in the app.
+    data: { transactions, categories, budgets, incomes, subscriptions, accounts: [], balances: [], goals: [], plans: [], moneyIn: [], settings },
     stats: { transactions: transactions.length, categories: categories.length, subscriptions: subscriptions.length, skipped },
   };
 }

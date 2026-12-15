@@ -3,7 +3,7 @@
 import { Layer, Rectangle, ResponsiveContainer, Sankey, Tooltip, type SankeyLinkProps, type SankeyNodeProps } from "recharts";
 import { moneyFlow, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "./kit";
+import { BAD, ChartArea, ChartCard, DataTable, EXTRA, GOLD, GOOD, INK, TooltipBox } from "./kit";
 
 interface FlowNode {
   name: string;
@@ -24,21 +24,28 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
   }
 
   const label = (n: string) => (n === "__other__" ? t("common.rest") : n);
-  const nodes: FlowNode[] = [{ name: t("dash.flow.income"), color: GOOD }];
-  if (flow.deficit > 0) nodes.push({ name: t("dash.flow.deficit"), color: BAD });
+  // where the money came from, then where it went
+  const sources = [
+    { key: "income" as const, name: t("dash.flow.income"), color: GOOD, value: flow.income },
+    { key: "extra" as const, name: t("dash.extra"), color: EXTRA, value: flow.extra },
+    { key: "deficit" as const, name: t("dash.flow.deficit"), color: BAD, value: flow.deficit },
+  ].filter((s) => s.value > 0);
+  const nodes: FlowNode[] = sources.map(({ name, color }) => ({ name, color }));
   const firstCat = nodes.length;
   for (const c of flow.categories) nodes.push({ name: label(c.name), color: c.color });
   if (flow.saved > 0) nodes.push({ name: t("dash.flow.saved"), color: GOLD });
 
   const links: { source: number; target: number; value: number }[] = [];
-  const incomeShare = flow.deficit > 0 ? flow.income / flow.total : 1;
-  flow.categories.forEach((c, i) => {
-    links.push({ source: 0, target: firstCat + i, value: c.value * incomeShare });
-    if (flow.deficit > 0) links.push({ source: 1, target: firstCat + i, value: c.value * (1 - incomeShare) });
+  const link = (source: number, target: number, value: number) => {
+    if (value >= 0.005) links.push({ source, target, value });
+  };
+  sources.forEach((s, from) => {
+    flow.categories.forEach((c, i) => link(from, firstCat + i, c.from[s.key]));
+    if (s.key !== "deficit") link(from, nodes.length - 1, flow.savedFrom[s.key]);
   });
-  if (flow.saved > 0) links.push({ source: 0, target: nodes.length - 1, value: flow.saved });
 
   const tableRows = [
+    ...(flow.extra > 0 ? sources.filter((s) => s.key !== "deficit").map((s) => [s.name, `+${f.money(s.value)}`]) : []),
     ...flow.categories.map((c) => [label(c.name), f.money(c.value)]),
     ...(flow.saved > 0 ? [[t("dash.flow.saved"), f.money(flow.saved)]] : []),
     ...(flow.deficit > 0 ? [[t("dash.flow.deficit"), f.money(flow.deficit)]] : []),
@@ -63,7 +70,8 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
               <path
                 d={`M${props.sourceX},${props.sourceY}C${props.sourceControlX},${props.sourceY} ${props.targetControlX},${props.targetY} ${props.targetX},${props.targetY}`}
                 fill="none"
-                stroke={(props.payload.target as unknown as FlowNode).color}
+                // extra money keeps its own colour all the way, so it can be followed
+                stroke={(props.payload.source as unknown as FlowNode).color === EXTRA ? EXTRA : (props.payload.target as unknown as FlowNode).color}
                 strokeOpacity={0.28}
                 strokeWidth={Math.max(1, props.linkWidth)}
                 className="transition-[stroke-opacity] duration-200 hover:[stroke-opacity:0.55]"

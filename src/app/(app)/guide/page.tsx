@@ -18,6 +18,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { PageGate } from "@/components/shell/page-gate";
 import { GuardedLink } from "@/components/shell/unsaved";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card, PageHeader, Stagger } from "@/components/ui/card";
@@ -88,6 +89,14 @@ function useActiveSection(ready: boolean) {
 }
 
 export default function GuidePage() {
+  return (
+    <PageGate>
+      <Guide />
+    </PageGate>
+  );
+}
+
+function Guide() {
   const { t, locale } = useI18n();
   const { mode } = useMode();
   const { data } = useDataset();

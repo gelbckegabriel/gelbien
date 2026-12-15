@@ -64,6 +64,29 @@ export interface Transaction {
   billId: string;
 }
 
+/** What money that came in was: shown as its icon, and kept for the record */
+export type MoneyInKind = "gift" | "sideJob" | "sold" | "cashback" | "interest" | "other";
+export const MONEY_IN_KINDS: MoneyInKind[] = ["gift", "sideJob", "sold", "cashback", "interest", "other"];
+
+/**
+ * Money that came in outside the planned income: a gift, a side job, something sold. It's extra for the
+ * month it's dated in — it covers that month's overspending first, and what's left is saved. Never spending.
+ */
+export interface MoneyIn {
+  id: string;
+  /** ISO date, YYYY-MM-DD */
+  date: string;
+  /** always positive */
+  amount: number;
+  kind: MoneyInKind;
+  /** who or where it came from ("" when not said) */
+  from: string;
+  description: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Category {
   name: string;
   color: string;
@@ -270,6 +293,7 @@ export interface Dataset {
   balances: BalanceSnapshot[];
   goals: Goal[];
   plans: Plan[];
+  moneyIn: MoneyIn[];
   settings: Settings;
   meta: DatasetMeta;
 }
@@ -306,6 +330,8 @@ export type Mutation =
   | { op: "deleteGoal"; id: string }
   | { op: "upsertPlan"; plan: Plan }
   | { op: "deletePlan"; id: string }
+  | { op: "upsertMoneyIn"; entry: MoneyIn }
+  | { op: "deleteMoneyIn"; id: string }
   | { op: "replaceAll"; data: Omit<Dataset, "meta"> };
 
 export interface SessionUser {

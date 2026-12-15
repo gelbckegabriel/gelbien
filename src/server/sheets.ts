@@ -11,6 +11,7 @@ import {
   goalToRow,
   planToRow,
   rowToPlan,
+  moneyInToRow,
   rowToBalance,
   rowToGoal,
   rowToTransaction,
@@ -139,6 +140,7 @@ export async function createSpreadsheet(at: string, locale: Locale, ownerName: s
     balances: [],
     goals: [],
     plans: [],
+    moneyIn: [],
   };
   await writeValues(at, id, [
     ...TAB_KEYS.map((k) => ({ range: `${TABS[k].title}!A1`, values: [[...TABS[k].headers] as Row, ...seed[k]] })),
@@ -456,6 +458,10 @@ export async function applyMutation(at: string, id: string, m: Mutation): Promis
       return upsertRow(at, id, "plans", m.plan.id, planToRow(m.plan));
     case "deletePlan":
       return deleteRow(at, id, "plans", m.id);
+    case "upsertMoneyIn":
+      return upsertRow(at, id, "moneyIn", m.entry.id, moneyInToRow(m.entry));
+    case "deleteMoneyIn":
+      return deleteRow(at, id, "moneyIn", m.id);
     case "replaceAll":
       return replaceTabs(at, id, datasetToRanges(m.data));
     default: {

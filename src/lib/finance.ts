@@ -11,23 +11,77 @@ import type {
   Cycle,
   Dataset,
   IncomeLine,
+  MoneyIn,
   Priority,
   Subscription,
   Transaction,
 } from "./types";
 import { addMonths, currentMonth, daysInMonth, monthOf, monthRange, normalize, round2, sum, todayISO } from "./utils";
 
-export type BudgetStatus = "within" | "attention" | "over" | "none";
+export type BudgetStatus = "within" | "attention" | "exact" | "over" | "none";
+
+/** What shows as 100% of a limit, without going over: the limit used to the dollar, nothing to watch out for. */
+const EXACT_FROM = 0.995;
 
 export function budgetStatus(spent: number, budget: number, warnAt = 0.85): BudgetStatus {
   if (budget <= 0) return "none";
   if (spent > budget) return "over";
+  if (spent >= budget * EXACT_FROM) return "exact";
   if (spent >= budget * warnAt) return "attention";
   return "within";
 }
 
 export function txInMonth(transactions: Transaction[], month: string): Transaction[] {
   return transactions.filter((t) => monthOf(t.date) === month);
+}
+
+/**
+ * What one category's spending in a month went to, by subcategory ("" for none), biggest first. Only what
+ * counts against its limit: installments and loan payments are the Commitments line's, like `own`.
+ */
+export function subcategorySpend(ds: Pick<Dataset, "transactions" | "plans">, month: string, category: string): { name: string; amount: number; count: number }[] {
+  const paysPlan = planPaymentTest(ds.plans);
+  const by = new Map<string, { amount: number; count: number }>();
+  for (const t of txInMonth(ds.transactions, month)) {
+    if (t.category !== category || paysPlan(t)) continue;
+    const cur = by.get(t.subcategory) ?? { amount: 0, count: 0 };
+    cur.amount += t.amount;
+    cur.count += 1;
+    by.set(t.subcategory, cur);
+  }
+  return [...by]
+    .map(([name, v]) => ({ name, amount: round2(v.amount), count: v.count }))
+    .filter((s) => s.amount !== 0)
+    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+}
+
+/** Money that came in during a month on top of the planned income (gifts, side jobs…), newest first. */
+export function moneyInFor(entries: MoneyIn[] | undefined, month: string): MoneyIn[] {
+  return (entries ?? []).filter((m) => monthOf(m.date) === month);
+}
+
+/**
+ * What a month's extra money (see MoneyIn) does: it covers the categories that went over their limit,
+ * the biggest overspending first, and what's left is saved. Nobody picks where it goes: it wasn't planned.
+ */
+export function coverOverspending(overs: { name: string; over: number }[], extra: number) {
+  const covered = new Map<string, number>();
+  let left = Math.max(0, extra);
+  for (const o of [...overs].filter((o) => o.over > 0).sort((a, b) => b.over - a.over || a.name.localeCompare(b.name))) {
+    if (left <= 0) break;
+    const take = round2(Math.min(o.over, left));
+    covered.set(o.name, take);
+    left = round2(left - take);
+  }
+  return { covered, used: round2(Math.max(0, extra) - left), saved: left };
+}
+
+/** coverOverspending for a month against its saved limits */
+export function monthCover(summary: Pick<MonthSummary, "byCategory" | "extra">) {
+  return coverOverspending(
+    summary.byCategory.filter((c) => c.budget > 0).map((c) => ({ name: c.name, over: round2(c.own - c.budget) })),
+    summary.extra,
+  );
 }
 
 /** Month-specific budget lines win; otherwise the "default" lines apply. */
@@ -126,7 +180,13 @@ export interface MonthSummary {
   budgetTotal: number;
   budgetIsOverride: boolean;
   remaining: number;
+  /** the planned income (Budget page) */
   income: IncomeLine;
+  /** money in on top of it this month (gifts, side jobs…): see MoneyIn */
+  extra: number;
+  /** the planned income plus the extra */
+  received: number;
+  /** what came in minus what was spent */
   saved: number;
   savingsRate: number;
   superfluousShare: number;
@@ -207,7 +267,9 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
   const limits = Object.values(budgetLines).reduce((a, b) => a + b, 0);
   const budgetTotal = limits > 0 ? round2(limits + commitments.planned) : 0;
   const income = effectiveIncome(ds.incomes, month);
-  const saved = round2(income.net - total);
+  const extra = round2(sum(moneyInFor(ds.moneyIn, month), (m) => m.amount));
+  const received = round2(income.net + extra);
+  const saved = round2(received - total);
 
   return {
     month,
@@ -239,8 +301,10 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
     budgetIsOverride: isOverride,
     remaining: round2(budgetTotal - total),
     income,
+    extra,
+    received,
     saved,
-    savingsRate: income.net > 0 ? saved / income.net : 0,
+    savingsRate: received > 0 ? saved / received : 0,
     superfluousShare: total > 0 ? byPriority.superfluous / total : 0,
     perDayLeft: daysLeft > 0 ? (budgetTotal - total) / daysLeft : 0,
   };
@@ -315,7 +379,10 @@ export function paceSeries(ds: Dataset, month: string, today = todayISO()) {
 export interface TrendPoint {
   month: string;
   spent: number;
+  /** planned income plus the month's money in */
   income: number;
+  /** of which money in (one-offs: left out of the usual averages) */
+  extra: number;
   saved: number;
 }
 
@@ -325,10 +392,13 @@ export function trend(ds: Dataset, endMonth: string, count = 12): TrendPoint[] {
     const m = monthOf(t.date);
     totals.set(m, (totals.get(m) ?? 0) + t.amount);
   }
+  const extras = new Map<string, number>();
+  for (const x of ds.moneyIn ?? []) extras.set(monthOf(x.date), (extras.get(monthOf(x.date)) ?? 0) + x.amount);
   return monthRange(endMonth, count).map((month) => {
     const spent = round2(totals.get(month) ?? 0);
-    const income = effectiveIncome(ds.incomes, month).net;
-    return { month, spent, income, saved: round2(income - spent) };
+    const extra = round2(extras.get(month) ?? 0);
+    const income = round2(effectiveIncome(ds.incomes, month).net + extra);
+    return { month, spent, income, extra, saved: round2(income - spent) };
   });
 }
 
@@ -370,16 +440,17 @@ export function recentAverages(ds: Dataset, month: string, n = 3) {
     const spent = s.budgetTotal || s.total;
     return { spent, saved: s.income.net - spent, income: s.income.net, months: 0, from: month, to: month, missingIncome: s.income.net <= 0 };
   }
+  // the usual month: one-off money in (a gift) would make the plan count on it again
   return {
     spent: round2(sum(points, (p) => p.spent) / points.length),
-    saved: round2(sum(points, (p) => p.saved) / points.length),
-    income: round2(sum(points, (p) => p.income) / points.length),
+    saved: round2(sum(points, (p) => p.saved - p.extra) / points.length),
+    income: round2(sum(points, (p) => p.income - p.extra) / points.length),
     months: points.length,
     /** the months averaged */
     from: points[0].month,
     to: points[points.length - 1].month,
     /** some of them have no income set, so the average saving is understated */
-    missingIncome: points.some((p) => p.income <= 0),
+    missingIncome: points.some((p) => p.income - p.extra <= 0),
   };
 }
 
@@ -606,18 +677,36 @@ export function knownMerchants(transactions: Transaction[]): string[] {
   return [...counts.values()].sort((a, b) => b.n - a.n).map((c) => c.name);
 }
 
-/** Money flow for the Sankey: income (and savings drawn down) → categories (+ saved). */
+/**
+ * Money flow for the Sankey: income, extra money (and savings drawn down) → categories (+ saved).
+ * Extra money first goes where it went (see coverOverspending): what it covered, then savings.
+ */
 export function moneyFlow(summary: MonthSummary, maxCategories = 7) {
-  const income = summary.income.net;
+  const { received, extra, total } = summary;
   const spend = summary.byCategory.filter((c) => c.spent > 0);
-  if (income <= 0 || summary.total <= 0) return null;
-  const head = spend.slice(0, maxCategories);
+  if (received <= 0 || total <= 0) return null;
+  const income = round2(received - extra);
+  const deficit = round2(Math.max(0, total - received));
+  const saved = round2(Math.max(0, received - total));
+
+  const cover = monthCover(summary);
+  const savedExtra = Math.min(cover.saved, saved);
+  const savedIncome = saved - savedExtra;
+  // what extra money didn't cover is paid by everything else, each source in proportion
+  const rest = { income: income - savedIncome, extra: cover.saved - savedExtra, deficit };
+  const restTotal = rest.income + rest.extra + rest.deficit;
+  const share = (v: number) => (restTotal > 0 ? v / restTotal : 0);
+
+  const line = (name: string, color: string, cats: typeof spend) => {
+    const value = round2(sum(cats, (c) => c.spent));
+    const covered = Math.min(value, sum(cats, (c) => cover.covered.get(c.name) ?? 0));
+    const left = value - covered;
+    return { name, color, value, from: { income: left * share(rest.income), extra: covered + left * share(rest.extra), deficit: left * share(rest.deficit) } };
+  };
   const tail = spend.slice(maxCategories);
-  const cats = [...head.map((c) => ({ name: c.name, color: c.color, value: c.spent }))];
-  if (tail.length) cats.push({ name: "__other__", color: REST_COLOR, value: round2(sum(tail, (c) => c.spent)) });
-  const deficit = Math.max(0, summary.total - income);
-  const saved = Math.max(0, income - summary.total);
-  return { income, deficit, saved, categories: cats, total: summary.total };
+  const categories = spend.slice(0, maxCategories).map((c) => line(c.name, c.color, [c]));
+  if (tail.length) categories.push(line("__other__", REST_COLOR, tail));
+  return { income, extra, deficit, saved, savedFrom: { income: savedIncome, extra: savedExtra }, categories, total };
 }
 
 /** Fold a category list to the top `n` plus an "Other" bucket so charts never exceed the palette. */

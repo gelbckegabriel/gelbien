@@ -108,7 +108,11 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
       return { ...ds, plans: ds.plans.some((p) => p.id === m.plan.id) ? ds.plans.map((p) => (p.id === m.plan.id ? m.plan : p)) : [...ds.plans, m.plan] };
     case "deletePlan":
       return { ...ds, plans: ds.plans.filter((p) => p.id !== m.id) };
+    case "upsertMoneyIn":
+      return { ...ds, moneyIn: [m.entry, ...ds.moneyIn.filter((x) => x.id !== m.entry.id)].sort(byDateDesc) };
+    case "deleteMoneyIn":
+      return { ...ds, moneyIn: ds.moneyIn.filter((x) => x.id !== m.id) };
     case "replaceAll":
-      return { ...m.data, transactions: [...m.data.transactions].sort(byDateDesc), meta: ds.meta };
+      return { ...m.data, transactions: [...m.data.transactions].sort(byDateDesc), moneyIn: [...m.data.moneyIn].sort(byDateDesc), meta: ds.meta };
   }
 }
