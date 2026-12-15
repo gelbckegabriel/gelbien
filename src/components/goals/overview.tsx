@@ -1,146 +1,135 @@
 "use client";
 
-import { AlertTriangle, BellRing, CalendarPlus, Landmark, Plus } from "lucide-react";
-import { motion } from "motion/react";
+import { BellRing, CalendarPlus, Hourglass, Landmark, PiggyBank, Plus, Target } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { checkInStatus, latestBalances, netWorth, netWorthSeries, savingsPlan, signedBalance } from "@/lib/goals";
 import { downloadFile } from "@/lib/files";
 import { monthlyReminderIcs } from "@/lib/ics";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
 import type { Dataset } from "@/lib/types";
 import { useMutate } from "@/lib/data/hooks";
-import { cn, currentMonth } from "@/lib/utils";
-import { axisProps, ChartArea, ChartCard, DataTable, GOLD, INK, OVER_STRIPES, TooltipBox } from "../charts/kit";
+import { cn, currentMonth, round2 } from "@/lib/utils";
+import { AllocationBar } from "../allocation-bar";
+import { axisProps, ChartArea, ChartCard, DataTable, GOLD, INK, TooltipBox } from "../charts/kit";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
+import { BarMark, PlanHeadline } from "../plan-summary";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
+import { FactIcon, FactLine } from "../ui/fact-line";
 import { Select } from "../ui/form";
-import { AnimatedNumber, Delta, EmptyState } from "../ui/misc";
+import { AnimatedNumber, Badge, Delta, EmptyState } from "../ui/misc";
 
-/** Goal contributions next to planned savings (without a budget: what's actually saved), with the actual average as a check. */
+// more goals than this fold into one line
+const GOAL_LINES = 4;
+
+/**
+ * What's left of the month's savings once the goals have had theirs, next to those savings (what the
+ * budget plans to save, or without a budget what's been saved lately), then a line for each thing behind it.
+ */
 export function PlanCard({ ds }: { ds: Dataset }) {
   const { t, f } = useI18n();
   const { active, waiting, allocated, planned, actual, basis, free } = savingsPlan(ds);
-  const marker = basis !== null && basis > 0 ? basis : 0;
-  const scale = Math.max(marker, allocated, 1);
+  const short = free !== null && free < 0;
+  const room = Math.max(0, basis ?? 0);
   const range = actual ? (actual.from === actual.to ? f.monthShort(actual.from) : `${f.monthShort(actual.from)} – ${f.monthShort(actual.to)}`) : "";
   const perMonth = (n: number) => t("budget.subs.perMonth", { amount: f.amount(n) });
   // saving less than planned: spending has run over the budget
-  const shortfall = planned && actual ? planned.saved - actual.saved : 0;
-  // contributions past what there is to save: money that isn't there, hatched in red on the bar
-  const room = basis !== null ? Math.max(0, basis) : null;
-  const over = room !== null && allocated > room ? allocated - room : 0;
+  const shortfall = planned && actual ? round2(planned.saved - actual.saved) : 0;
+  const listed = active.length > GOAL_LINES ? active.slice(0, GOAL_LINES - 1) : active;
+  const folded = active.slice(listed.length);
+  const lines = listed.length + (folded.length > 0 ? 1 : 0) + (waiting.length > 0 ? 1 : 0) + (actual ? 1 : 0);
+  const savings = t(planned ? "budget.plan.savings" : "goals.plan.usual");
 
   return (
-    <Card>
-      <CardHeader title={t("goals.plan.title")} subtitle={t("goals.plan.subtitle")} />
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <div>
-          <p className="text-xs text-ink-3">{t("goals.plan.allocatedLabel")}</p>
-          <AnimatedNumber smallCents value={allocated} format={f.amount} className="mt-1 block text-xl font-semibold text-ink" />
-        </div>
-        <div>
-          <p className="text-xs text-ink-3">{planned ? t("goals.plan.plannedLabel") : t("goals.plan.savedLabel")}</p>
-          {basis === null ? (
-            <p className="mt-1 text-xl font-semibold text-ink-3">—</p>
-          ) : (
-            <AnimatedNumber smallCents value={basis} format={f.amount} className={cn("mt-1 block text-xl font-semibold", basis >= 0 ? "text-good" : "text-bad")} />
-          )}
-        </div>
-        {free !== null && (
-          <p className={cn("col-span-2 flex items-center gap-1.5 self-end text-sm font-medium sm:col-span-1", free >= 0 ? "text-gold-bright" : "text-bad")}>
-            {free < 0 && <AlertTriangle className="h-4 w-4 shrink-0" />}
-            {free >= 0
-              ? t("goals.plan.free", { amount: f.amount(free) })
-              : t(planned ? "goals.plan.overPlan" : "goals.plan.over", { amount: f.amount(-free) })}
-          </p>
-        )}
-      </div>
-
-      <div className="relative mt-5 flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-white/[0.06]">
-        {active.map((g, i) => (
-          <motion.div
-            key={g.id}
-            className="h-full origin-left transition-[width] duration-500 ease-out first:rounded-l-full"
-            style={{ background: g.color, width: `${(g.monthlyContribution / scale) * 100}%` }}
-            title={`${g.name}: ${f.amount(g.monthlyContribution)}`}
-            {...growX(i * 0.05, 90, 20)}
-          />
-        ))}
-        {over > 0 && room !== null && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 rounded-r-full"
-            style={{ left: `${(room / scale) * 100}%`, width: `${(over / scale) * 100}%`, background: OVER_STRIPES }}
-            title={t("goals.plan.overLegend", { amount: f.amount(over) })}
-          />
-        )}
-        {/* marker for what there is to save */}
-        {marker > 0 && <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `calc(${(marker / scale) * 100}% - 1px)` }} />}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
-        {active.map((g) => (
-          <li key={g.id} className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-            <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.color }} />
-            {g.name} <span className="tabular text-ink-3">{f.amount(g.monthlyContribution)}</span>
-          </li>
-        ))}
-        {marker > 0 && (
-          <li className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-            <span className="h-3 w-0.5 bg-ink" /> {t(planned ? "goals.plan.plannedMarker" : "goals.plan.avgSaved", { amount: f.amount(marker) })}
-          </li>
-        )}
-        {over > 0 && (
-          <li className="inline-flex items-center gap-1.5 text-xs text-bad">
-            <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: OVER_STRIPES }} /> {t("goals.plan.overLegend", { amount: f.amount(over) })}
-          </li>
-        )}
-      </ul>
-      {/* goals that start later, wait for another one, or skip this month */}
-      {waiting.length > 0 && (
-        <p className="mt-2 text-xs text-ink-3">
-          {t("goals.plan.waiting")}{" "}
-          {waiting.map(({ goal: g, from, skipping }, i) => (
-            <span key={g.id}>
-              {i > 0 && ", "}
-              <span className="text-ink-2">{g.name}</span> (
-              {from
-                ? t("goals.plan.from", { date: f.monthLong(from) })
-                : skipping
-                  ? t("goals.plan.skipping")
-                  : t("goals.plan.waitsFor", { goal: ds.goals.find((o) => o.id === g.afterGoalId)?.name ?? "" })}
-              )
-            </span>
-          ))}
-        </p>
-      )}
-
-      {/* where the numbers come from, and how the plan holds up against what really happened */}
-      <div className="mt-4 space-y-1 border-t border-line/70 pt-3 text-xs text-ink-3">
-        {basis === null ? (
-          <p>
+    <Card className="@container">
+      <CardHeader
+        title={t("goals.plan.title")}
+        subtitle={f.monthLong(currentMonth())}
+        action={free !== null && <Badge tone={short ? "bad" : "good"}>{t(short ? "goals.plan.tooMuch" : "goals.plan.fits")}</Badge>}
+      />
+      {basis === null || free === null ? (
+        <>
+          <PlanHeadline label={t("goals.plan.allocated")} value={allocated} />
+          <p className="mt-1 text-[13px] text-ink-3">
             {t("goals.plan.noIncome")}{" "}
             <GuardedLink href="/budget" className="text-gold hover:underline">
               {t("nav.budget")} →
             </GuardedLink>
           </p>
-        ) : (
-          <>
-            {planned && <p>{t("goals.plan.planBasis", { income: f.amount(planned.income), spending: f.amount(planned.spending) })}</p>}
-            {actual && (
-              <p>
-                {planned ? t("goals.plan.actualLabel") : null}{" "}
-                {planned && <span className={cn("tabular font-medium", actual.saved >= 0 ? "text-good" : "text-bad")}>{perMonth(actual.saved)}</span>}{" "}
-                {t(planned ? "goals.plan.actualBasis" : "goals.plan.basis", { range, income: f.amount(actual.income), spent: f.amount(actual.spent) })}
-                {shortfall > 0 && <span className="text-warn"> {t("goals.plan.belowPlan", { amount: perMonth(shortfall) })}</span>}
-                {actual.missingIncome && <span className="text-warn"> {t("goals.plan.someMissing")}</span>}
-              </p>
-            )}
-          </>
-        )}
+        </>
+      ) : (
+        <PlanHeadline label={t(short ? "goals.plan.shortBy" : "goals.plan.free")} value={Math.abs(free)} bad={short} side={{ label: savings, value: basis }} />
+      )}
+
+      {/* flow-root: the bar's extra touch area stays out of this box, so the mark is as tall as the bar you see */}
+      <div className={cn("relative mt-4 flow-root", short && room > 0 && "mb-7")}>
+        <AllocationBar
+          label={t("goals.plan.barLabel")}
+          segments={active.map((g) => ({ name: g.name, color: g.color, value: g.monthlyContribution }))}
+          total={basis}
+          rest={{ name: t("goals.plan.free") }}
+        />
+        {short && room > 0 && <BarMark at={(room / allocated) * 100} label={savings} className="pointer-events-none" />}
       </div>
+
+      {/* three lines share one row where there's room, so none is left alone under the others */}
+      <ul className={cn("mt-4 grid gap-x-10 *:border-t *:border-line", lines === 3 ? "@[50rem]:grid-cols-3" : "@[44rem]:grid-cols-2")}>
+        {listed.map((g) => (
+          <FactLine
+            key={g.id}
+            icon={<CategoryIcon icon={g.icon} color={g.color} size="sm" />}
+            label={g.name}
+            note={room > 0 ? t("goals.plan.share", { pct: f.pct(g.monthlyContribution / room) }) : undefined}
+            value={f.amount(g.monthlyContribution)}
+          />
+        ))}
+        {folded.length > 0 && (
+          <FactLine
+            icon={
+              <FactIcon>
+                <Target />
+              </FactIcon>
+            }
+            label={t("goals.plan.others")}
+            note={folded.map((g) => g.name).join(", ")}
+            value={f.amount(round2(folded.reduce((a, g) => a + g.monthlyContribution, 0)))}
+          />
+        )}
+        {/* goals that start later, wait for another one, or skip this month (their own cards say which) */}
+        {waiting.length > 0 && (
+          <FactLine
+            icon={
+              <FactIcon>
+                <Hourglass />
+              </FactIcon>
+            }
+            label={t("goals.plan.waiting")}
+            note={`${waiting.slice(0, 2).map((w) => w.goal.name).join(", ")}${waiting.length > 2 ? ` +${waiting.length - 2}` : ""}`}
+            value={f.amount(0)}
+            valueClassName="text-ink-3"
+          />
+        )}
+        {actual && (
+          <FactLine
+            icon={
+              <FactIcon tone="gold">
+                <PiggyBank />
+              </FactIcon>
+            }
+            label={t("goals.plan.actual")}
+            note={
+              actual.missingIncome
+                ? t("goals.plan.someMissing", { range })
+                : shortfall > 0
+                  ? t("goals.plan.belowPlan", { range, amount: f.amount(shortfall) })
+                  : t("goals.plan.average", { range })
+            }
+            value={perMonth(actual.saved)}
+            valueClassName={actual.saved < 0 ? "text-bad" : shortfall > 0 ? "text-warn" : "text-good"}
+          />
+        )}
+      </ul>
     </Card>
   );
 }

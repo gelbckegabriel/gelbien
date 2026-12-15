@@ -1,17 +1,16 @@
 "use client";
 
-import { CalendarCheck, CalendarClock, CalendarOff, Flag, Hourglass, Link2, Plus, SlidersHorizontal, Trophy } from "lucide-react";
+import { CalendarClock, CalendarOff, Hourglass, Plus, SlidersHorizontal, Trophy } from "lucide-react";
 import { motion } from "motion/react";
-import { contributes, type GoalPlan } from "@/lib/goals";
+import { contributes, monthsBetween, type GoalPlan } from "@/lib/goals";
 import { useI18n, type Formatters, type TFn } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
-import type { Account, Goal } from "@/lib/types";
+import type { Goal } from "@/lib/types";
 import { cn, currentMonth, monthOf } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
-import { Badge, MoneyText } from "../ui/misc";
-import { monthList } from "./schedule-fields";
+import { Badge, fitFont, MoneyText } from "../ui/misc";
 
 /** "in 14 months" / "in ~4.5 years" / "not reachable at this pace" */
 export function durationText(t: TFn, f: Formatters, months: number | null): string {
@@ -36,154 +35,138 @@ export function goalHold(goal: Goal, plan: GoalPlan, month = currentMonth()): { 
 }
 
 /** Next to On track / Behind: a dashed tag for a goal nothing goes into right now, and why */
-export function HoldBadge({ hold, title }: { hold: NonNullable<ReturnType<typeof goalHold>>; title?: string }) {
+export function HoldBadge({ hold }: { hold: NonNullable<ReturnType<typeof goalHold>> }) {
   const { t, f } = useI18n();
   const Icon = { waiting: Hourglass, later: CalendarClock, skipping: CalendarOff }[hold.kind];
   const start = hold.start ?? "";
   // "Jan", or "Jan ’28" when it isn't this year
   const when = start ? `${f.monthShort(start)}${start.slice(0, 4) !== currentMonth().slice(0, 4) ? ` ’${start.slice(2, 4)}` : ""}` : "";
   return (
-    <span title={title}>
-      <Badge className="border-dashed border-line-strong bg-transparent text-ink-2">
-        <Icon className="h-3 w-3" aria-hidden />
-        {hold.kind === "waiting" ? t("goals.hold.waiting") : hold.kind === "later" ? t("goals.hold.later", { month: when }) : t("goals.hold.skipping")}
-      </Badge>
-    </span>
+    <Badge className="border-dashed border-line-strong bg-transparent text-ink-2">
+      <Icon className="h-3 w-3" aria-hidden />
+      {hold.kind === "waiting" ? t("goals.hold.waiting") : hold.kind === "later" ? t("goals.hold.later", { month: when }) : t("goals.hold.skipping")}
+    </Badge>
   );
 }
 
-export function GoalCard({
-  goal,
-  plan,
-  accounts,
-  after,
-  onEdit,
-  onSimulate,
-  onAddMoney,
-  index,
-}: {
-  goal: Goal;
-  plan: GoalPlan;
-  accounts: Account[];
-  /** the goal this one waits for */
-  after?: Goal;
-  onEdit: () => void;
-  onSimulate: () => void;
-  onAddMoney: () => void;
-  index: number;
-}) {
+/** "Jul 2027" */
+const monthYear = (f: Formatters, month: string) => `${f.monthShort(month)} ${month.slice(0, 4)}`;
+
+/** When the goal is reached, with how that sits with its deadline (without one: how far off it is) */
+function arrival(goal: Goal, plan: GoalPlan, t: TFn, f: Formatters): { date: string; note: string; tone?: string } {
+  if (!plan.eta) return { date: t("goals.card.noDate"), note: t("goals.card.atThisPace"), tone: "text-warn" };
+  const date = monthYear(f, plan.eta);
+  if (!goal.targetDate || goal.status === "paused") return { date, note: durationText(t, f, plan.months) };
+  const early = monthsBetween(plan.eta, monthOf(goal.targetDate));
+  if (early === 0) return { date, note: t("goals.card.onTime"), tone: "text-good" };
+  const n = Math.abs(early);
+  const time = n === 1 ? t("goals.card.month") : n < 24 ? t("goals.card.months", { n }) : t("goals.card.years", { n: f.num(Math.round(n / 6) / 2) });
+  return early > 0 ? { date, note: t("goals.card.early", { time }), tone: "text-good" } : { date, note: t("goals.card.late", { time }), tone: "text-warn" };
+}
+
+/** A figure with a few words under it */
+function Fact({ value, note, tone = "text-ink-3", muted }: { value: string; note: string; tone?: string; muted?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p className={cn("tabular whitespace-nowrap text-[15px] font-medium leading-5", muted ? "text-ink-3" : "text-ink")}>{value}</p>
+      <p className={cn("mt-0.5 text-xs leading-4", tone)}>{note}</p>
+    </div>
+  );
+}
+
+/**
+ * A goal on its way: the top fills with its colour as the money comes in, and under it just when it
+ * gets there and what goes in each month. The rest (deadline, accounts, skipped months) is in its form.
+ */
+export function GoalCard({ goal, plan, onEdit, onSimulate, onAddMoney, index }: { goal: Goal; plan: GoalPlan; onEdit: () => void; onSimulate: () => void; onAddMoney: () => void; index: number }) {
   const { t, f } = useI18n();
-  const achieved = plan.achieved || goal.status === "achieved";
-  const linked = accounts.filter((a) => goal.accountIds.includes(a.id));
-  // when the contributions start, if that isn't now
-  const now = currentMonth();
-  const start = plan.schedule?.start;
-  const startText = after
-    ? start === null
-      ? t(after.status === "paused" ? "goals.waitsForPaused" : "goals.waitsForNever", { goal: after.name })
-      : start && start > now
-        ? t("goals.startsAfter", { date: f.monthLong(start), goal: after.name })
-        : null
-    : goal.startMonth > now
-      ? t("goals.startsOn", { date: f.monthLong(goal.startMonth) })
-      : null;
-  const hold = goalHold(goal, plan, now);
+  const paused = goal.status === "paused";
+  const hold = goalHold(goal, plan);
+  const reach = arrival(goal, plan, t, f);
+  const c = goal.color;
+  // what goes in each month, or why nothing does right now
+  const going = paused
+    ? t("goals.card.paused")
+    : !hold
+      ? t("goals.card.monthly")
+      : hold.kind === "skipping"
+        ? t("goals.card.off")
+        : hold.start
+          ? t("goals.card.from", { date: `${f.monthShort(hold.start)} ’${hold.start.slice(2, 4)}` })
+          : t("goals.card.waiting");
 
   return (
-    <Card className={cn("flex flex-col", goal.status === "paused" && "opacity-70")}>
-      {achieved && <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-[radial-gradient(circle,#d9b45f40,transparent_70%)]" />}
-      <button onClick={onEdit} className="-m-2 flex flex-1 flex-col rounded-2xl p-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-gold/50">
-        <div className="flex items-start gap-3">
-          <CategoryIcon icon={goal.icon} color={goal.color} size="lg" />
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{goal.name}</p>
-            {linked.length > 0 ? (
-              <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-3">
-                <Link2 className="h-3 w-3 shrink-0" />
-                {t("goals.linkedTo", { accounts: linked.map((a) => a.institution || a.name).join(", ") })}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            {goalBadge(goal, plan, t)}
-            {hold && <HoldBadge hold={hold} title={startText ?? (hold.kind === "skipping" ? t("goals.skips", { months: monthList(f, goal.pausedMonths) }) : undefined)} />}
-          </div>
-        </div>
-
-        <div className="mt-5 flex items-baseline gap-2">
-          <span className="tabular-nums text-2xl font-semibold tracking-tight text-ink">
-            <MoneyText text={f.amount(plan.current)} />
-          </span>
-          <span className="text-sm text-ink-3">{t("goals.of", { target: f.amount(plan.target) })}</span>
-          <span className="tabular ml-auto text-sm font-medium text-ink-2">{f.pct(plan.progress)}</span>
-        </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+    <Card className={cn("flex flex-col p-0", paused && "opacity-70")}>
+      {/* the whole card opens the goal; its buttons sit above this one */}
+      <button onClick={onEdit} aria-label={`${t("goals.edit")}: ${goal.name}`} className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/50" />
+      <div className="relative flex-1 overflow-hidden bg-white/[0.03]">
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-white/[0.07]" />
+        {plan.progress > 0 && (
           <motion.div
-            className="h-full rounded-full origin-left transition-[width] duration-500 ease-out"
+            aria-hidden
+            className="absolute inset-y-0 left-0 origin-left"
             style={{
-              // striped while nothing goes in
-              background: achieved
-                ? "linear-gradient(90deg,#f3d894,#d9b45f)"
-                : hold
-                  ? `repeating-linear-gradient(135deg, ${goal.color} 0 5px, ${goal.color}73 5px 10px)`
-                  : goal.color,
+              // brighter towards its edge; striped while nothing goes in
+              background: hold || paused ? `repeating-linear-gradient(135deg, ${c}30 0 7px, ${c}1c 7px 14px)` : `linear-gradient(90deg, ${c}1f, ${c}4d)`,
               width: `${plan.progress * 100}%`,
             }}
             {...growX(0.1 + index * 0.05, 70, 18)}
-          />
-        </div>
-
-        <ul className="mt-4 space-y-1.5 text-[13px]">
-          <li className="flex items-start gap-2 text-ink-2 [&>svg]:mt-[3px]">
-            {achieved ? <Trophy className="h-3.5 w-3.5 shrink-0 text-gold" /> : <CalendarCheck className="h-3.5 w-3.5 shrink-0 text-ink-3" />}
-            <span className="min-w-0">
-              {achieved
-                ? t("goals.congrats")
-                : plan.eta
-                  ? `${t("goals.eta", { date: f.monthLong(plan.eta) })} · ${durationText(t, f, plan.months)}`
-                  : t("goals.never")}
-            </span>
-          </li>
-          {goal.targetDate && !achieved && (
-            <li className="flex items-start gap-2 text-ink-3 [&>svg]:mt-[3px]">
-              <Flag className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0">
-                {t("goals.deadline", { date: f.monthLong(monthOf(goal.targetDate)) })}
-                {plan.requiredMonthly !== null && plan.requiredMonthly > 0 && (
-                  <span className={cn(!plan.onTrack && "text-warn")}> · {t("goals.needs", { amount: f.amount(plan.requiredMonthly) })}</span>
-                )}
+          >
+            {/* the exact progress, along the base where no text crosses it */}
+            <span className="absolute inset-x-0 bottom-0 h-[3px] rounded-r-full" style={{ background: c }} />
+          </motion.div>
+        )}
+        <div className="relative p-5">
+          <div className="flex items-center gap-3">
+            <CategoryIcon icon={goal.icon} color={c} />
+            <p className="line-clamp-2 min-w-0 flex-1 text-[15px] font-semibold leading-snug text-ink">{goal.name}</p>
+            <span className="tabular shrink-0 text-lg font-semibold tracking-tight text-ink">{f.pct(plan.progress)}</span>
+          </div>
+          <div className="mt-6 flex items-end gap-3">
+            <p className="@container flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+              <span className="whitespace-nowrap font-semibold leading-tight tracking-tight text-ink" style={{ fontSize: fitFont(f.amount(plan.current), "1.875rem") }}>
+                <MoneyText text={f.amount(plan.current)} />
               </span>
-            </li>
-          )}
-          {startText && !achieved && (
-            <li className={cn("flex items-start gap-2 [&>svg]:mt-[3px]", start === null ? "text-warn" : "text-ink-3")}>
-              <Hourglass className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0">{startText}</span>
-            </li>
-          )}
-          {goal.pausedMonths.length > 0 && !achieved && (
-            <li className="flex items-start gap-2 text-ink-3 [&>svg]:mt-[3px]">
-              <CalendarOff className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0">{t("goals.skips", { months: monthList(f, goal.pausedMonths) })}</span>
-            </li>
-          )}
-        </ul>
-      </button>
-
-      <div className="mt-4 flex items-center gap-2 border-t border-line pt-3">
-        <span className="tabular text-[13px] font-medium text-ink">{t("goals.perMonth", { amount: f.amount(goal.monthlyContribution) })}</span>
-        {goal.annualReturn !== 0 && <span className="text-xs text-ink-3">· {t("goals.perYear", { pct: f.pct1(goal.annualReturn / 100) })}</span>}
-        <div className="ml-auto flex gap-1">
-          {!goal.accountIds.length && !achieved && (
-            <Button size="icon-sm" variant="ghost" onClick={onAddMoney} aria-label={t("goals.addMoney")} title={t("goals.addMoney")}>
-              <Plus className="h-4 w-4" />
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={onSimulate}>
-            <SlidersHorizontal className="h-3.5 w-3.5" /> {t("goals.simulate")}
+              <span className="whitespace-nowrap text-sm text-ink-2">{t("goals.of", { target: f.amount(plan.target) })}</span>
+            </p>
+            {!goal.accountIds.length && (
+              <Button size="icon-sm" variant="outline" className="relative z-20 rounded-full" onClick={onAddMoney} aria-label={t("goals.addMoney")} title={t("goals.addMoney")}>
+                <Plus className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="@container px-5 py-4">
+        <div className="flex items-center gap-3 @[20rem]:gap-4">
+          <Fact value={reach.date} note={reach.note} tone={reach.tone} />
+          <span aria-hidden className="h-7 w-px shrink-0 bg-line" />
+          <Fact value={f.amount(goal.monthlyContribution)} note={going} muted={paused || hold !== null} />
+          {/* tight on small phones: first without its icon, then only the icon */}
+          <Button size="sm" variant="outline" className="relative z-20 ml-auto shrink-0" onClick={onSimulate} aria-label={t("goals.simulate")} title={t("goals.simulate")}>
+            <SlidersHorizontal className="h-3.5 w-3.5 @[18rem]:hidden @[20rem]:block" />
+            <span className="hidden @[18rem]:inline">{t("goals.simulate")}</span>
           </Button>
         </div>
       </div>
+    </Card>
+  );
+}
+
+/** A goal that's done: one gold line */
+export function GoalDone({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
+  const { t, f } = useI18n();
+  return (
+    <Card className="p-0">
+      <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-gold/25 bg-gold-soft" />
+      <button onClick={onEdit} className="relative flex w-full items-center gap-3 rounded-[inherit] px-5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/50">
+        <CategoryIcon icon={goal.icon} color={goal.color} size="sm" />
+        <span className="min-w-0 truncate text-sm font-medium text-ink">{goal.name}</span>
+        <span className="tabular shrink-0 text-[13px] text-ink-3">{f.amount(goal.target)}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-gold-bright">
+          <Trophy className="h-3.5 w-3.5" aria-hidden /> {t("goals.status.achieved")}
+        </span>
+      </button>
     </Card>
   );
 }

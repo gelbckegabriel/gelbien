@@ -14,17 +14,32 @@ interface Segment {
 }
 
 /**
- * How the net income is split: a colour per category, then what's left to save in gold. Pointing at a
- * colour says what it is — or touching it and sliding along, or the arrow keys.
+ * How an amount is split (the net income between categories, the savings between goals): a colour for
+ * each, then what's left. What's planned past the total is hatched in red. Pointing at a colour says
+ * what it is — or touching it and sliding along, or the arrow keys.
  */
-export function AllocationBar({ segments, net, planned }: { segments: Segment[]; net: number; planned: number }) {
+export function AllocationBar({
+  label,
+  segments,
+  total,
+  rest,
+}: {
+  label: string;
+  segments: Segment[];
+  /** null: not known yet, so the colours just fill the bar */
+  total: number | null;
+  /** what's left is called: gold when it's put to use (saved), else the empty end of the bar */
+  rest: { name: string; gold?: boolean };
+}) {
   const { t, f } = useI18n();
   const bar = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
-  const base = Math.max(net, planned, 1);
-  const saved = round2(net - planned);
-  const parts = saved > 0 ? [...segments, { name: t("budget.plan.savings"), color: "var(--color-gold)", value: saved, savings: true }] : segments;
+  const planned = segments.reduce((a, s) => a + s.value, 0);
+  const room = Math.max(0, total ?? 0);
+  const base = Math.max(room, planned, 1);
+  const left = total === null ? 0 : round2(room - planned);
+  const parts = left > 0 ? [...segments, { name: rest.name, color: rest.gold ? "var(--color-gold)" : "#ffffff24", value: left, rest: true }] : segments;
   const current = active === null ? undefined : parts[active];
   const open = current !== undefined;
 
@@ -45,15 +60,15 @@ export function AllocationBar({ segments, net, planned }: { segments: Segment[];
   };
   const start = parts.slice(0, active ?? 0).reduce((a, p) => a + p.value, 0);
   const middle = current ? ((start + current.value / 2) / base) * 100 : 0;
-  // how much of this one is past the income (hatched in red)
-  const past = current && net > 0 ? round2(Math.min(current.value, start + current.value - net)) : 0;
+  // how much of this one is past the total (hatched in red)
+  const past = current && total !== null ? round2(Math.min(current.value, start + current.value - room)) : 0;
 
   return (
     <div
       ref={root}
       role="group"
       tabIndex={0}
-      aria-label={t("budget.alloc.label")}
+      aria-label={label}
       onPointerMove={(e) => (e.pointerType === "mouse" || e.buttons > 0) && pick(e.clientX)}
       onPointerDown={(e) => pick(e.clientX)}
       onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
@@ -74,19 +89,19 @@ export function AllocationBar({ segments, net, planned }: { segments: Segment[];
           <motion.div
             key={p.name}
             data-part
-            className={cn("h-full origin-left transition-[width] duration-500 ease-out first:rounded-l-full", "savings" in p && "gold-fill rounded-r-full")}
-            style={{ background: "savings" in p ? undefined : p.color, width: `${(p.value / base) * 100}%` }}
+            className={cn("h-full origin-left transition-[width] duration-500 ease-out first:rounded-l-full", "rest" in p && (rest.gold ? "gold-fill rounded-r-full" : "rounded-r-full"))}
+            style={{ background: "rest" in p ? undefined : p.color, width: `${(p.value / base) * 100}%` }}
             {...growX(i * 0.03, 90, 20)}
           >
             {/* the others step back behind a veil of the card's colour */}
             <span className={cn("block h-full bg-surface transition-opacity duration-150", open && i !== active ? "opacity-65" : "opacity-0")} />
           </motion.div>
         ))}
-        {/* planned past the income: money that isn't there, hatched in red */}
-        {saved < 0 && net > 0 && (
+        {/* planned past the total: money that isn't there, hatched in red */}
+        {left < 0 && (
           <>
-            <div aria-hidden className="pointer-events-none absolute inset-y-0 rounded-r-full" style={{ left: `${(net / base) * 100}%`, width: `${(-saved / base) * 100}%`, background: OVER_STRIPES }} />
-            <div aria-hidden className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `calc(${(net / base) * 100}% - 1px)` }} />
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 rounded-r-full" style={{ left: `${(room / base) * 100}%`, width: `${(-left / base) * 100}%`, background: OVER_STRIPES }} />
+            <div aria-hidden className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `calc(${(room / base) * 100}% - 1px)` }} />
           </>
         )}
       </div>
@@ -102,7 +117,7 @@ export function AllocationBar({ segments, net, planned }: { segments: Segment[];
               </p>
               <p className="tabular mt-1 text-xs text-ink-3">
                 <span className="text-[13px] font-semibold text-ink">{f.amount(current.value)}</span>
-                {net > 0 && ` · ${t("dash.kpi.rateOf", { pct: f.pct1(current.value / net), amount: f.amount(net) })}`}
+                {room > 0 && ` · ${t("dash.kpi.rateOf", { pct: f.pct1(current.value / room), amount: f.amount(room) })}`}
               </p>
               {past > 0 && (
                 <p className="tabular mt-1 text-xs text-bad">

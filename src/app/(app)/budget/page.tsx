@@ -9,6 +9,7 @@ import { AllocationBar } from "@/components/allocation-bar";
 import { CategoryPeek } from "@/components/category-peek";
 import { CoveredBadge, CoveredHatch } from "@/components/covered-badge";
 import { CategoryIcon } from "@/components/icons";
+import { BarMark, PlanHeadline } from "@/components/plan-summary";
 import { PageGate } from "@/components/shell/page-gate";
 import { IncomeSide } from "@/components/income-side";
 import { GuardedLink } from "@/components/shell/unsaved";
@@ -17,7 +18,7 @@ import { Card, CardHeader, PageHeader, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { FactIcon, FactLine } from "@/components/ui/fact-line";
 import { MoneyInput, Segmented } from "@/components/ui/form";
-import { AnimatedNumber, Badge, EmptyState, fitFont, Progress, STATUS_TONE } from "@/components/ui/misc";
+import { AnimatedNumber, Badge, EmptyState, Progress, STATUS_TONE } from "@/components/ui/misc";
 import { SaveBar } from "@/components/ui/save-bar";
 import { committedBills, monthCharges, type BillCharge } from "@/lib/bills";
 import { useDataset, useMutate } from "@/lib/data/hooks";
@@ -207,7 +208,7 @@ function BudgetEditor({ ds, month }: { ds: Dataset; month: string }) {
               </div>
             </div>
 
-            <AllocationBar segments={segments} net={net} planned={planned} />
+            <AllocationBar label={t("budget.alloc.label")} segments={segments} total={net > 0 ? net : null} rest={{ name: t("budget.plan.savings"), gold: true }} />
 
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
               <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
@@ -476,25 +477,7 @@ function PlanVsActual({
   return (
     <Card className="@container">
       <CardHeader title={t("budget.vs.title")} subtitle={subtitle} action={status && <Badge tone={status.tone}>{status.text}</Badge>} />
-      {/* what's free and what was planned, one at each end of the bar */}
-      <div className="flex items-end justify-between gap-4">
-        <div className="@container min-w-0 flex-1">
-          <p className="text-sm font-medium text-ink-2">{headline.label}</p>
-          <AnimatedNumber
-            smallCents
-            value={headline.value}
-            format={f.amount}
-            style={{ fontSize: fitFont(f.amount(headline.value), "1.875rem") }}
-            className={cn("mt-0.5 block whitespace-nowrap font-semibold leading-tight tracking-tight", compare && left < 0 ? "text-bad" : "text-ink")}
-          />
-        </div>
-        {compare && (
-          <div className="shrink-0 pb-1 text-right">
-            <p className="text-xs text-ink-3">{t("budget.vs.planned")}</p>
-            <p className="tabular mt-0.5 text-base font-medium text-ink-2">{f.amount(planned)}</p>
-          </div>
-        )}
-      </div>
+      <PlanHeadline label={headline.label} value={headline.value} bad={compare && left < 0} side={compare ? { label: t("budget.vs.planned"), value: planned } : null} />
       {!(planned > 0) && <p className="mt-1 text-[13px] text-ink-3">{t("budget.vs.noPlan", { month })}</p>}
 
       {compare && (
@@ -505,16 +488,7 @@ function PlanVsActual({
               <span className="absolute inset-y-0" style={{ left: `${at(spent)}%`, width: `${Math.max(0, at(spent + bills) - at(spent))}%`, ...BILL_STRIPES }} />
             </div>
           )}
-          {expected !== null && (
-            <span title={t("budget.vs.todayMarker")} className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 rounded-full bg-ink/80" style={{ left: `${at(expected)}%` }}>
-              {/* kept inside the card when the mark is near an end */}
-              <span
-                className={cn("absolute top-full mt-0.5 text-[11px] leading-4 text-ink-3", at(expected) < 8 ? "left-0" : at(expected) > 92 ? "right-0" : "left-1/2 -translate-x-1/2")}
-              >
-                {t("budget.vs.today")}
-              </span>
-            </span>
-          )}
+          {expected !== null && <BarMark at={at(expected)} label={t("budget.vs.today")} title={t("budget.vs.todayMarker")} />}
         </div>
       )}
 

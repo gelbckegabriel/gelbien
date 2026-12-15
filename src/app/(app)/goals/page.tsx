@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { AccountDialog, AddMoneyDialog, CheckInDialog, GoalDialog } from "@/components/goals/dialogs";
-import { GoalCard } from "@/components/goals/goal-card";
+import { GoalCard, GoalDone } from "@/components/goals/goal-card";
 import { AccountsCard, NetWorthCard, PlanCard } from "@/components/goals/overview";
 import { Simulator } from "@/components/goals/simulator";
 import { LoanCalculator } from "@/components/plans/loan-calculator";
@@ -57,9 +57,12 @@ function Goals() {
   }, [params, router]);
 
   const rank = { active: 0, paused: 1, achieved: 2 } as const;
-  const goals = [...ds.goals]
+  const goals = ds.goals
     .map((g) => ({ goal: g, plan: goalPlanFor(ds, g) }))
-    .sort((a, b) => rank[a.plan.achieved ? "achieved" : a.goal.status] - rank[b.plan.achieved ? "achieved" : b.goal.status] || a.goal.order - b.goal.order);
+    .sort((a, b) => rank[a.goal.status] - rank[b.goal.status] || a.goal.order - b.goal.order);
+  const isDone = ({ goal, plan }: (typeof goals)[number]) => plan.achieved || goal.status === "achieved";
+  const done = goals.filter(isDone);
+  const underway = goals.filter((g) => !isDone(g));
   const hasAccounts = ds.accounts.some((a) => !a.archived);
 
   return (
@@ -103,23 +106,30 @@ function Goals() {
           </Card>
         ) : (
           <>
-            <FillGrid>
-              {goals.map(({ goal, plan }, i) => (
-                <GoalCard
-                  key={goal.id}
-                  index={i}
-                  goal={goal}
-                  plan={plan}
-                  accounts={ds.accounts}
-                  after={goal.afterGoalId ? ds.goals.find((g) => g.id === goal.afterGoalId) : undefined}
-                  onEdit={() => open({ kind: "goal", goal })}
-                  onSimulate={() => open({ kind: "simulate", goal })}
-                  onAddMoney={() => open({ kind: "addMoney", goal })}
-                />
-              ))}
-            </FillGrid>
+            {underway.length > 0 && (
+              <FillGrid>
+                {underway.map(({ goal, plan }, i) => (
+                  <GoalCard
+                    key={goal.id}
+                    index={i}
+                    goal={goal}
+                    plan={plan}
+                    onEdit={() => open({ kind: "goal", goal })}
+                    onSimulate={() => open({ kind: "simulate", goal })}
+                    onAddMoney={() => open({ kind: "addMoney", goal })}
+                  />
+                ))}
+              </FillGrid>
+            )}
+            {done.length > 0 && (
+              <FillGrid>
+                {done.map(({ goal }) => (
+                  <GoalDone key={goal.id} goal={goal} onEdit={() => open({ kind: "goal", goal })} />
+                ))}
+              </FillGrid>
+            )}
             {/* under the goals: drawn once the page is up (see Deferred) */}
-            <Deferred estimate={220}>
+            <Deferred estimate={280}>
               <PlanCard ds={ds} />
             </Deferred>
           </>
