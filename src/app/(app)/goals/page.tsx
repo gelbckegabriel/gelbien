@@ -18,6 +18,7 @@ import { useDataset } from "@/lib/data/hooks";
 import { goalPlanFor } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Account, Dataset, Goal } from "@/lib/types";
+import { useLinkParams } from "@/lib/use-link-params";
 
 type Dialog =
   | { kind: "goal"; goal: Goal | null }
@@ -42,7 +43,7 @@ function Goals() {
   const { t } = useI18n();
   const params = useSearchParams();
   const router = useRouter();
-  const [dialog, setDialog] = useState<Dialog | null>(() => (params.get("checkin") ? { kind: "checkin" } : null));
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   // Separate counter so each dialog opening starts from fresh form state.
   const [nonce, setNonce] = useState(0);
   const open = (d: Dialog) => {
@@ -52,6 +53,9 @@ function Goals() {
   const close = () => setDialog(null);
 
   // /goals?checkin=1 (from the reminder banner or the calendar event) opens the check-in once.
+  useLinkParams((p) => {
+    if (p.get("checkin")) open({ kind: "checkin" });
+  });
   useEffect(() => {
     if (params.get("checkin")) router.replace("/goals");
   }, [params, router]);

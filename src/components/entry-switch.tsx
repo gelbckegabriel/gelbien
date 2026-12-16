@@ -31,54 +31,53 @@ export function EntrySwitch({ value, onChange }: { value: EntryKind; onChange: (
     onChange(v);
   };
 
-  const side = (v: EntryKind) => {
-    const active = v === value;
-    const left = v === "expense";
-    return (
-      <button
-        type="button"
-        role="radio"
-        aria-checked={active}
-        onClick={() => pick(v)}
-        className={cn("group relative flex h-[5.25rem] min-w-0 flex-1 flex-col justify-center rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-gold/60", left ? "items-end pl-2 pr-[3.1rem] text-right" : "items-start pl-[3.1rem] pr-2 text-left")}
-      >
-        <span className={cn("relative max-w-full truncate text-[15px] font-semibold transition-colors duration-300", active ? "text-ink" : "text-ink-3 group-hover:text-ink-2")}>{t(`in.tab.${v}`)}</span>
-        <span className={cn("relative max-w-full truncate text-xs transition-colors duration-300", active ? (left ? "text-gold" : "text-extra") : "text-ink-3")}>{t(left ? "in.tab.expenseSub" : "in.tab.inSub")}</span>
-      </button>
-    );
-  };
+  const side = (v: EntryKind) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={v === value}
+      onClick={() => pick(v)}
+      className={cn(
+        "h-11 min-w-0 truncate rounded-lg px-1 text-[15px] font-medium max-[359px]:px-0 max-[359px]:text-sm outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-gold/60 sm:text-base",
+        v === "expense" ? "text-right" : "text-left",
+        v === value ? "text-ink" : "text-ink-3 hover:text-ink-2",
+      )}
+    >
+      {t(`in.tab.${v}`)}
+    </button>
+  );
 
   return (
-    <div role="radiogroup" aria-label={t("in.tab.label")} className="relative flex overflow-hidden rounded-2xl border border-line bg-surface-2/60">
-      {/* the picked side is lit in its coin's colour, fading out past the coin */}
-      <span aria-hidden className={cn("absolute inset-0 bg-linear-to-r from-gold/20 to-transparent to-65% transition-opacity duration-500", value === "in" && "opacity-0")} />
-      <span aria-hidden className={cn("absolute inset-0 bg-linear-to-l from-extra/[0.17] to-transparent to-65% transition-opacity duration-500", value !== "in" && "opacity-0")} />
+    <div role="radiogroup" aria-label={t("in.tab.label")} className="mx-auto grid w-full max-w-72 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 max-[359px]:gap-1.5">
       {side("expense")}
-      {side("in")}
       {/* the coin itself can be tapped too; the two sides already say it to a keyboard or screen reader */}
-      <span
-        ref={coin}
-        aria-hidden
-        onClick={() => pick(value === "in" ? "expense" : "in")}
-        className="absolute left-1/2 top-1/2 -ml-8 -mt-8 block h-16 w-16 cursor-pointer [perspective:480px]"
-      >
+      <span ref={coin} aria-hidden onClick={() => pick(value === "in" ? "expense" : "in")} className="relative z-10 block h-[58px] w-[58px] cursor-pointer [perspective:480px]">
         <span className="block h-full w-full transition-transform duration-[620ms] ease-[cubic-bezier(0.3,0.1,0.2,1)] [transform-style:preserve-3d] motion-reduce:transition-none" style={{ transform: `rotateY(${angle}deg)` }}>
-          <Face color={BRAND.gold} icon={ShoppingBag} />
-          <Face color="#7ff5e0" icon={Gift} back />
+          <Face color={BRAND.gold} icon={ShoppingBag} up={value === "expense"} />
+          <Face color="#7ff5e0" icon={Gift} up={value === "in"} back />
         </span>
       </span>
+      {side("in")}
     </div>
   );
 }
 
-function Face({ color, icon: Icon, back }: { color: string; icon: LucideIcon; back?: boolean }) {
+function Face({ color, icon: Icon, up, back }: { color: string; icon: LucideIcon; /** the side that's showing once it has landed */ up: boolean; back?: boolean }) {
   return (
-    <span className="absolute inset-0 grid place-items-center [backface-visibility:hidden]" style={back ? { transform: "rotateY(180deg)" } : undefined}>
+    <span
+      className={cn(
+        "absolute inset-0 grid place-items-center [backface-visibility:hidden]",
+        // Once it has landed only the right side is there, so a browser that draws both sides of a flat
+        // element can't show the wrong one.
+        !up && "opacity-0 transition-opacity delay-[560ms] duration-0 motion-reduce:delay-0",
+      )}
+      style={back ? { transform: "rotateY(180deg)" } : undefined}
+    >
       <svg viewBox="11 11 42 42" className="col-start-1 row-start-1 h-full w-full">
         <polygon points={MARK.coin} fill={color} stroke={color} strokeWidth="2" strokeLinejoin="round" />
         <polygon points={MARK.rim} fill="none" stroke={BRAND.ink} strokeOpacity="0.3" strokeWidth="1" />
       </svg>
-      <Icon className="col-start-1 row-start-1 h-6 w-6" style={{ color: BRAND.ink }} strokeWidth={2.2} />
+      <Icon className="col-start-1 row-start-1 h-[22px] w-[22px]" style={{ color: BRAND.ink }} strokeWidth={2.2} />
     </span>
   );
 }

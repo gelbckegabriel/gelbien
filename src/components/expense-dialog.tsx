@@ -1,8 +1,8 @@
 "use client";
 
-import { AlertTriangle, Ban, Camera, ChevronDown, ExternalLink, FileText, Loader2, Paperclip, Plus, Repeat, SlidersHorizontal, Sparkles, Split, Trash2, Undo2, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Ban, CalendarRange, Camera, ChevronDown, Lock, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { friendlyAiError, parseReceipt, RECEIPT_FIELDS, type ReceiptField } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
@@ -11,22 +11,33 @@ import { errorReason } from "@/lib/data/errors";
 import { uploadReceiptFile } from "@/lib/data/sources";
 import { billFromTransaction, looksLikeBill } from "@/lib/bills";
 import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
+import { rankSubcategories } from "@/lib/entry";
 import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { prepareReceipt, receiptFromTransfer, type PreparedReceipt } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
-import { CYCLES, EXPENSE_TYPES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
+import { newItem, newPart, overTotal, partTotal, sumOfParts, withoutPart, withRest, type SplitPart, type SplitTotal } from "@/lib/split";
+import { CYCLES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
+import { useMediaQuery } from "@/lib/use-media";
 import { cn, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
-import { CategoryIcon } from "./icons";
-import { GuardedLink } from "./shell/unsaved";
+import { PRIORITY_COLORS } from "./charts/kit";
+import { AmountField } from "./entry/amount";
+import { DateField, SelectField, TextField } from "./entry/cells";
+import { SubcategoryChips } from "./entry/chips";
+import { Detail, Extras, type Extra } from "./entry/extras";
+import { MoneyInTicket, moneyInDraft, type MoneyInDraft } from "./entry/money-in";
+import { PickAll, PickRow, PickStrip, type PickItem, type StripHandle } from "./entry/picker";
+import { AddReceipt, ReceiptCard, type ReceiptNote } from "./entry/receipt";
+import { SplitParts } from "./entry/split-parts";
+import { NO_TINT, SaveButton, Ticket } from "./entry/ticket";
 import { EntrySwitch } from "./entry-switch";
-import { MoneyInFields, moneyInDraft, type MoneyInDraft } from "./money-in-fields";
+import { CategoryIcon } from "./icons";
+import { PaymentIcon } from "./pickers";
 import { installmentPlan, InstallmentsFields, NO_INSTALLMENTS, type InstallmentsDraft } from "./plans/installments-fields";
-import { Collapse } from "./ui/collapse";
-import { newItem, newPart, partTotal, SplitEditor, type SplitPart } from "./split-editor";
 import { Button } from "./ui/button";
-import { PaymentSelect } from "./pickers";
-import { Field, Input, MoneyInput, RichSelect, Segmented, Select, Switch, Textarea, ToggleCard } from "./ui/form";
+import { Collapse } from "./ui/collapse";
+import { Field, RichSelect, Select, Textarea } from "./ui/form";
+import { ColorDot } from "./ui/misc";
 import { Sheet } from "./ui/sheet";
 
 interface FormState {
@@ -183,17 +194,22 @@ function ExpenseForm({
       ? groupTxs.map((t) => newPart(t.category, t.subcategory, [newItem(String(Math.abs(t.amount)), t.description)], t.id))
       : null,
   );
+  // the part the categories above belong to, and the purchase's total while it's known (one part takes the rest)
+  const [activePart, setActivePart] = useState("");
+  const [whole, setWhole] = useState<SplitTotal | null>(null);
   const [missingCategory, setMissingCategory] = useState<Set<string>>(new Set());
-  const splitTotal = split ? round2(split.reduce((a, p) => a + partTotal(p), 0)) : 0;
+  const part = split ? (split.find((p) => p.key === activePart) ?? split[0]) : null;
+  // what the strip, the chips and the ticket's colour are about
+  const picked = part ?? form;
   const [errors, setErrors] = useState<{ amount?: string; category?: string }>({});
   const [receipt, setReceipt] = useState<PreparedReceipt | null>(null);
   const [keepReceipt, setKeepReceipt] = useState(readKeepReceipt);
   const [reading, setReading] = useState(false);
   const [aiFields, setAiFields] = useState<Set<string>>(new Set());
   const [uncertain, setUncertain] = useState<Set<string>>(new Set());
-  const [aiNote, setAiNote] = useState<{ tone: "gold" | "bad" | "muted"; text: string } | null>(null);
+  const [aiNote, setAiNote] = useState<ReceiptNote | null>(null);
   const [suggestedFrom, setSuggestedFrom] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(() => !!editing && (!!editing.notes || editing.recurring || editing.amount < 0));
+  const [noting, setNoting] = useState(() => !!form.notes);
   // Money in: not an expense at all (see MoneyIn). Its own fields, chosen at the top of the sheet.
   const [inMode, setInMode] = useState(() => !!(editingIn ?? draftIn) || (startIn && !editing));
   const [inForm, setInForm] = useState<MoneyInDraft>(() => moneyInDraft(draftIn ?? editingIn));
@@ -211,11 +227,17 @@ function ExpenseForm({
   const [wasRecurring] = useState(form.recurring);
   const touched = useRef(new Set<keyof FormState>());
   const fileInput = useRef<HTMLInputElement>(null);
-  const cameraInput = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const strip = useRef<StripHandle>(null);
+  const top = useRef<HTMLDivElement>(null);
+  // The ticket on its side, with a stub. Narrower, it hangs like a till receipt; its categories are on a strip
+  // to swipe where there are fingers to do it, else all in view.
+  const wide = useMediaQuery("(min-width: 900px)");
+  const swipe = useMediaQuery("(max-width: 639px), (max-width: 899px) and (pointer: coarse)");
 
-  const categories = useMemo(() => ds.categories.filter((c) => !c.archived || c.name === form.category), [ds.categories, form.category]);
-  const currentCat = ds.categories.find((c) => c.name === form.category);
+  const categories = useMemo(() => ds.categories.filter((c) => !c.archived || c.name === picked.category), [ds.categories, picked.category]);
+  const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
+  const currentCat = looks.get(picked.category);
   const merchants = useMemo(() => knownMerchants(ds.transactions).slice(0, 200), [ds.transactions]);
   const bills = useMemo(
     () => ds.subscriptions.filter((s) => s.status !== "cancelled" || s.id === linkedBill).sort((a, b) => a.name.localeCompare(b.name)),
@@ -235,10 +257,6 @@ function ExpenseForm({
       billCycle,
     );
   const billPreview = bill === NEW_BILL ? newBillFrom(0) : null;
-  const currencySymbol = useMemo(
-    () => new Intl.NumberFormat(f.intl, { style: "currency", currency: ds.settings.currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? "$",
-    [f.intl, ds.settings.currency],
-  );
 
   const set = useCallback((patch: Partial<FormState>, userEdit = true) => {
     setFormState((s) => ({ ...s, ...patch }));
@@ -258,13 +276,22 @@ function ExpenseForm({
   }, []);
 
   const pickCategory = (name: string) => {
-    const patch: Partial<FormState> = { category: name };
-    if (name !== form.category) patch.subcategory = "";
+    if (name === form.category) return;
+    set({ category: name });
+    touched.current.delete("subcategory");
+    // What's usual for it comes along, until it's chosen by hand: the last time at this shop, if it was in this
+    // category, else what this category mostly is. Not marked as the user's own, so the next category (passed on
+    // the strip, say) brings its own again; a new one without a history goes back to the start.
+    const last = editing || !name ? null : suggestFromHistory(ds.transactions, form.merchant, name);
     const habits = habitsFor(ds, name);
-    if (!touched.current.has("priority") && habits.priority) patch.priority = habits.priority;
-    if (!touched.current.has("type") && habits.type) patch.type = habits.type;
-    set(patch);
+    const start = editing ? form : initialForm(ds, null);
+    const usual: Partial<FormState> = { subcategory: last?.subcategory ?? "" };
+    if (!touched.current.has("priority")) usual.priority = last?.priority ?? habits.priority ?? start.priority;
+    if (!touched.current.has("type")) usual.type = last?.type ?? habits.type ?? start.type;
+    if (!touched.current.has("payment") && last?.payment) usual.payment = last.payment;
+    set(usual, false);
     setErrors((e) => ({ ...e, category: undefined }));
+    setSuggestedFrom(last?.merchant ?? null);
   };
 
   // picking one from the list fills in what's still empty from it
@@ -282,21 +309,30 @@ function ExpenseForm({
     setErrors({});
   };
 
-  const applyHistory = () => {
-    if (editing || touched.current.has("category")) return;
-    const s = suggestFromHistory(ds.transactions, form.merchant);
-    if (!s) return;
-    set(
-      {
-        category: s.category,
-        subcategory: s.subcategory,
-        priority: touched.current.has("priority") ? form.priority : s.priority,
-        type: touched.current.has("type") ? form.type : s.type,
-        payment: touched.current.has("payment") ? form.payment : s.payment || form.payment,
-      },
-      false,
-    );
-    setSuggestedFrom(s.merchant);
+  /**
+   * A shop you've been to fills in what it was the last time, except what's been chosen by hand. The
+   * categories come first in the form, so one is often picked already: then it's the last time there in that
+   * category, or, when there wasn't one, only how it was paid.
+   */
+  const applyHistory = (merchant = form.merchant) => {
+    if (editing) return;
+    const any = suggestFromHistory(ds.transactions, merchant);
+    if (!any) return;
+    const own = touched.current;
+    const chosen = split || own.has("category") ? form.category : "";
+    const last = split ? null : chosen ? suggestFromHistory(ds.transactions, merchant, chosen) : any;
+    const patch: Partial<FormState> = {};
+    if (last) {
+      if (!chosen) patch.category = last.category;
+      if (!chosen || !own.has("subcategory")) patch.subcategory = last.subcategory;
+      if (!own.has("priority")) patch.priority = last.priority;
+      if (!own.has("type")) patch.type = last.type;
+    }
+    const payment = last?.payment || any.payment;
+    if (!own.has("payment") && payment) patch.payment = payment;
+    if (!Object.keys(patch).length) return;
+    set(patch, false);
+    setSuggestedFrom(any.merchant);
   };
 
   // ---- receipts ----
@@ -314,6 +350,8 @@ function ExpenseForm({
         if (old?.previewUrl) URL.revokeObjectURL(old.previewUrl);
         return prepared;
       });
+      // it shows at the top on phones, and fills the form in from there
+      top.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       if (!ai) {
         setAiNote({ tone: "muted", text: t("form.receipt.noAi") });
         return;
@@ -379,21 +417,107 @@ function ExpenseForm({
     return () => window.removeEventListener("paste", onPaste);
   }, [open, handleFile, inMode]);
 
+  // …and a file dropped anywhere on it
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!open || inMode) return;
+    let depth = 0;
+    const files = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const over = (n: number) => {
+      depth = Math.max(0, n);
+      setDragging(depth > 0);
+    };
+    const onEnter = (e: DragEvent) => files(e) && over(depth + 1);
+    const onLeave = (e: DragEvent) => files(e) && over(depth - 1);
+    const onOver = (e: DragEvent) => files(e) && e.preventDefault();
+    const onDrop = (e: DragEvent) => {
+      over(0);
+      const file = receiptFromTransfer(e.dataTransfer);
+      if (!file) return;
+      e.preventDefault();
+      void handleFile(file);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+      setDragging(false);
+    };
+  }, [open, inMode, handleFile]);
+
   useEffect(() => () => {
     if (receipt?.previewUrl) URL.revokeObjectURL(receipt.previewUrl);
   }, [receipt]);
 
   // ---- split ----
+  const write = (n: number) => n.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
   const startSplit = () => {
-    setSplit([newPart(form.category, form.subcategory, [newItem(form.amount, form.description)], editing?.id ?? draft?.id), newPart()]);
-    setErrors((e) => ({ ...e, category: undefined }));
+    const first = newPart(form.category, form.subcategory, [newItem(form.amount, form.description)], editing?.id ?? draft?.id);
+    const second = newPart();
+    // the total stays what it was: the first part takes what the others leave of it
+    setWhole(parseAmount(form.amount) > 0 ? { key: first.key, text: form.amount } : null);
+    setSplit([first, second]);
+    setActivePart(form.category ? second.key : first.key);
+    setErrors({});
+    top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  const mergeSplit = () => {
-    if (!split) return;
-    const first = split.find((p) => p.category) ?? split[0];
-    set({ amount: splitTotal ? String(splitTotal) : "", category: first.category, subcategory: first.subcategory });
+  const mergeSplit = (parts = split) => {
+    if (!parts) return;
+    const first = parts.find((p) => p.category) ?? parts[0];
+    const total = sumOfParts(parts);
+    set({ amount: whole ? whole.text : total ? String(total) : "", category: first.category, subcategory: first.subcategory, description: first.items[0].name || form.description });
     setSplit(null);
+    setWhole(null);
     setMissingCategory(new Set());
+    setErrors({});
+  };
+  const changePart = (key: string, patch: Partial<SplitPart>) => {
+    // a list of things adds up on its own, so it can't take the rest
+    const total = whole?.key === key && (patch.items?.length ?? 1) > 1 ? null : whole;
+    setWhole(total);
+    setSplit((parts) => parts && withRest(parts.map((p) => (p.key === key ? { ...p, ...patch } : p)), total, write));
+    if (patch.category) {
+      setMissingCategory((m) => new Set([...m].filter((k) => k !== key)));
+      setErrors((e) => ({ ...e, category: undefined }));
+    }
+  };
+  const changePartAmount = (key: string, item: string, amount: string) => {
+    // typed into the one that took the rest: from here on the total is what they add up to
+    const total = whole?.key === key ? null : whole;
+    setWhole(total);
+    setSplit((parts) => parts && withRest(parts.map((p) => (p.key === key ? { ...p, items: p.items.map((x) => (x.key === item ? { ...x, amount } : x)) } : p)), total, write));
+    setErrors((e) => ({ ...e, amount: undefined }));
+  };
+  const totalTaker = whole?.key ?? split?.find((p) => p.items.length === 1)?.key;
+  const changeTotal = (text: string) => {
+    if (!totalTaker) return;
+    const total = { key: totalTaker, text };
+    setWhole(total);
+    setSplit((parts) => parts && withRest(parts, total, write));
+  };
+  const removePart = (key: string) => {
+    if (!split) return;
+    const next = withoutPart(split, whole, key, write);
+    if (next.parts.length < 2) return mergeSplit(next.parts);
+    setWhole(next.total);
+    setSplit(next.parts);
+    if (part?.key === key) setActivePart(next.parts[0].key);
+  };
+  const addPart = () => {
+    const added = newPart();
+    setSplit((parts) => parts && [...parts, added]);
+    activate(added.key);
+  };
+  const activate = (key: string) => {
+    if (key === part?.key) return;
+    // what the strip is gliding to belongs to the part it was on
+    strip.current?.settle();
+    setActivePart(key);
   };
 
   // ---- money in ----
@@ -460,10 +584,17 @@ function ExpenseForm({
     if (!value || value <= 0) nextErrors.amount = t("form.requiredAmount");
     if (!parts && !form.category) nextErrors.category = t("form.requiredCategory");
     const missing = new Set(parts?.filter((p) => !p.category).map((p) => p.key) ?? []);
+    if (missing.size) nextErrors.category = t("split.needsCategory");
     setMissingCategory(missing);
     setErrors(nextErrors);
+    const over = split ? overTotal(split, whole) : 0;
+    if (over) {
+      nextErrors.amount = t("split.over", { amount: f.money(over) });
+      setErrors(nextErrors);
+    }
     if (Object.keys(nextErrors).length || missing.size) {
       if (nextErrors.amount && !split) amountRef.current?.focus();
+      if (missing.size) setActivePart([...missing][0]);
       return;
     }
 
@@ -544,7 +675,7 @@ function ExpenseForm({
           id: p.txId ?? uid("t"),
           category: p.category,
           subcategory: p.subcategory,
-          description: p.items.map((i) => i.name.trim()).filter(Boolean).join(", ") || base.description || base.merchant,
+          description: p.items.map((i) => i.name.trim()).filter(Boolean).join(", ") || base.merchant,
           amount: round2(sign * partTotal(p)),
           group: parts.length > 1 ? groupId : "",
         }))
@@ -601,6 +732,19 @@ function ExpenseForm({
     else onClose();
   };
 
+  // Saved while the strip is still gliding: what it's on counts, so that's picked first.
+  const latestSave = useRef(save);
+  useLayoutEffect(() => {
+    latestSave.current = save;
+  });
+  const onSave = (another: boolean) => {
+    let picked = false;
+    flushSync(() => {
+      picked = strip.current?.settle() ?? false;
+    });
+    void (picked ? latestSave.current : save)(another);
+  };
+
   const remove = () => {
     if (inMode) return removeIn();
     if (!editing || !window.confirm(t("form.deleteConfirm"))) return;
@@ -623,349 +767,308 @@ function ExpenseForm({
     onClose();
   };
 
-  // what "More options" holds, and which of them are on
-  const extras = [
-    { label: t("form.notes"), on: !!form.notes.trim() },
-    { label: t("form.recurring"), on: form.recurring || !!linkedPlan },
-    { label: t("exp.refund"), on: form.refund },
-  ];
   // what's being entered, picked at the top: only for something new (an expense and money in are two lists)
   const canPickKind = !editing && !editingIn;
   const title = editingIn ? t("in.editTitle") : inMode ? t("in.newTitle") : editing ? t("form.editTitle") : form.refund ? t("form.refundTitle") : t("form.newTitle");
+  const isEdit = !!(inMode ? editingIn : editing);
+  const busy = saving || reading;
 
-  const flag = (k: string) => (uncertain.has(k) ? <span className="inline-flex items-center gap-1 text-warn"><AlertTriangle className="h-3 w-3" /></span> : aiFields.has(k) ? <span className="rounded bg-gold-soft px-1.5 text-[10px] font-semibold text-gold-bright">{t("form.receipt.aiTag")}</span> : null);
+  const flag = (k: string) => (uncertain.has(k) ? <AlertTriangle className="h-3 w-3 text-warn" /> : aiFields.has(k) ? <span className="rounded bg-gold-soft px-1.5 text-[10px] font-semibold leading-4 text-gold-bright">{t("form.receipt.aiTag")}</span> : null);
+
+  // a new one starts on a blank place, so nothing is saved under a category nobody picked
+  const [blank] = useState(() => !form.category);
+  const items: PickItem[] = [
+    ...(swipe && (blank || split) ? [{ value: "", name: t("form.requiredCategory"), icon: "", color: NO_TINT }] : []),
+    ...categories.map((c) => ({ value: c.name, name: c.name, icon: c.icon, color: c.color })),
+  ];
+  const picker = {
+    items,
+    value: picked.category,
+    onPick: part ? (category: string) => category !== part.category && changePart(part.key, { category, subcategory: "" }) : pickCategory,
+    label: t("form.category"),
+    invalid: !!errors.category || (!!part && missingCategory.has(part.key)),
+  };
+  const ranked = useMemo(() => (currentCat ? rankSubcategories(ds.transactions, currentCat) : []), [ds.transactions, currentCat]);
+
+  const extras: Extra[] = [
+    // the stub has its own place for it
+    ...(wide ? [] : [{ key: "receipt", label: t("form.x.receipt"), icon: <Camera strokeWidth={1.8} />, on: !!receipt || !!form.receiptUrl, onToggle: () => fileInput.current?.click() }]),
+    { key: "note", label: t("form.x.note"), icon: <StickyNote strokeWidth={1.8} />, on: noting || !!form.notes.trim(), onToggle: () => setNoting((n) => !n) },
+    // a plan's payment stays one expense: split, it would count twice towards the plan
+    ...(linkedPlan ? [] : [{ key: "split", label: t("split.start"), icon: <Split strokeWidth={1.8} />, on: !!split, onToggle: split ? () => mergeSplit() : startSplit }]),
+    ...(editing || (groupTxs && groupTxs.length > 1)
+      ? []
+      : [
+          {
+            key: "installments",
+            label: t("form.x.installments"),
+            icon: <CalendarRange strokeWidth={1.8} />,
+            on: canInstall && inst.on,
+            disabled: !canInstall,
+            onToggle: () => {
+              setInst((i) => ({ ...i, on: !i.on }));
+              // installments aren't a recurring bill
+              if (!inst.on && form.recurring) set({ recurring: false });
+            },
+          },
+        ]),
+    {
+      key: "recurring",
+      label: t("form.x.recurring"),
+      icon: <Repeat strokeWidth={1.8} />,
+      on: form.recurring || !!linkedPlan,
+      onToggle: () => {
+        if (linkedPlan) return;
+        if (!form.recurring) setInst((i) => ({ ...i, on: false }));
+        set({ recurring: !form.recurring });
+      },
+    },
+    // nothing opens for it: it also comes on by itself, with a category that usually is (rent)
+    { key: "fixed", label: t("form.x.fixed"), hint: t("form.fixedDesc"), icon: <Lock strokeWidth={1.8} />, on: form.type === "fixed", onToggle: () => set({ type: form.type === "fixed" ? "variable" : "fixed" }) },
+    { key: "refund", label: t("exp.refund"), icon: <Undo2 strokeWidth={1.8} />, on: form.refund, onToggle: () => set({ refund: !form.refund }) },
+  ];
+
+  // first of the things typed: a shop you know fills in the category
+  const where = (
+    <TextField
+      wide={wide}
+      title={t("form.where")}
+      hint={flag("merchant")}
+      list="gelbien-merchants"
+      value={form.merchant}
+      placeholder={t("form.merchantPh")}
+      onChange={(e) => {
+        set({ merchant: e.target.value });
+        // picked from the suggestions, not typed: no need to wait until the field is left
+        const how = (e.nativeEvent as InputEvent).inputType;
+        if (!how || how === "insertReplacementText") applyHistory(e.target.value);
+      }}
+      onBlur={() => applyHistory()}
+      maxLength={120}
+    />
+  );
+
+  const receiptCard = (receipt || form.receiptUrl) && (
+    <ReceiptCard
+      receipt={receipt}
+      reading={reading}
+      note={aiNote}
+      existingUrl={form.receiptUrl}
+      // Receipts only go to Drive when signed in with Google
+      keep={mode === "google" ? { checked: keepReceipt, onChange: setKeepReceipt } : undefined}
+      onRemove={() => {
+        setReceipt(null);
+        setAiNote(null);
+      }}
+      onLeave={onClose}
+    />
+  );
+
+  // on the stub (phones: the bottom of the screen)
+  const stubActions = wide && (
+    <div className="text-center">
+      <SaveButton green={inMode} saving={saving} disabled={busy} onClick={() => onSave(false)} className="w-full rounded-[15px]" />
+      <button type="button" onClick={isEdit ? remove : () => onSave(true)} disabled={busy} className={cn("mt-1 min-h-9 w-full rounded-lg px-1 text-[13px] leading-tight text-ink-3 transition-colors disabled:opacity-50", isEdit ? "hover:text-bad" : "hover:text-ink")}>
+        {isEdit ? t("common.delete") : t("form.saveAndNew")}
+      </button>
+    </div>
+  );
 
   return (
     <Sheet
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={title}
-      wide
+      header={canPickKind ? <EntrySwitch value={inMode ? "in" : "expense"} onChange={(k) => setInMode(k === "in")} /> : <p className="text-center text-[17px] font-semibold tracking-tight text-ink">{title}</p>}
+      className={cn("sm:bg-bg", wide ? "max-w-[1080px]" : "sm:max-w-xl")}
       footer={
-        <div className="flex items-center gap-2">
-          {(inMode ? editingIn : editing) && (
-            <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")}>
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-          <Button variant="ghost" className="ml-auto hidden sm:inline-flex" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          {!(inMode ? editingIn : editing) && (
-            <Button variant="secondary" className="hidden sm:inline-flex" onClick={() => save(true)} disabled={saving || reading}>
-              {t("form.saveAndNew")}
-            </Button>
-          )}
-          <Button variant="primary" className="flex-1 sm:flex-none sm:px-8" onClick={() => save(false)} disabled={saving || reading}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("common.save")}
-          </Button>
-        </div>
+        !wide && (
+          <div className="flex items-center gap-2">
+            {isEdit && (
+              <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")} className="h-12 w-12">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+            <SaveButton green={inMode} saving={saving} disabled={busy} onClick={() => onSave(false)} className="flex-1" />
+          </div>
+        )
       }
     >
-      <div className="space-y-5">
-        {canPickKind && (
-          <EntrySwitch value={inMode ? "in" : "expense"} onChange={(k) => setInMode(k === "in")} />
-        )}
-        {inMode ? (
-          <div key="in" className="animate-fade-in motion-reduce:animate-none">
-            <MoneyInFields
-              ds={ds}
-              value={inForm}
-              onChange={(patch) => {
-                setInForm((v) => ({ ...v, ...patch }));
-                if (patch.amount !== undefined) setInError(undefined);
-              }}
-              editingId={editingIn?.id ?? draftIn?.id}
-              currency={currencySymbol}
-              amountError={inError}
-              amountRef={inAmountRef}
-            />
-          </div>
-        ) : (
-          <div key="expense" className="animate-fade-in space-y-5 motion-reduce:animate-none">
-        {/* Receipt zone */}
-        <ReceiptZone
-          receipt={receipt}
-          reading={reading}
-          existingUrl={form.receiptUrl}
-          // Receipts only go to Drive when signed in with Google
-          keep={mode === "google" ? { checked: keepReceipt, onChange: setKeepReceipt } : undefined}
-          onPick={() => fileInput.current?.click()}
-          onCamera={() => cameraInput.current?.click()}
-          onDrop={(file) => void handleFile(file)}
-          onRemove={() => {
-            setReceipt(null);
-            setAiNote(null);
-          }}
-        />
-        <Collapse show={!!aiNote} gap="pb-5">
-          {aiNote && (
-            <p
-              className={cn(
-                "flex items-start gap-2 rounded-xl border px-3 py-2 text-[13px]",
-                aiNote.tone === "gold" && "border-gold/25 bg-gold-soft text-gold-bright",
-                aiNote.tone === "bad" && "border-bad/25 bg-bad-soft text-bad",
-                aiNote.tone === "muted" && "border-line bg-surface-2 text-ink-3",
-              )}
-            >
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                {aiNote.text}{" "}
-                {aiNote.tone === "muted" && (
-                  <GuardedLink href="/profile" onClick={onClose} className="underline underline-offset-2">
-                    {t("nav.profile")}
-                  </GuardedLink>
-                )}
-              </span>
-            </p>
-          )}
-        </Collapse>
-
-        {/* Amount + date */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="min-w-0">
-            <Field label={t("form.amount")} hint={split ? <span className="text-xs text-ink-3">{t("split.totalHint")}</span> : flag("amount")} highlight={aiFields.has("amount")} htmlFor="amount">
-              <MoneyInput
-                ref={amountRef}
-                id="amount"
-                prefix={currencySymbol}
-                // while split, the amount is the sum of the parts below
-                value={split ? (splitTotal ? String(splitTotal) : "") : form.amount}
-                readOnly={!!split}
-                onChange={(v) => {
-                  set({ amount: v });
-                  setErrors((e) => ({ ...e, amount: undefined }));
-                }}
-                placeholder="0.00"
-                data-autofocus={!initialFile && !editing ? "" : undefined}
-                className={cn("h-14 text-2xl font-semibold", form.refund && "text-good", split && "text-ink-2")}
-              />
-            </Field>
-            {/* under the amount, not the date, now that the two stack on phones */}
-            {errors.amount && <p className="mt-1.5 text-xs text-bad">{errors.amount}</p>}
-          </div>
-          <Field label={t("form.date")} hint={flag("date")} highlight={aiFields.has("date")} htmlFor="date">
-            <Input id="date" type="date" value={form.date} max={todayISO()} onChange={(e) => set({ date: e.target.value })} className="h-14" />
-          </Field>
-        </div>
-
-        {/* Where + what first: picking a known merchant auto-fills the category below */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("form.merchant")} hint={flag("merchant")} highlight={aiFields.has("merchant")} htmlFor="merchant">
-            <Input
-              id="merchant"
-              list="gelbien-merchants"
-              value={form.merchant}
-              placeholder={t("form.merchantPh")}
-              onChange={(e) => set({ merchant: e.target.value })}
-              onBlur={applyHistory}
-              maxLength={120}
-            />
-            <datalist id="gelbien-merchants">
-              {merchants.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label={t("form.description")} hint={flag("description")} highlight={aiFields.has("description")} htmlFor="desc">
-            <Input id="desc" value={form.description} placeholder={t("form.descriptionPh")} onChange={(e) => set({ description: e.target.value })} maxLength={200} />
-          </Field>
-        </div>
-
-        {/* Category chips — or, for a purchase split across categories, the split editor */}
-        <div>
-          <div className="mb-2 flex items-center justify-between gap-2 text-[13px] font-medium text-ink-2">
-            <span className="flex items-center gap-2">
-              {split ? t("split.title") : t("form.category")}
-              {flag("category")}
-            </span>
-            {/* a plan's payment stays one expense: split, it would count twice towards the plan */}
-            {!linkedPlan && (
-              <button type="button" onClick={split ? mergeSplit : startSplit} className="inline-flex items-center gap-1 text-[13px] font-medium text-gold hover:underline">
-                <Split className="h-3.5 w-3.5" /> {split ? t("split.merge") : t("split.start")}
-              </button>
-            )}
-          </div>
-          {split ? (
-            <SplitEditor parts={split} onChange={setSplit} categories={ds.categories} currency={currencySymbol} missingCategory={missingCategory} />
-          ) : (
-            // three to a row (five on wider screens), all the same size, with a last row that isn't full
-            // centred under the others instead of left hanging at the start
-            <div
-              className={cn(
-                "flex flex-wrap justify-center gap-2 *:basis-[calc((100%-1rem)/3)] sm:*:basis-[calc((100%-2rem)/5)]",
-                errors.category && "rounded-2xl ring-1 ring-bad/50 ring-offset-4 ring-offset-[#141418]",
-              )}
-            >
-              {categories.map((c) => {
-                const active = c.name === form.category;
-                return (
-                  <motion.button
-                    key={c.name}
-                    type="button"
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => pickCategory(c.name)}
-                    className={cn(
-                      "relative flex flex-col items-center gap-1.5 rounded-2xl border px-1.5 py-2.5 text-center transition-colors",
-                      active ? "border-transparent" : "border-line bg-surface-2/60 hover:border-line-strong",
-                    )}
-                  >
-                    {/* the highlight glides from the last category picked to this one */}
-                    {active && (
-                      <motion.span
-                        layoutId="expense-category"
-                        className="absolute inset-0 rounded-2xl"
-                        style={{ background: `${c.color}26`, boxShadow: `inset 0 0 0 1.5px ${c.color}` }}
-                        transition={{ type: "spring", stiffness: 480, damping: 34 }}
-                      />
-                    )}
-                    <motion.span
-                      className="relative"
-                      animate={active ? { scale: [1, 1.22, 1], rotate: [0, -8, 0] } : { scale: 1, rotate: 0 }}
-                      transition={{ duration: 0.4, ease: "easeOut" }}
-                    >
-                      <CategoryIcon icon={c.icon} color={c.color} size="sm" />
-                    </motion.span>
-                    <span className={cn("relative line-clamp-2 text-[11px] leading-tight", active ? "text-ink" : "text-ink-2")}>{c.name}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
-          )}
-          {errors.category && <p className="mt-2 text-xs text-bad">{errors.category}</p>}
-          <AnimatePresence>
-            {suggestedFrom && (
-              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mt-2 text-xs text-gold">
-                {t("form.suggested", { merchant: suggestedFrom })}
-              </motion.p>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Subcategory chips */}
-        <Collapse show={!split && !!currentCat && currentCat.subcategories.length > 0} gap="pb-5">
-          {currentCat && (
-            <>
-              <div className="mb-2 flex items-center justify-between text-[13px] font-medium text-ink-2">
-                <span>{t("form.subcategory")}</span>
-                {flag("subcategory")}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {currentCat.subcategories.map((s) => {
-                  const active = s === form.subcategory;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => set({ subcategory: active ? "" : s })}
-                      className={cn(
-                        "relative rounded-full border px-3 py-1.5 text-[13px] transition-colors",
-                        active ? "border-transparent text-gold-bright" : "border-line bg-surface-2/60 text-ink-2 hover:border-line-strong hover:text-ink",
-                      )}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="expense-subcategory"
-                          className="absolute inset-0 rounded-full border border-gold/50 bg-gold-soft"
-                          transition={{ type: "spring", stiffness: 480, damping: 34 }}
-                        />
-                      )}
-                      <span className="relative">{s}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </Collapse>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("form.payment")} hint={flag("payment")} highlight={aiFields.has("payment")} htmlFor="payment">
-            <PaymentSelect
-              id="payment"
-              value={form.payment}
-              onChange={(payment) => set({ payment })}
-              methods={[...new Set([...ds.settings.paymentMethods, form.payment].filter(Boolean))]}
-              styles={ds.settings.paymentStyles}
-              placeholder={t("form.payment")}
-            />
-          </Field>
-          <Field label={t("form.type")}>
-            <Segmented value={form.type} onChange={(v) => set({ type: v })} options={EXPENSE_TYPES.map((v) => ({ value: v, label: t(`type.${v}`) }))} />
-          </Field>
-        </div>
-
-        <Collapse show={canInstall} gap="pb-5">
-          <InstallmentsFields
-            value={inst}
-            onChange={(d) => {
-              setInst(d);
-              // installments aren't a recurring bill
-              if (d.on && form.recurring) set({ recurring: false });
+      {inMode ? (
+        <div key="in" className="animate-fade-in motion-reduce:animate-none">
+          <MoneyInTicket
+            ds={ds}
+            value={inForm}
+            onChange={(patch) => {
+              setInForm((v) => ({ ...v, ...patch }));
+              if (patch.amount !== undefined) setInError(undefined);
             }}
-            amount={parseAmount(form.amount)}
-            date={isValidISODate(form.date) ? form.date : todayISO()}
+            editingId={editingIn?.id ?? draftIn?.id}
+            error={inError}
+            amountRef={inAmountRef}
+            wide={wide}
+            swipe={swipe}
+            strip={strip}
+            actions={stubActions}
+            autoFocus={!editingIn}
           />
-        </Collapse>
-
-        <Field label={t("form.priority")} hint={flag("priority")}>
-          <Segmented
-            value={form.priority}
-            onChange={(v) => set({ priority: v })}
-            options={PRIORITIES.map((v) => ({
-              value: v,
-              label: t(`priority.${v}`),
-              tone: v === "essential" ? "good" : v === "important" ? "gold" : "bad",
-            }))}
-          />
-        </Field>
-
-        <div>
-          {/* the options it holds are named under it, the ones that are on in gold (and a dot) */}
-          <button
-            type="button"
-            onClick={() => setShowMore((s) => !s)}
-            aria-expanded={showMore}
-            className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface-2/40 px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-surface-2/70"
-          >
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gold-soft text-gold">
-              <SlidersHorizontal className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium text-ink">{t("form.more")}</span>
-              <span className="block truncate text-xs text-ink-3">
-                {extras.map((e, i) => (
-                  <Fragment key={e.label}>
-                    {i > 0 && ", "}
-                    <span className={cn(e.on && "text-gold")}>{i > 0 ? e.label.toLowerCase() : e.label}</span>
-                  </Fragment>
-                ))}
-              </span>
-            </span>
-            {extras.some((e) => e.on) && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />}
-            <ChevronDown className={cn("h-4 w-4 shrink-0 text-ink-3 transition-transform duration-300", showMore && "rotate-180")} />
-          </button>
-          <Collapse show={showMore}>
-            <div className="space-y-4 pt-4">
-              <Textarea value={form.notes} placeholder={t("form.notesPh")} onChange={(e) => set({ notes: e.target.value })} maxLength={1000} />
-              <div className="space-y-2.5">
-                {linkedPlan ? (
-                  <p className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface-2/40 p-3.5 text-xs leading-relaxed text-ink-3">
-                    <Repeat className="h-4 w-4 shrink-0 text-gold" /> {t("form.planLink", { name: linkedPlan.name })}
-                  </p>
-                ) : (
-                  <ToggleCard
-                    checked={form.recurring}
-                    onChange={(v) => {
-                      set({ recurring: v });
-                      if (v) setInst((i) => ({ ...i, on: false }));
-                    }}
-                    icon={<Repeat />}
-                    title={t("form.recurring")}
-                    description={t("form.recurringDesc")}
-                  >
-                    {/* a recurring expense is one of the Budget page's recurring expenses (or becomes one) */}
-                    <div className="grid gap-3 border-t border-line/60 pt-3.5 sm:grid-cols-2">
+        </div>
+      ) : (
+        <div key="expense" ref={top} data-entry className="animate-fade-in motion-reduce:animate-none" style={{ ["--entry-tint" as string]: currentCat?.color ?? NO_TINT }}>
+          {!wide && (
+            <Collapse show={!!receiptCard}>
+              <div className="pb-3">{receiptCard}</div>
+            </Collapse>
+          )}
+          {swipe ? (
+            <div className="-mx-5">
+              {/* a split's strip starts anew, with a blank place for a part that has no category yet */}
+              <PickStrip key={split ? "split" : "one"} ref={strip} {...picker} />
+            </div>
+          ) : (
+            <PickRow {...picker} moreLabel={{ more: t("form.more"), all: t("form.allCategories") }} />
+          )}
+          <Ticket
+            wide={wide}
+            over={part && split && t("split.partOf", { n: split.indexOf(part) + 1, total: split.length })}
+            name={picked.category || t("form.requiredCategory")}
+            unnamed={!picked.category}
+            mark={!split && flag("category")}
+            // the strip is a long swipe with many of them: its name opens them all
+            nameButton={
+              swipe
+                ? (name) => (
+                    <PickAll {...picker} label={t("form.allCategories")} phone>
+                      <button type="button" aria-label={t("form.allCategories")} className="-my-1.5 inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg px-2 outline-none transition-colors active:bg-white/5 focus-visible:ring-2 focus-visible:ring-gold/60">
+                        {name}
+                        <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
+                      </button>
+                    </PickAll>
+                  )
+                : undefined
+            }
+            amount={
+              <div className={cn("flex items-center gap-3", !wide && "justify-center")}>
+                <AmountField
+                  ref={amountRef}
+                  id="amount"
+                  aria-label={t("form.amount")}
+                  // while split: the total its parts are kept to, or what they add up to
+                  value={split ? (whole ? whole.text : sumOfParts(split) ? String(sumOfParts(split)) : "") : form.amount}
+                  readOnly={!!split && !totalTaker}
+                  onChange={(v) => {
+                    if (split) changeTotal(v);
+                    else set({ amount: v });
+                    setErrors((e) => ({ ...e, amount: undefined }));
+                  }}
+                  size={wide ? (split ? "4.5rem" : "5.75rem") : "3.25rem"}
+                  invalid={!!errors.amount}
+                  className={cn(form.refund && "text-good")}
+                  data-autofocus={!initialFile && !editing ? "" : undefined}
+                />
+                {!split && flag("amount")}
+              </div>
+            }
+            chips={
+              <SubcategoryChips
+                key={part ? `${part.key} ${part.category}` : form.category}
+                ranked={ranked}
+                value={picked.subcategory}
+                onChange={(subcategory) => (part ? changePart(part.key, { subcategory }) : set({ subcategory }))}
+                hint={!split && flag("subcategory")}
+                empty={!picked.category && swipe ? t("form.swipeHint") : undefined}
+                className={cn(!wide && "justify-center")}
+              />
+            }
+            notes={
+              <Collapse show={!!(errors.amount || errors.category || suggestedFrom)}>
+                <div className={cn("space-y-1 text-xs", wide ? "pt-4" : "pt-2.5")}>
+                  {errors.amount && <p className="text-bad">{errors.amount}</p>}
+                  {errors.category && <p className="text-bad">{errors.category}</p>}
+                  {suggestedFrom && <p className="text-gold">{t("form.suggested", { merchant: suggestedFrom })}</p>}
+                </div>
+              </Collapse>
+            }
+            parts={
+              split &&
+              part && (
+                <SplitParts
+                  wide={wide}
+                  parts={split}
+                  active={part.key}
+                  rest={whole?.key ?? null}
+                  looks={looks}
+                  missing={missingCategory}
+                  onActive={activate}
+                  onChange={changePart}
+                  onAmount={changePartAmount}
+                  onRemove={removePart}
+                  onAdd={addPart}
+                  onMerge={() => mergeSplit()}
+                />
+              )
+            }
+            // split on a computer, where goes in with the facts: its parts need the height
+            words={
+              split && wide ? null : (
+                <>
+                  {where}
+                  {/* split, each part says what it was */}
+                  {!split && <TextField wide={wide} title={t("form.what")} hint={flag("description")} value={form.description} placeholder={t("form.descriptionPh")} onChange={(e) => set({ description: e.target.value })} maxLength={200} />}
+                </>
+              )
+            }
+            factsClassName={split && wide ? "grid-cols-[1.25fr_1fr_1fr_1fr]" : undefined}
+            facts={
+              <>
+                {split && wide && where}
+                <DateField wide={wide} phone={swipe} title={t("form.when")} hint={flag("date")} value={form.date} max={todayISO()} onChange={(date) => set({ date })} />
+                <SelectField
+                  wide={wide}
+                  title={t("form.paidWith")}
+                  hint={flag("payment")}
+                  value={form.payment}
+                  onChange={(payment) => set({ payment })}
+                  options={[...new Set([...ds.settings.paymentMethods, form.payment].filter(Boolean))].map((m) => ({
+                    value: m,
+                    label: m,
+                    icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} className={wide ? undefined : "h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5"} />,
+                  }))}
+                />
+                <SelectField
+                  wide={wide}
+                  title={t("form.priority")}
+                  hint={flag("priority")}
+                  value={form.priority}
+                  onChange={(v) => set({ priority: v as Priority })}
+                  options={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`), icon: <ColorDot color={PRIORITY_COLORS[p]} className="h-2 w-2" /> }))}
+                />
+              </>
+            }
+            extras={<Extras wide={wide} items={extras} />}
+            receipt={
+              wide && (
+                <div className="space-y-2.5">
+                  {receiptCard}
+                  {!receipt && <AddReceipt dragging={dragging} onPick={() => fileInput.current?.click()} />}
+                </div>
+              )
+            }
+            actions={stubActions}
+            details={
+              <>
+                <Detail wide={wide} show={noting} title={t("form.notes")}>
+                  <Textarea value={form.notes} aria-label={t("form.notes")} placeholder={t("form.notesPh")} onChange={(e) => set({ notes: e.target.value })} maxLength={1000} />
+                </Detail>
+                <Detail wide={wide} show={canInstall && inst.on} title={t("plans.inst.toggle")}>
+                  <InstallmentsFields value={inst} onChange={setInst} amount={parseAmount(form.amount)} date={isValidISODate(form.date) ? form.date : todayISO()} />
+                </Detail>
+                <Detail wide={wide} show={form.recurring || !!linkedPlan} title={t("form.recurring")}>
+                  {linkedPlan ? (
+                    <p className="text-xs leading-relaxed text-ink-3">{t("form.planLink", { name: linkedPlan.name })}</p>
+                  ) : (
+                    // a recurring expense is one of the Budget page's recurring expenses (or becomes one)
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <Field label={t("form.bill.label")} className={cn(bill !== NEW_BILL && "sm:col-span-2")}>
                         <RichSelect
                           value={bill}
@@ -1001,124 +1104,35 @@ function ExpenseForm({
                         </p>
                       )}
                     </div>
-                  </ToggleCard>
-                )}
-                <ToggleCard checked={form.refund} onChange={(v) => set({ refund: v })} icon={<Undo2 />} title={t("form.refund")} description={t("form.refundDesc")} />
-              </div>
-            </div>
-          </Collapse>
+                  )}
+                </Detail>
+                <Detail wide={wide} show={form.refund} title={t("exp.refund")}>
+                  <p className="text-xs leading-relaxed text-ink-3">{t("form.refundDesc")}</p>
+                </Detail>
+              </>
+            }
+          />
+          <datalist id="gelbien-merchants">
+            {merchants.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.[0]) void handleFile(e.target.files[0]);
+              // the same file can be picked again
+              e.target.value = "";
+            }}
+          />
         </div>
-          </div>
-        )}
-        {/* last, so these never-visible inputs don't hold up the sections cascading in above */}
-        <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
-        <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
-      </div>
+      )}
     </Sheet>
   );
 }
 
 // the icon spot of the "new" / "none" options, the size of a small CategoryIcon
 const optionBox = "grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-line bg-surface-3 text-ink-3";
-
-function ReceiptZone({
-  receipt,
-  reading,
-  existingUrl,
-  keep,
-  onPick,
-  onCamera,
-  onDrop,
-  onRemove,
-}: {
-  receipt: PreparedReceipt | null;
-  reading: boolean;
-  existingUrl: string;
-  keep?: { checked: boolean; onChange: (v: boolean) => void };
-  onPick: () => void;
-  onCamera: () => void;
-  onDrop: (f: File) => void;
-  onRemove: () => void;
-}) {
-  const { t } = useI18n();
-  const [over, setOver] = useState(false);
-
-  if (receipt) {
-    return (
-      <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-gold/25 bg-gold-soft/50 p-3">
-        <div className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2">
-          {receipt.previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
-            <img src={receipt.previewUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <div className="grid h-full w-full place-items-center text-gold">
-              <FileText className="h-7 w-7" />
-            </div>
-          )}
-          {reading && <div className="shimmer absolute inset-0" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-ink">{receipt.name}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-3">
-            {reading ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-gold" /> {t("form.receipt.reading")}
-              </>
-            ) : (
-              `${(receipt.blob.size / 1024).toFixed(0)} KB`
-            )}
-          </p>
-          {keep && (
-            <div className="mt-2">
-              <Switch checked={keep.checked} onChange={keep.onChange} label={t("form.receipt.keep")} />
-            </div>
-          )}
-        </div>
-        <button type="button" onClick={onRemove} className="rounded-lg p-2 text-ink-3 hover:bg-white/5 hover:text-ink" aria-label={t("form.receipt.remove")}>
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        const file = receiptFromTransfer(e.dataTransfer);
-        if (file) onDrop(file);
-      }}
-      className={cn(
-        "flex flex-col items-center gap-3 rounded-2xl border border-dashed px-4 py-4 text-center transition-colors sm:flex-row sm:text-left",
-        over ? "border-gold bg-gold-soft" : "border-line-strong bg-surface-2/40",
-      )}
-    >
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gold-soft text-gold">
-        <Sparkles className="h-5 w-5" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{t("form.receipt.drop")}</p>
-        <p className="text-xs text-ink-3">{t("form.receipt.hint")}</p>
-      </div>
-      <div className="flex gap-2">
-        {existingUrl && (
-          <a href={existingUrl} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-sm text-ink-2 hover:bg-white/5">
-            <ExternalLink className="h-3.5 w-3.5" /> {t("form.receipt.view")}
-          </a>
-        )}
-        <Button size="sm" variant="secondary" onClick={onCamera} className="sm:hidden">
-          <Camera className="h-4 w-4" /> {t("form.receipt.camera")}
-        </Button>
-        <Button size="sm" variant="outline" onClick={onPick}>
-          <Paperclip className="h-4 w-4" /> {t("form.receipt.attach")}
-        </Button>
-      </div>
-    </div>
-  );
-}

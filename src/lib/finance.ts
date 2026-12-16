@@ -645,13 +645,13 @@ export function suggestBudget(ds: Dataset, month: string, n = 3): Record<string,
   return out;
 }
 
-/** Prefill category/priority/etc. from the most recent expense at the same merchant. */
-export function suggestFromHistory(transactions: Transaction[], merchant: string) {
+/** Prefill category/priority/etc. from the most recent expense at the same merchant (in `category`, when one is given). */
+export function suggestFromHistory(transactions: Transaction[], merchant: string, category?: string) {
   const key = normalize(merchant);
   if (key.length < 2) return null;
   let best: Transaction | null = null;
   for (const t of transactions) {
-    if (normalize(t.merchant) !== key) continue;
+    if (normalize(t.merchant) !== key || (category && t.category !== category)) continue;
     if (!best || t.date > best.date) best = t;
   }
   if (!best) return null;

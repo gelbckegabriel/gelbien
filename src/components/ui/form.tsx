@@ -67,6 +67,7 @@ export function RichSelect({
   noneIcon,
   className,
   id,
+  cell,
   "aria-label": ariaLabel,
 }: {
   value: string;
@@ -79,6 +80,8 @@ export function RichSelect({
   noneIcon?: React.ReactNode;
   className?: string;
   id?: string;
+  /** Instead of a box of its own: a title over the value, styled by `className` (the expense ticket's cells) */
+  cell?: { title: React.ReactNode; className?: string; chevron: boolean };
   "aria-label"?: string;
 }) {
   const current = options.find((o) => o.value === value);
@@ -101,15 +104,28 @@ export function RichSelect({
   );
   return (
     <SelectPrimitive.Root value={value} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
-      <SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={cn(control, "flex h-11 items-center gap-2.5 pl-2 pr-3 text-left data-[placeholder]:text-ink-3", !icon && "pl-3.5", className)}>
-        {icon}
-        <span className="min-w-0 flex-1 truncate">
-          <SelectPrimitive.Value placeholder={placeholder} />
-        </span>
-        <SelectPrimitive.Icon asChild>
-          <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
-        </SelectPrimitive.Icon>
-      </SelectPrimitive.Trigger>
+      {cell ? (
+        <SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={className}>
+          {cell.title}
+          <span className={cn("flex min-w-0 items-center gap-2 text-ink", cell.className)}>
+            {icon}
+            <span className={cn("min-w-0 truncate", cell.chevron && "flex-1")}>
+              <SelectPrimitive.Value placeholder={placeholder} />
+            </span>
+            {cell.chevron && <ChevronDown className="h-4 w-4 shrink-0 text-ink-3/70" />}
+          </span>
+        </SelectPrimitive.Trigger>
+      ) : (
+        <SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={cn(control, "flex h-11 items-center gap-2.5 pl-2 pr-3 text-left data-[placeholder]:text-ink-3", !icon && "pl-3.5", className)}>
+          {icon}
+          <span className="min-w-0 flex-1 truncate">
+            <SelectPrimitive.Value placeholder={placeholder} />
+          </span>
+          <SelectPrimitive.Icon asChild>
+            <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
+          </SelectPrimitive.Icon>
+        </SelectPrimitive.Trigger>
+      )}
       <SelectPrimitive.Portal>
         {/* above the Sheet (z-50) these fields live in */}
         <SelectPrimitive.Content

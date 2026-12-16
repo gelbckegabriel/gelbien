@@ -2,11 +2,12 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { usePathname } from "next/navigation";
 import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
 import { useDataset } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
-import { useUi } from "@/lib/ui-store";
+import { useExpenseScope, useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
 import { addMonths, cn, currentMonth, monthOf } from "@/lib/utils";
 import { MonthGrid } from "../ui/month-grid";
@@ -22,10 +23,19 @@ export function MonthPicker({ className }: { className?: string }) {
 
   const withData = useMemo(() => new Set((data?.transactions ?? []).map((tx) => monthOf(tx.date))), [data?.transactions]);
   // A month-scoped draft (the budget editor) would be dropped by switching months.
-  const setMonth = (m: string) => (hasUnsaved(true) ? askToLeave(() => setMonthNow(m)) : setMonthNow(m));
+  const changeMonth = (m: string) => (hasUnsaved(true) ? askToLeave(() => setMonthNow(m)) : setMonthNow(m));
+  // The Expenses page can list all time instead of a month; picking any month goes back to months.
+  const [scope, setScope] = useExpenseScope();
+  const onExpenses = usePathname() === "/expenses";
+  const allTime = onExpenses && scope === "all";
+  const setMonth = (m: string) => {
+    if (allTime) setScope("month");
+    changeMonth(m);
+  };
   const go = (delta: number) => {
     setDir(delta);
-    setMonth(addMonths(month, delta));
+    // from all time, the arrows first return to the month it was on
+    setMonth(allTime ? month : addMonths(month, delta));
   };
   const now = currentMonth();
 
@@ -46,7 +56,7 @@ export function MonthPicker({ className }: { className?: string }) {
           <CalendarDays className="h-4 w-4 text-gold max-[359px]:hidden" />
           <AnimatePresence mode="popLayout" initial={false} custom={dir}>
             <motion.span
-              key={month}
+              key={allTime ? "all" : month}
               custom={dir}
               initial={{ y: dir >= 0 ? 14 : -14, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -54,10 +64,8 @@ export function MonthPicker({ className }: { className?: string }) {
               transition={{ type: "spring", stiffness: 500, damping: 36 }}
             >
               {/* short label on phones so the top bar never wraps */}
-              <span className="sm:hidden">
-                {f.monthShort(month)} {month.slice(0, 4)}
-              </span>
-              <span className="hidden sm:inline">{f.monthLong(month)}</span>
+              <span className="sm:hidden">{allTime ? t("exp.allTimeShort") : `${f.monthShort(month)} ${month.slice(0, 4)}`}</span>
+              <span className="hidden sm:inline">{allTime ? t("exp.allTime") : f.monthLong(month)}</span>
             </motion.span>
           </AnimatePresence>
         </Popover.Trigger>
@@ -66,7 +74,7 @@ export function MonthPicker({ className }: { className?: string }) {
             <MonthGrid
               year={year}
               onYear={setYear}
-              value={month}
+              value={allTime ? "" : month}
               marked={withData}
               onPick={(m) => {
                 setDir(m > month ? 1 : -1);
@@ -74,15 +82,29 @@ export function MonthPicker({ className }: { className?: string }) {
                 setOpen(false);
               }}
             />
-            <button
-              onClick={() => {
-                setMonth(now);
-                setOpen(false);
-              }}
-              className="mt-3 w-full rounded-xl border border-line py-2 text-sm text-ink-2 hover:bg-white/5"
-            >
-              {t("month.thisMonth")}
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => {
+                  setMonth(now);
+                  setOpen(false);
+                }}
+                className="flex-1 rounded-xl border border-line py-2 text-sm text-ink-2 hover:bg-white/5"
+              >
+                {t("month.thisMonth")}
+              </button>
+              {onExpenses && (
+                <button
+                  aria-pressed={allTime}
+                  onClick={() => {
+                    setScope("all");
+                    setOpen(false);
+                  }}
+                  className={cn("flex-1 rounded-xl border py-2 text-sm", allTime ? "border-gold bg-gold font-semibold text-[#1b1406]" : "border-line text-ink-2 hover:bg-white/5")}
+                >
+                  {t("exp.allTime")}
+                </button>
+              )}
+            </div>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>

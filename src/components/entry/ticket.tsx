@@ -1,0 +1,124 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { Button } from "../ui/button";
+
+/** What's picked gives the form its colour; a soft line until something is. */
+export const NO_TINT = "#57544e";
+
+export interface TicketProps {
+  /** larger screens: the ticket on its side, with a stub to tear off; else it hangs like a till receipt */
+  wide: boolean;
+  /** what's being entered: the category, or the kind of money in */
+  name: string;
+  /** nothing picked yet: `name` asks for it */
+  unnamed?: boolean;
+  /** over the name: which part of a split it is */
+  over?: React.ReactNode;
+  /** beside the name (read by AI, not sure) */
+  mark?: React.ReactNode;
+  /** what makes the name a button, when it opens something */
+  nameButton?: (name: React.ReactNode) => React.ReactNode;
+  amount: React.ReactNode;
+  /** finer choices of what was picked */
+  chips?: React.ReactNode;
+  /** a line under them: what went wrong, or where it was filled in from */
+  notes?: React.ReactNode;
+  /** a purchase split across categories */
+  parts?: React.ReactNode;
+  /** where and what: typed */
+  words: React.ReactNode;
+  /** when, how, how needed: picked */
+  facts: React.ReactNode;
+  factsClassName?: string;
+  extras: React.ReactNode;
+  /** rows that open for the extras that are on */
+  details?: React.ReactNode;
+  receipt?: React.ReactNode;
+  /** save, on the stub (phones have it at the bottom of the screen) */
+  actions?: React.ReactNode;
+}
+
+/** An expense, or money that came in, written on a ticket. */
+export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n, amount, chips, notes, parts, words, facts, factsClassName, extras, details, receipt, actions }: TicketProps) {
+  const { t } = useI18n();
+  const title = (
+    <div>
+      {over && <p className={cn("text-xs text-ink-3", wide ? "mb-1" : "mb-0.5")}>{over}</p>}
+      <div className={cn("flex items-center gap-2", !wide && "justify-center")}>
+        {nameButton(
+          <h2 data-entry-name className={cn("font-semibold leading-tight tracking-tight transition-colors", unnamed ? "text-ink-3" : "text-ink", wide ? "text-2xl" : "text-[17px]")}>
+            {name}
+          </h2>,
+        )}
+        {mark}
+      </div>
+    </div>
+  );
+
+  if (wide)
+    return (
+      <div className="flex min-h-[464px] short:min-h-[410px]">
+        <div className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
+          <div className="@container flex flex-1 flex-col items-start justify-center px-[34px] py-6 short:py-4">
+            {title}
+            <div className="mt-3.5 w-full">{amount}</div>
+            {chips && <div className="mt-4 w-full short:mt-3">{chips}</div>}
+            {notes}
+          </div>
+          {parts}
+          {words && <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>}
+          <div className={cn("grid grid-cols-3 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]", factsClassName)}>{facts}</div>
+          {details}
+        </div>
+        <div aria-hidden className="ticket-edge tear-v" />
+        <div className="ticket-edge flex w-[232px] shrink-0 flex-col rounded-r-[22px] bg-ticket pb-3 pl-2.5 pr-5 pt-5 short:pb-2 short:pt-4">
+          {receipt && <div className="mb-5 pl-1.5 short:mb-3.5">{receipt}</div>}
+          <h3 className="mb-2 px-2.5 short:mb-1 text-[15px] font-semibold text-ink">{t("form.extras")}</h3>
+          {extras}
+          {/* always in reach: a ticket taller than the window scrolls behind it */}
+          <div className="sticky bottom-0 -mb-3 mt-auto rounded-br-[22px] bg-ticket pb-3 pl-1.5 pt-4 short:-mb-2 short:pb-2 short:pt-2.5">{actions}</div>
+        </div>
+      </div>
+    );
+
+  return (
+    <div>
+      <div className="ticket-edge @container rounded-t-[22px] bg-ticket px-[18px] pb-2 pt-4 text-center">
+        {title}
+        {chips && <div className="mt-2.5">{chips}</div>}
+        {notes}
+        <div className={cn("pb-3.5", chips ? "pt-3.5" : "pt-5")}>{amount}</div>
+      </div>
+      {parts && <div className="-mt-px bg-ticket pt-1">{parts}</div>}
+      <div className="-mt-px bg-ticket px-[18px] pb-2 text-left [&>:last-child]:border-b-transparent">{words}</div>
+      <Tear />
+      {/* three even cells, ruled like the rest of a ticket */}
+      <div className={cn("-mt-px grid grid-cols-3 bg-ticket [&>*+*]:border-l [&>*+*]:border-white/[0.12]", factsClassName)}>{facts}</div>
+      <Tear />
+      <div className="-mt-px bg-ticket pb-3 pt-2.5">
+        <div className="px-1.5 pb-1">{extras}</div>
+        {details}
+      </div>
+      <div aria-hidden className="ticket-teeth -mt-px" />
+    </div>
+  );
+}
+
+/** Where a ticket tears: a dashed line between two bites out of its sides */
+function Tear() {
+  return <div aria-hidden className="tear-h -mt-px" />;
+}
+
+/** Saves; gold for an expense, green for money in, changing over as the coin lands. */
+export function SaveButton({ green, saving, disabled, onClick, className }: { green: boolean; saving?: boolean; disabled?: boolean; onClick: () => void; className?: string }) {
+  const { t } = useI18n();
+  return (
+    <Button variant="primary" size="lg" onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
+      <span aria-hidden className={cn("mint-fill absolute inset-0 transition-opacity duration-500", !green && "opacity-0")} />
+      <span className="relative">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("common.save")}</span>
+    </Button>
+  );
+}

@@ -13,6 +13,8 @@ interface SheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: React.ReactNode;
+  /** Shown in the top bar instead of the title (which is still read out) */
+  header?: React.ReactNode;
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -46,7 +48,7 @@ export function Sheet(props: SheetProps) {
 // the popup stays mounted until it's done.
 const CURTAIN_CLOSE_MS = 420;
 
-function SheetLayer({ onOpenChange, title, description, children, footer, className, wide }: SheetProps) {
+function SheetLayer({ onOpenChange, title, header, description, children, footer, className, wide }: SheetProps) {
   const mobile = useMediaQuery("(max-width: 639px)");
   const reduce = useReducedMotion();
   const drag = useDragControls();
@@ -124,7 +126,7 @@ function SheetLayer({ onOpenChange, title, description, children, footer, classN
 
   const closeButton = (
     <Dialog.Close
-      className={cn("rounded-lg text-ink-3 transition hover:bg-white/5 hover:text-ink", mobile ? "-ml-1 grid h-10 w-10 place-items-center rounded-xl text-ink-2" : "-mr-1 p-1.5")}
+      className={cn("relative z-10 rounded-lg text-ink-3 transition hover:bg-white/5 hover:text-ink", mobile ? "-ml-1 grid h-10 w-10 place-items-center rounded-xl text-ink-2" : "-mr-1 p-1.5")}
       aria-label="Close"
     >
       {mobile ? <ChevronLeft className="h-6 w-6" /> : <X className="h-5 w-5" />}
@@ -217,14 +219,16 @@ function SheetLayer({ onOpenChange, title, description, children, footer, classN
               <div className="app-aura" />
               {/* its own top bar, like any page's: back, and the title — pull it down to let the page fall away */}
               <div
-                className="relative z-10 box-content flex h-14 shrink-0 touch-none items-center gap-1 border-b border-line/60 px-3 pt-[env(safe-area-inset-top)]"
+                className={cn("relative z-10 box-content flex shrink-0 touch-none items-center gap-1 px-3 pt-[env(safe-area-inset-top)]", header ? "h-[4.75rem] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-linear-to-b after:from-bg after:to-transparent" : "h-14 border-b border-line/60")}
                 onPointerDown={(e) => drag.start(e)}
               >
                 {closeButton}
-                <Dialog.Title className="min-w-0 flex-1 truncate pr-2 text-[17px] font-semibold tracking-tight text-ink">{title}</Dialog.Title>
+                <Dialog.Title className={header ? "sr-only" : "min-w-0 flex-1 truncate pr-2 text-[17px] font-semibold tracking-tight text-ink"}>{title}</Dialog.Title>
+                {/* centred on the screen: as wide on its right as the back button on its left */}
+                {header && <div className="min-w-0 flex-1 pr-9">{header}</div>}
                 {!description && <Dialog.Description className="sr-only">{title}</Dialog.Description>}
               </div>
-              <div className={cn("relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 pt-4", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+1.25rem)]")}>
+              <div className={cn("relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5", header ? "pt-0" : "pt-4", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+1.25rem)]")}>
                 {description && <Dialog.Description className={cn("mb-4 text-sm text-ink-3 [--rise-delay:190ms]", !settled && "rise-once")}>{description}</Dialog.Description>}
                 <div className={cn("[--rise-delay:220ms]", !settled && "rise-in")}>{children}</div>
               </div>
@@ -237,9 +241,11 @@ function SheetLayer({ onOpenChange, title, description, children, footer, classN
           ) : (
             <>
               {!reduce && <span aria-hidden className="sheet-ink" style={{ left: origin.x, top: origin.y, ["--ink-scale" as string]: origin.inkScale }} />}
-              <div className={cn("flex items-start justify-between gap-4 px-6 pb-2 pt-6 [--rise-delay:70ms]", !settled && "rise-in")}>
+              <div className={cn("flex justify-between gap-4 px-6 [--rise-delay:70ms]", header ? "relative h-[84px] shrink-0 items-center short:h-[68px]" : "items-start pb-2 pt-6", !settled && "rise-in")}>
+                {/* centred in the whole bar: it must never lie over the close button (only what's in it takes clicks) */}
+                {header && <div className="pointer-events-none absolute inset-0 grid place-items-center *:pointer-events-auto">{header}</div>}
                 <div>
-                  <Dialog.Title className="text-lg font-semibold tracking-tight text-ink">{title}</Dialog.Title>
+                  <Dialog.Title className={header ? "sr-only" : "text-lg font-semibold tracking-tight text-ink"}>{title}</Dialog.Title>
                   {description ? (
                     <Dialog.Description className="mt-0.5 text-sm text-ink-3">{description}</Dialog.Description>
                   ) : (

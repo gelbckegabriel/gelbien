@@ -240,6 +240,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   // the one place that asks the server again when the app starts (see useSession)
   useMode(true);
   const ds = useDataset();
@@ -286,7 +287,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       {ready && (
         <>
-          <DesktopFab />
+          {/* the Expenses page has its filters there; the sidebar has the same button */}
+          {pathname !== "/expenses" && <DesktopFab />}
           <PrefsSync />
           <GlobalReceiptCapture />
           <ExpenseDialog />

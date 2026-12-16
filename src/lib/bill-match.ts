@@ -3,13 +3,9 @@
  * the bills (bills.ts) and the loans whose payments show up as bills (plans.ts).
  */
 import type { Subscription, Transaction } from "./types";
-import { monthOf, normalize, todayISO } from "./utils";
+import { addDays, monthOf, normalize } from "./utils";
 
-export function addDays(iso: string, n: number): string {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + n);
-  return todayISO(d);
-}
+export { addDays };
 
 /** An expense logged by hand for this bill: same category, and the bill's name in merchant or description (or the bill's merchant). */
 export function looksLikeBill(t: Pick<Transaction, "category" | "merchant" | "description">, sub: Subscription): boolean {

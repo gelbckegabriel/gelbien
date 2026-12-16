@@ -46,7 +46,8 @@ export default function Template({ children }: { children: React.ReactNode }) {
     const first = previous === null;
     const computer = window.matchMedia("(min-width: 1024px)").matches;
     const dir = direction(previous, pathname, computer);
-    window.scrollTo(0, scrolledTo.get(pathname) ?? 0);
+    // a link that asks for something (a filter) shows it from the top
+    window.scrollTo(0, window.location.search ? 0 : (scrolledTo.get(pathname) ?? 0));
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const from = dir === 0 ? "translate(0px, 12px)" : computer ? `translate(0px, ${dir * 16}px)` : `translate(${dir * 28}px, 0px)`;
       el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], {

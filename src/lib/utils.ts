@@ -35,6 +35,12 @@ export function addMonths(month: string, delta: number): string {
   return `${Math.floor(idx / 12)}-${pad((idx % 12) + 1)}`;
 }
 
+/** "2026-01-01", -1 → "2025-12-31" */
+export function addDays(date: string, delta: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return todayISO(new Date(y, m - 1, d + delta));
+}
+
 export function monthRange(endMonth: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addMonths(endMonth, i - count + 1));
 }

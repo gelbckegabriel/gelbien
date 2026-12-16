@@ -97,7 +97,7 @@ export function receiptFromTransfer(dt: DataTransfer | null): File | null {
   return null;
 }
 
-export function downloadFile(name: string, content: string, type: string) {
+export function downloadFile(name: string, content: BlobPart, type: string) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

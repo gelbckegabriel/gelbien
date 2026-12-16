@@ -2,7 +2,6 @@
 
 import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Languages, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
-import { useSearchParams } from "next/navigation";
 import { Popover } from "radix-ui";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +19,7 @@ import { CATEGORY_COLORS, CATEGORY_ICON_GROUPS, PAYMENT_ICONS, paymentLook } fro
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import type { Category, Dataset, PaymentStyle, Settings } from "@/lib/types";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
+import { useLinkParams } from "@/lib/use-link-params";
 import { cn, normalize, uid } from "@/lib/utils";
 import { REVEAL } from "@/lib/motion";
 
@@ -94,11 +94,14 @@ function Config() {
   const ds = useDataset().data as Dataset;
   const version = `${JSON.stringify(ds.categories)}|${ds.settings.paymentMethods.join("|")}|${JSON.stringify(ds.settings.paymentStyles)}`;
   // /config?translate=1 (offered after a language change) opens the review straight away
-  const params = useSearchParams();
-  const [translate, setTranslate] = useState(() => ({ open: params.get("translate") === "1", nonce: 0 }));
+  const [translate, setTranslate] = useState({ open: false, nonce: 0 });
+  const openTranslate = () => setTranslate((s) => ({ open: true, nonce: s.nonce + 1 }));
+  useLinkParams((params) => {
+    if (params.get("translate") === "1") openTranslate();
+  });
   return (
     <>
-      <ConfigEditor key={version} ds={ds} onTranslate={() => setTranslate((s) => ({ open: true, nonce: s.nonce + 1 }))} />
+      <ConfigEditor key={version} ds={ds} onTranslate={openTranslate} />
       {/* outside the editor, which re-mounts as soon as the translated names are applied */}
       <TranslateCategoriesDialog key={translate.nonce} ds={ds} open={translate.open} onClose={() => setTranslate((s) => ({ ...s, open: false }))} />
     </>

@@ -115,3 +115,6 @@ export function useView<T extends string>(key: string, fallback: T, allowed?: re
   const value = saved !== undefined && (!allowed || allowed.includes(saved)) ? saved : fallback;
   return [value, (v: T) => setView(key, v)];
 }
+
+/** What the Expenses page lists: the month at the top, or all time. The month picker sets it there. */
+export const useExpenseScope = () => useView("expenses.scope", "month", ["month", "all"] as const);

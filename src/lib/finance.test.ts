@@ -308,6 +308,9 @@ describe("helpers", () => {
     ];
     expect(suggestFromHistory(hist, "CAFÉ OLÉ")).toMatchObject({ category: "Groceries", subcategory: "Bakery" });
     expect(suggestFromHistory(hist, "x")).toBeNull();
+    // with the category already picked: the last time there in that one
+    expect(suggestFromHistory(hist, "Café Olé", "Groceries")).toMatchObject({ category: "Groceries" });
+    expect(suggestFromHistory(hist, "Café Olé", "Housing")).toBeNull();
   });
 
   it("produces over-budget and deficit insights", () => {

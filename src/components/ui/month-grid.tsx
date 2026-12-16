@@ -11,6 +11,7 @@ export function MonthGrid({
   value,
   onPick,
   min,
+  max,
   marked,
 }: {
   year: number;
@@ -19,6 +20,8 @@ export function MonthGrid({
   onPick: (month: string) => void;
   /** Earliest month that can be picked */
   min?: string;
+  /** Latest one */
+  max?: string;
   /** Months that get a dot (e.g. months with data) */
   marked?: Set<string>;
 }) {
@@ -33,7 +36,7 @@ export function MonthGrid({
           <ChevronLeft className="h-4 w-4" />
         </button>
         <span className="text-sm font-semibold text-ink">{year}</span>
-        <button type="button" onClick={() => onYear(year + 1)} aria-label={t("month.nextYear")} className={nav}>
+        <button type="button" onClick={() => onYear(year + 1)} disabled={!!max && year >= Number(max.slice(0, 4))} aria-label={t("month.nextYear")} className={nav}>
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
@@ -47,7 +50,7 @@ export function MonthGrid({
               key={m}
               type="button"
               onClick={() => onPick(m)}
-              disabled={!!min && m < min}
+              disabled={(!!min && m < min) || (!!max && m > max)}
               className={cn(
                 "relative h-10 rounded-xl text-sm capitalize transition-colors disabled:pointer-events-none disabled:opacity-30",
                 selected ? "bg-gold text-[#1b1406] font-semibold" : "text-ink-2 hover:bg-white/5",

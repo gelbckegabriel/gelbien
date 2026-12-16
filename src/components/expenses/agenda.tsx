@@ -1,0 +1,218 @@
+"use client";
+
+import { Paperclip, Repeat, Split } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, useMemo } from "react";
+import { CategoryIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
+import { useI18n } from "@/lib/i18n";
+import { REVEAL } from "@/lib/motion";
+import type { Category, MoneyIn, Transaction } from "@/lib/types";
+import { useUi } from "@/lib/ui-store";
+import { cn, monthOf, round2, todayISO } from "@/lib/utils";
+
+const PAGE = 120;
+
+/** Where a day starts on the page (the day strip scrolls there) */
+export const dayId = (date: string) => `day-${date}`;
+
+/**
+ * The expenses as an agenda: each day's date down the side, its money in and expenses beside it. Largest
+ * first has no days, so there each row says its own.
+ */
+export function Agenda({
+  rows,
+  ins,
+  transactions,
+  categories,
+  byAmount,
+  allTime,
+  limit,
+  onMore,
+}: {
+  /** sorted */
+  rows: Transaction[];
+  ins: MoneyIn[];
+  /** every expense, filtered or not: to tell whether all the parts of a split purchase are listed */
+  transactions: Transaction[];
+  categories: Map<string, Category>;
+  byAmount: boolean;
+  allTime: boolean;
+  limit: number;
+  onMore: (limit: number) => void;
+}) {
+  const { f } = useI18n();
+  // parts per split purchase: a purchase shows as one row when all of its parts are listed
+  const groupSize = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const tx of transactions) if (tx.group) m.set(tx.group, (m.get(tx.group) ?? 0) + 1);
+    return m;
+  }, [transactions]);
+  const visible = rows.slice(0, limit);
+  const left = rows.length - visible.length;
+
+  const days = useMemo(() => {
+    const shown = rows.slice(0, limit);
+    if (byAmount) return [{ date: "", items: shown, ins }];
+    // while more expenses wait behind "show more", money in older than the last one shown waits too
+    const oldest = rows.length > limit ? (shown.at(-1)?.date ?? "") : "";
+    const map = new Map<string, { items: Transaction[]; ins: MoneyIn[] }>();
+    const day = (date: string) => map.get(date) ?? map.set(date, { items: [], ins: [] }).get(date)!;
+    for (const tx of shown) day(tx.date).items.push(tx);
+    for (const m of ins) if (m.date >= oldest) day(m.date).ins.push(m);
+    return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([date, d]) => ({ date, ...d }));
+  }, [rows, ins, byAmount, limit]);
+
+  // A split purchase shows as one row when all of its parts are in the list (a category
+  // filter can leave only some — those show on their own).
+  const purchases = (items: Transaction[]) => {
+    const out: Transaction[][] = [];
+    const done = new Set<string>();
+    for (const tx of items) {
+      const size = tx.group ? (groupSize.get(tx.group) ?? 0) : 0;
+      if (size > 1) {
+        if (done.has(tx.group)) continue;
+        const parts = items.filter((x) => x.group === tx.group);
+        if (parts.length === size) {
+          done.add(tx.group);
+          out.push(parts);
+          continue;
+        }
+      }
+      out.push([tx]);
+    }
+    return out;
+  };
+
+  const today = todayISO();
+  // only said on the row when the days aren't down the side
+  const dateOf = (date: string) => (!byAmount ? "" : allTime ? `${f.dateShort(date)}, ${date.slice(0, 4)}` : f.dateShort(date));
+  const list = (d: (typeof days)[number]) => (
+    <ul className="min-w-0 flex-1">
+      <AnimatePresence initial={false}>
+        {d.ins.map((m) => (
+          <motion.li key={m.id} exit={{ opacity: 0, height: 0 }} transition={REVEAL}>
+            <InRow m={m} date={dateOf(m.date)} />
+          </motion.li>
+        ))}
+        {purchases(d.items).map((txs) => (
+          <motion.li key={txs.length > 1 ? txs[0].group : txs[0].id} exit={{ opacity: 0, height: 0 }} transition={REVEAL}>
+            <ExpenseRow txs={txs} date={dateOf(txs[0].date)} category={categories.get(txs[0].category)} />
+          </motion.li>
+        ))}
+      </AnimatePresence>
+    </ul>
+  );
+
+  return (
+    <div>
+      {byAmount
+        ? list(days[0])
+        : days.map((d, i) => (
+            <Fragment key={d.date}>
+              {allTime && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
+                <h2 className={cn("pb-2 text-sm font-medium text-ink-2", i > 0 && "pt-7")}>{f.monthLong(monthOf(d.date))}</h2>
+              )}
+              <motion.section
+                id={dayId(d.date)}
+                aria-label={f.dayLong(d.date)}
+                initial={{ opacity: 0, transform: "translateY(10px)" }}
+                animate={{ opacity: 1, transform: "none" }}
+                transition={{ delay: Math.min(i, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
+                className="flex scroll-mt-[calc(env(safe-area-inset-top)+4.5rem)] gap-4 border-t border-line py-2 lg:gap-6"
+              >
+                {/* stays in view beside a long day */}
+                <div aria-hidden className="sticky top-[calc(env(safe-area-inset-top)+5rem)] w-8 shrink-0 self-start pb-1 pt-2.5 text-center">
+                  <span className={cn("block text-xl font-semibold leading-none tabular-nums", d.date === today ? "text-gold-bright" : "text-ink")}>{Number(d.date.slice(8, 10))}</span>
+                  <span className="mt-1 block text-[11px] leading-none text-ink-3">{weekday(d.date, f.weekday)}</span>
+                </div>
+                {list(d)}
+              </motion.section>
+            </Fragment>
+          ))}
+      {left > 0 && (
+        <div className="flex justify-center pt-4">
+          <Button onClick={() => onMore(limit + PAGE)}>
+            +{Math.min(PAGE, left)} · {left}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const weekday = (date: string, name: (i: number) => string) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return name(new Date(y, m - 1, d).getDay()).replace(".", "");
+};
+
+function Row({ icon, color, title, marks, details, amount, className, onClick }: { icon: string; color: string; title: string; marks?: React.ReactNode; details: string[]; amount: string; className?: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="group/row -mx-2.5 flex w-[calc(100%+1.25rem)] items-center gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-gold/60"
+    >
+      <span className="shrink-0 transition-[scale] duration-200 ease-out group-hover/row:scale-110 motion-reduce:transition-none">
+        <CategoryIcon icon={icon} color={color} size="sm" className="max-lg:h-8 max-lg:w-8 max-lg:rounded-[10px]" />
+      </span>
+      {/* wide enough for two columns, the details line up beside the names */}
+      <span className="min-w-0 flex-1 xl:grid xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:items-center xl:gap-5">
+        <span className="flex items-center gap-1.5 [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0 [&_svg]:text-ink-3">
+          <span className="truncate text-[15px] leading-5 text-ink lg:text-sm">{title}</span>
+          {marks}
+        </span>
+        {/* what the name already says isn't said twice */}
+        <span className="block truncate text-xs leading-4 text-ink-3 xl:text-[13px]">{details.filter((d) => d && d !== title).join(" · ")}</span>
+      </span>
+      <span className={cn("shrink-0 text-right text-[15px] font-medium tabular-nums text-ink lg:text-sm xl:min-w-28", className)}>{amount}</span>
+    </button>
+  );
+}
+
+function InRow({ m, date }: { m: MoneyIn; date: string }) {
+  const { t, f } = useI18n();
+  const openExpense = useUi((s) => s.openExpense);
+  const kind = t(`in.kind.${m.kind}`);
+  return (
+    <Row
+      {...MONEY_IN_LOOK[m.kind]}
+      title={m.description || m.from || kind}
+      details={[date, kind, m.from]}
+      amount={`+${f.money(m.amount)}`}
+      className="text-extra"
+      onClick={() => openExpense({ editingIn: m })}
+    />
+  );
+}
+
+/** One purchase: a single expense, or all the parts of a split one */
+function ExpenseRow({ txs, date, category }: { txs: Transaction[]; date: string; category?: Category }) {
+  const { t, f } = useI18n();
+  const openExpense = useUi((s) => s.openExpense);
+  const [tx] = txs;
+  const split = txs.length > 1;
+  const total = round2(txs.reduce((a, x) => a + x.amount, 0));
+  return (
+    <Row
+      icon={category?.icon ?? "Package"}
+      color={category?.color ?? REST_COLOR}
+      title={
+        split
+          ? tx.merchant || txs.map((x) => x.description).filter(Boolean).join(", ") || tx.category
+          : tx.description || tx.merchant || tx.subcategory || tx.category
+      }
+      marks={
+        <>
+          {tx.recurring && <Repeat aria-label={t("exp.recurring")} />}
+          {tx.group && <Split aria-label={t("exp.split")} />}
+          {tx.receiptUrl && <Paperclip aria-label={t("exp.receipt")} />}
+        </>
+      }
+      details={split ? [date, txs.map((x) => x.category).join(" + ")] : [date, tx.subcategory || tx.category, tx.merchant]}
+      amount={total < 0 ? f.moneySigned(-total) : f.money(total)}
+      className={total < 0 ? "text-good" : undefined}
+      onClick={() => openExpense({ editing: tx })}
+    />
+  );
+}
