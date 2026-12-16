@@ -5,21 +5,19 @@ import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { Agenda, dayId } from "@/components/expenses/agenda";
 import { DayStrip } from "@/components/expenses/day-strip";
-import { ExportMenu } from "@/components/expenses/export";
+import { ExportButton } from "@/components/expenses/export";
 import { FilterBar, FilterPanel, SearchBox, type FilterProps } from "@/components/expenses/filters";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber, EmptyState, fitFont } from "@/components/ui/misc";
-import { toCsv } from "@/lib/csv";
-import { useDataset, useMode } from "@/lib/data/hooks";
-import { countPicked, dailyTotals, expenseList, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
+import { useDataset } from "@/lib/data/hooks";
+import { countPicked, dailyTotals, expenseList, listedMoneyIn, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
-import { buildStatement } from "@/lib/statement";
 import type { Dataset } from "@/lib/types";
 import { useExpenseScope, useUi, useView } from "@/lib/ui-store";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, monthOf, newestFirst, normalize, round2, todayISO } from "@/lib/utils";
+import { addMonths, newestFirst, normalize, round2 } from "@/lib/utils";
 
 const PAGE = 120;
 
@@ -38,7 +36,6 @@ function Expenses() {
   const month = useUi((s) => s.month);
   const openExpense = useUi((s) => s.openExpense);
   const { t, f } = useI18n();
-  const { session } = useMode();
   // the month, or all time: chosen in the month picker at the top
   const [scope, setScope] = useExpenseScope();
   const allTime = scope === "all";
@@ -71,15 +68,9 @@ function Expenses() {
     [ds.transactions, allTime, month, q, picked],
   );
   const rows = useMemo(() => [...list.rows].sort(sort === "amount" ? (a, b) => b.amount - a.amount : newestFirst), [list.rows, sort]);
-  // Money in (gifts, side jobs…) shows in its day, in its own colour, and never counts in the totals of
-  // spending. It has no category, priority or payment method, so those filters leave it out.
+  // Money in (gifts, side jobs…) shows in its day, in its own colour, and never counts in the totals of spending.
   const ins = useMemo(
-    () =>
-      countPicked(picked) > 0
-        ? []
-        : (ds.moneyIn ?? []).filter(
-            (m) => (allTime || monthOf(m.date) === month) && (!q || normalize(`${m.description} ${m.from} ${m.notes} ${t(`in.kind.${m.kind}`)}`).includes(q)),
-          ),
+    () => listedMoneyIn(ds.moneyIn ?? [], { month: allTime ? null : month, q, ...picked }, (m) => t(`in.kind.${m.kind}`)),
     [ds.moneyIn, allTime, month, picked, q, t],
   );
   // the strip is gold, or the category's colour while it's the only one picked
@@ -101,14 +92,7 @@ function Expenses() {
       of={filtered ? list.all : null}
       moneyIn={round2(ins.reduce((a, m) => a + m.amount, 0))}
       onClear={filtered ? clearFilters : undefined}
-      menu={
-        <ExportMenu
-          count={rows.length}
-          name={`gelbien-${allTime ? "all" : month}`}
-          csv={() => toCsv(rows)}
-          statement={() => buildStatement({ rows, ins, month: allTime ? null : month, picked, query, looks, name: session?.user?.name ?? "", today: todayISO(), t, f })}
-        />
-      }
+      menu={<ExportButton ds={ds} start={{ month: allTime ? null : month, picked, query, byAmount: sort === "amount" }} />}
     />
   );
   const filters: FilterProps = {

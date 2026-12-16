@@ -73,6 +73,9 @@ export function makeFormatters(locale: Locale, currency: string) {
   const dayFmt = new Intl.DateTimeFormat(intl, { weekday: "short", day: "numeric", month: "short" });
   const dayLong = new Intl.DateTimeFormat(intl, { weekday: "long", day: "numeric", month: "long" });
   const dateShort = new Intl.DateTimeFormat(intl, { day: "numeric", month: "short" });
+  const dateYear = new Intl.DateTimeFormat(intl, { day: "numeric", month: "short", year: "numeric" });
+  // the space around a range's dash differs by language and browser (thin, which not every font has, or none)
+  const evenSpaces = (s: string) => s.replace(/\s*–\s*/g, " – ");
   const weekdayShort = new Intl.DateTimeFormat(intl, { weekday: "short" });
   const rel = new Intl.RelativeTimeFormat(intl, { numeric: "auto" });
 
@@ -107,6 +110,12 @@ export function makeFormatters(locale: Locale, currency: string) {
     day: (iso: string) => capitalize(dayFmt.format(toDate(iso))),
     dayLong: (iso: string) => capitalize(dayLong.format(toDate(iso))),
     dateShort: (iso: string) => dateShort.format(toDate(iso)),
+    /** Dec 15, 2026 */
+    date: (iso: string) => dateYear.format(toDate(iso)),
+    /** Dec 3 – 15, 2026 */
+    dateRange: (from: string, to: string) => capitalize(evenSpaces(dateYear.formatRange(toDate(from), toDate(to)))),
+    /** December 2026, October – December 2026: months as "YYYY-MM" */
+    monthRange: (from: string, to: string) => capitalize(evenSpaces(monthLong.formatRange(toDate(`${from}-01`), toDate(`${to}-01`)))),
     weekday: (index: number) => capitalize(weekdayShort.format(new Date(2026, 1, 1 + index))), // 2026-02-01 is a Sunday
     relative: (isoTimestamp: string) => {
       const diff = (Date.parse(isoTimestamp) - Date.now()) / 1000;

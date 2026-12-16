@@ -1,4 +1,4 @@
-import type { Priority, Transaction } from "./types";
+import type { MoneyIn, Priority, Transaction } from "./types";
 import { daysInMonth, monthOf, normalize, round2 } from "./utils";
 
 /** What's picked in each filter. Several in one add up (either category); across filters they narrow (and that priority). */
@@ -18,9 +18,17 @@ export function togglePicked<K extends keyof Picked>(p: Picked, filter: K, value
   return { ...p, [filter]: now.includes(value) ? now.filter((x) => x !== value) : [...now, value] };
 }
 
-export interface ExpenseFilters extends Picked {
+export interface Scope {
   /** "YYYY-MM", or null for all time */
   month: string | null;
+  /** with no month: only from this day on, and up to this one (an export's period) */
+  from?: string;
+  to?: string;
+}
+
+const within = (date: string, { month, from, to }: Scope) => (month ? monthOf(date) === month : (!from || date >= from) && (!to || date <= to));
+
+export interface ExpenseFilters extends Picked, Scope {
   /** what's typed in the search, already through normalize() */
   q: string;
 }
@@ -30,8 +38,8 @@ export interface ExpenseFilters extends Picked {
  * used in the month (or all time), in an order that holds still while filtering; each category's total is
  * what picking it adds, so it follows the other filters but not the categories picked.
  */
-export function expenseList(transactions: Transaction[], { month, q, categories, priorities, payments }: ExpenseFilters) {
-  const scope = month ? transactions.filter((tx) => monthOf(tx.date) === month) : transactions;
+export function expenseList(transactions: Transaction[], { q, categories, priorities, payments, ...period }: ExpenseFilters) {
+  const scope = transactions.filter((tx) => within(tx.date, period));
   const others = scope.filter(
     (tx) =>
       (!priorities.length || priorities.includes(tx.priority)) &&
@@ -48,6 +56,15 @@ export function expenseList(transactions: Transaction[], { month, q, categories,
     categories: withPicked(byValue(totalsBy(scope, (tx) => tx.category)), categories).map((name) => ({ name, total: matching.get(name) ?? 0 })),
     payments: withPicked(byValue(uses), payments),
   };
+}
+
+/**
+ * The money in listed with them. It has no category, priority or payment method, so picking any of those
+ * leaves it out. `kind` names its kind, to search by it.
+ */
+export function listedMoneyIn(moneyIn: MoneyIn[], filters: ExpenseFilters, kind: (m: MoneyIn) => string): MoneyIn[] {
+  if (countPicked(filters) > 0) return [];
+  return moneyIn.filter((m) => within(m.date, filters) && (!filters.q || normalize(`${m.description} ${m.from} ${m.notes} ${kind(m)}`).includes(filters.q)));
 }
 
 function totalsBy(txs: Transaction[], key: (tx: Transaction) => string) {

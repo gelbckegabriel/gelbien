@@ -83,3 +83,15 @@ describe("dailyTotals", () => {
     expect(dailyTotals(ALL, "2026-02")).toHaveLength(28);
   });
 });
+
+describe("a period", () => {
+  it("keeps the first and last day in, and either end can be left open", () => {
+    const on = (date: string) => ({ id: date, date, amount: 1, category: "Groceries", subcategory: "", description: "", merchant: "", payment: "Credit", priority: "essential", notes: "" }) as unknown as Transaction;
+    const txs = ["2026-10-31", "2026-11-01", "2026-12-15", "2026-12-16"].map(on);
+    const dates = (from?: string, to?: string) => expenseList(txs, { month: null, from, to, q: "", ...NOTHING_PICKED }).rows.map((r) => r.date);
+    expect(dates("2026-11-01", "2026-12-15")).toEqual(["2026-11-01", "2026-12-15"]);
+    expect(dates("2026-12-15")).toEqual(["2026-12-15", "2026-12-16"]);
+    expect(dates(undefined, "2026-10-31")).toEqual(["2026-10-31"]);
+    expect(dates()).toHaveLength(4);
+  });
+});

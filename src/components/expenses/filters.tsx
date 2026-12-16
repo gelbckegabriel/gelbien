@@ -77,8 +77,43 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** Priority, payment and order: the same on phones and computers, only smaller beside the list */
-function CommonFilters({ small, ...p }: FilterProps & { small?: boolean }) {
+type PickProps = Omit<FilterProps, "sort" | "onSort">;
+
+/** Categories as chips: where there isn't the width for a list with their totals */
+function CategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
+  const { t } = useI18n();
+  if (p.categories.length === 0) return null;
+  return (
+    <Group label={t("exp.col.category")}>
+      <div className="flex flex-wrap gap-1.5">
+        {p.categories.map(({ name }) => (
+          <Chip
+            key={name}
+            small={small}
+            active={p.picked.categories.includes(name)}
+            icon={<CategoryIcon icon={p.looks.get(name)?.icon ?? "Package"} color={p.looks.get(name)?.color ?? REST_COLOR} size="sm" className={cn("rounded-full border-0", small ? "h-5 w-5 [&_svg]:h-3 [&_svg]:w-3" : "h-6 w-6")} />}
+            onClick={() => p.onToggle("categories", name)}
+          >
+            {name}
+          </Chip>
+        ))}
+      </div>
+    </Group>
+  );
+}
+
+/** Every filter as small chips, without the order: for the export */
+export function PickFilters(p: PickProps) {
+  return (
+    <>
+      <CategoryChips small {...p} />
+      <ChipFilters small {...p} />
+    </>
+  );
+}
+
+/** Priority and payment: the same on phones and computers, only smaller beside the list */
+function ChipFilters({ small, ...p }: PickProps & { small?: boolean }) {
   const { t } = useI18n();
   const tile = small ? "h-5 w-5 rounded-full border-0" : "h-6 w-6 rounded-full border-0";
   return (
@@ -103,6 +138,15 @@ function CommonFilters({ small, ...p }: FilterProps & { small?: boolean }) {
           </div>
         </Group>
       )}
+    </>
+  );
+}
+
+function CommonFilters({ small, ...p }: FilterProps & { small?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ChipFilters small={small} {...p} />
       <Group label={t("exp.sort")}>
         <Segmented
           size={small ? "sm" : "md"}
@@ -248,22 +292,7 @@ export function FilterBar({ query, onQuery, count, onClear, ...p }: FilterProps 
         }
       >
         <div className="space-y-5">
-          {p.categories.length > 0 && (
-            <Group label={t("exp.col.category")}>
-              <div className="flex flex-wrap gap-1.5">
-                {p.categories.map(({ name }) => (
-                  <Chip
-                    key={name}
-                    active={p.picked.categories.includes(name)}
-                    icon={<CategoryIcon icon={p.looks.get(name)?.icon ?? "Package"} color={p.looks.get(name)?.color ?? REST_COLOR} size="sm" className="h-6 w-6 rounded-full border-0" />}
-                    onClick={() => toggle("categories", name)}
-                  >
-                    {name}
-                  </Chip>
-                ))}
-              </div>
-            </Group>
-          )}
+          <CategoryChips {...p} onToggle={toggle} />
           <CommonFilters {...p} onToggle={toggle} onSort={sort} />
         </div>
       </Drawer>
