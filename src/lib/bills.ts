@@ -63,6 +63,45 @@ export function billDates(sub: Subscription, from: string, to: string): string[]
   return out;
 }
 
+export interface YearAhead {
+  /** twelve months in a row, from this one — or from the next when nothing is charged in what's left of it */
+  months: { month: string; charges: number; /** this month's, already logged */ paid: boolean }[];
+  charges: number;
+  total: number;
+  /** the next charge that isn't paid; null when its day isn't known (or it isn't running) */
+  next: string | null;
+}
+
+/** What a bill takes over the next twelve months. A free trial's charges start once it ends; a paused or cancelled one has none. */
+export function yearAhead(sub: Subscription, transactions: Transaction[], today = todayISO()): YearAhead {
+  const running = sub.status === "active" || sub.status === "trial";
+  // charged every month on a day nobody said: still twelve of them
+  const dayless = sub.cycle === "monthly" && !sub.billingDay && !sub.nextCharge;
+  const live: Subscription = { ...sub, status: "active", billingDay: dayless ? 31 : sub.billingDay };
+  const free = sub.status === "trial" ? sub.trialEnd : "";
+  const month = monthOf(today);
+  const inMonth = (m: string) => (running ? billDates(live, `${m}-01`, `${m}-${String(daysInMonth(m)).padStart(2, "0")}`).filter((d) => d > free) : []);
+  const isPaid = (d: string) => !dayless && !!paidBy(sub, d, transactions);
+  // this month: what's still to come, and what was paid
+  const left = inMonth(month).filter((d) => d >= today || isPaid(d));
+  const first = left.length ? month : addMonths(month, 1);
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const m = addMonths(first, i);
+    const dates = m === month ? left : inMonth(m);
+    return { month: m, charges: dates.length, paid: m === month && dates.length > 0 && dates.every(isPaid) };
+  });
+  const charges = months.reduce((a, m) => a + m.charges, 0);
+  const next = dayless ? undefined : [...left, ...months.filter((m) => m.month !== month).flatMap((m) => inMonth(m.month))].find((d) => d >= today && !isPaid(d));
+  return { months, charges, total: round2(charges * sub.amount), next: next ?? null };
+}
+
+/** The same bill on another cycle: a monthly one goes by its day, the others by a date, worked out from one another. */
+export function withCycle(sub: Subscription, cycle: Cycle, today = todayISO()): Subscription {
+  if (cycle === "monthly") return { ...sub, cycle, billingDay: sub.billingDay ?? (sub.nextCharge ? Number(sub.nextCharge.slice(8, 10)) : null) };
+  if (sub.nextCharge || !sub.billingDay) return { ...sub, cycle };
+  return { ...sub, cycle, nextCharge: billDates({ ...sub, status: "active", cycle: "monthly" }, today, addDays(today, 62))[0] ?? "" };
+}
+
 export const chargeKey = (c: BillCharge) => `${c.sub.id}|${c.date}`;
 
 /** Every charge between `from` and `to` (inclusive) — loan payments included — by date, each with the expense that paid it, if any. */

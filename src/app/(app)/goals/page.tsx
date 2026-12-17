@@ -4,11 +4,11 @@ import { Calculator, ClipboardCheck, Plus, Target } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
-import { AccountDialog, AddMoneyDialog, CheckInDialog, GoalDialog } from "@/components/goals/dialogs";
+import { AccountDialog, AddMoneyDialog, CheckInDialog } from "@/components/goals/dialogs";
 import { GoalCard, GoalDone } from "@/components/goals/goal-card";
+import { GoalDialog } from "@/components/goals/goal-dialog";
 import { AccountsCard, NetWorthCard, PlanCard } from "@/components/goals/overview";
-import { Simulator } from "@/components/goals/simulator";
-import { LoanCalculator } from "@/components/plans/loan-calculator";
+import { PlanDialog } from "@/components/plans/plan-dialog";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { Card, FillGrid, PageHeader, Stagger } from "@/components/ui/card";
@@ -21,8 +21,7 @@ import type { Account, Dataset, Goal } from "@/lib/types";
 import { useLinkParams } from "@/lib/use-link-params";
 
 type Dialog =
-  | { kind: "goal"; goal: Goal | null }
-  | { kind: "simulate"; goal: Goal }
+  | { kind: "goal"; goal: Goal | null; simulate?: boolean }
   | { kind: "addMoney"; goal: Goal }
   | { kind: "account"; account: Account | null }
   | { kind: "checkin" }
@@ -119,7 +118,7 @@ function Goals() {
                     goal={goal}
                     plan={plan}
                     onEdit={() => open({ kind: "goal", goal })}
-                    onSimulate={() => open({ kind: "simulate", goal })}
+                    onSimulate={() => open({ kind: "goal", goal, simulate: true })}
                     onAddMoney={() => open({ kind: "addMoney", goal })}
                   />
                 ))}
@@ -156,12 +155,12 @@ function Goals() {
         </div>
       </Stagger>
 
-      <GoalDialog key={`g${nonce}`} ds={ds} open={dialog?.kind === "goal"} goal={dialog?.kind === "goal" ? dialog.goal : null} onClose={close} />
-      <Simulator ds={ds} open={dialog?.kind === "simulate"} goal={dialog?.kind === "simulate" ? dialog.goal : null} onClose={close} />
+      <GoalDialog key={`g${nonce}`} ds={ds} open={dialog?.kind === "goal"} goal={dialog?.kind === "goal" ? dialog.goal : null} simulate={dialog?.kind === "goal" && dialog.simulate} onClose={close} />
       <AddMoneyDialog key={`m${nonce}`} open={dialog?.kind === "addMoney"} goal={dialog?.kind === "addMoney" ? dialog.goal : null} onClose={close} />
       <AccountDialog key={`a${nonce}`} ds={ds} open={dialog?.kind === "account"} account={dialog?.kind === "account" ? dialog.account : null} onClose={close} />
       {hasAccounts && <CheckInDialog key={`c${nonce}`} ds={ds} open={dialog?.kind === "checkin"} onClose={close} />}
-      <LoanCalculator ds={ds} open={dialog?.kind === "loan"} onClose={close} />
+      {/* a loan tried out: a new commitment, turned over */}
+      <PlanDialog key={`l${nonce}`} ds={ds} plan={null} simulate open={dialog?.kind === "loan"} onClose={close} />
     </div>
   );
 }

@@ -18,11 +18,12 @@ export interface Extra {
 
 /**
  * What an entry can also have (a note, a split, a refund…): nothing until it's wanted, then gold, with its
- * details opening on the ticket (`Detail`). Rows on the ticket's stub, a grid of icons on phones.
+ * details opening on the ticket (`Detail`). Rows on the ticket's stub, icons on phones: four to a row, the
+ * last row centred.
  */
 export function Extras({ wide, items }: { wide?: boolean; items: Extra[] }) {
   return (
-    <div className={wide ? undefined : "grid grid-cols-4 gap-y-3.5"}>
+    <div className={wide ? undefined : "flex flex-wrap justify-center gap-y-3.5"}>
       {items.map((x) => (
         <button
           key={x.key}
@@ -36,7 +37,7 @@ export function Extras({ wide, items }: { wide?: boolean; items: Extra[] }) {
             x.on ? "text-gold-bright" : "text-ink-2 enabled:hover:text-ink",
             wide
               ? "flex h-9 w-full items-center short:h-8 gap-3 rounded-[10px] px-2.5 text-left text-sm enabled:hover:bg-white/5 [&_svg]:h-[18px] [&_svg]:w-[18px]"
-              : "grid content-start justify-items-center gap-1.5 rounded-xl py-1 text-[11.5px] leading-tight tracking-tight active:scale-95 [&_svg]:h-5 [&_svg]:w-5",
+              : "grid w-1/4 content-start justify-items-center gap-1.5 rounded-xl py-1 text-[11.5px] leading-tight tracking-tight active:scale-95 [&_svg]:h-5 [&_svg]:w-5",
           )}
         >
           <span className="shrink-0">{x.icon}</span>
@@ -47,6 +48,31 @@ export function Extras({ wide, items }: { wide?: boolean; items: Extra[] }) {
               <Check strokeWidth={2.6} className={cn(!x.on && "scale-50 opacity-0")} />
             </span>
           )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The same switches as pills in a row: where the stub is taken (the path on it). */
+export function ExtraPills({ items }: { items: Extra[] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map((x) => (
+        <button
+          key={x.key}
+          type="button"
+          aria-pressed={x.on}
+          title={x.hint}
+          disabled={x.disabled}
+          onClick={x.onToggle}
+          className={cn(
+            "chip inline-flex h-9 items-center gap-2 rounded-full border pl-2.5 pr-3.5 text-[13.5px] outline-none transition-[color,background-color,border-color,scale] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60 disabled:opacity-35 [&_svg]:h-4 [&_svg]:w-4",
+            x.on ? "border-gold/45 bg-gold/10 text-gold-bright" : "border-white/[0.12] text-ink-2 enabled:hover:border-white/30 enabled:hover:text-ink",
+          )}
+        >
+          {x.icon}
+          {x.label}
         </button>
       ))}
     </div>

@@ -3,20 +3,20 @@
 import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Languages, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { Popover } from "radix-ui";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CategoryIcon, ICONS } from "@/components/icons";
+import { CategoryIcon } from "@/components/icons";
 import { PageGate } from "@/components/shell/page-gate";
-import { ColorPicker } from "@/components/ui/color-picker";
 import { TranslateCategoriesDialog } from "@/components/translate-categories";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
+import { LookPicker } from "@/components/ui/look-picker";
 import { Badge } from "@/components/ui/misc";
 import { SaveBar } from "@/components/ui/save-bar";
 import { useDataset, useMutate } from "@/lib/data/hooks";
 import { CATEGORY_COLORS, CATEGORY_ICON_GROUPS, PAYMENT_ICONS, paymentLook } from "@/lib/defaults";
-import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset, PaymentStyle, Settings } from "@/lib/types";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useLinkParams } from "@/lib/use-link-params";
@@ -484,21 +484,6 @@ function IconPicker({
   onChange: (patch: Partial<PaymentStyle>) => void;
 }) {
   const { t } = useI18n();
-  const sections = groups ? groups.map((g) => ({ id: g.id, label: t(`cfg.iconGroup.${g.id}` as MessageKey), icons: g.icons })) : [{ id: "all", label: null, icons: icons ?? [] }];
-  // opens with the current icon in view rather than at the top of a long list (only when it mounts or the pick changes)
-  // (measured on screen: the groups' entrance animation makes them, not the list, the icons' offsetParent;
-  // and once more after the popover has been fitted to the room there is, which can shrink the list)
-  const scrollToPick = useCallback((el: HTMLButtonElement | null) => {
-    const center = () => {
-      const box = el?.closest<HTMLElement>("[data-icon-scroll]");
-      if (!el || !box) return;
-      const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      box.scrollTop += offset - box.clientHeight / 2 + el.offsetHeight / 2;
-    };
-    center();
-    const later = setTimeout(center, 80);
-    return () => clearTimeout(later);
-  }, []);
   return (
     <Popover.Root>
       <Popover.Trigger className="rounded-xl outline-none transition hover:scale-105 focus-visible:ring-2 focus-visible:ring-gold" aria-label={`${t("cfg.icon")} / ${t("cfg.color")}`}>
@@ -512,35 +497,7 @@ function IconPicker({
           // never taller than the room there is: the icon list gives way and scrolls
           className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-1.5rem))] origin-[var(--radix-popover-content-transform-origin)] flex-col rounded-2xl border border-line-strong bg-[#16161b] p-4 shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
         >
-          <p className="mb-2 text-xs font-medium text-ink-3">{t("cfg.color")}</p>
-          <ColorPicker value={value.color} onChange={(color) => onChange({ color })} className="max-w-none" />
-          <p className="mb-1 mt-4 text-xs font-medium text-ink-3">{t("cfg.icon")}</p>
-          <div data-icon-scroll className="rise-list relative -mr-2 max-h-64 min-h-24 flex-1 overflow-y-auto overscroll-contain pr-2 [--rise-delay:160ms]">
-            {sections.map((sec) => (
-              <section key={sec.id} aria-label={sec.label ?? undefined}>
-                {sec.label && <p className="sticky top-0 z-10 bg-[#16161b] pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-ink-3">{sec.label}</p>}
-                <div className="grid grid-cols-8 gap-1">
-                  {sec.icons.map((name) => {
-                    const Icon = ICONS[name];
-                    const picked = value.icon === name;
-                    return (
-                      <button
-                        key={name}
-                        ref={picked ? scrollToPick : undefined}
-                        onClick={() => onChange({ icon: name })}
-                        className={cn("grid h-8 w-8 place-items-center rounded-lg transition hover:bg-white/10", picked ? "bg-white/10" : "text-ink-3")}
-                        style={picked ? { color: value.color } : undefined}
-                        aria-label={name}
-                        aria-pressed={picked}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
+          <LookPicker value={value} icons={icons} groups={groups} onChange={onChange} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

@@ -2,7 +2,7 @@
 
 import {
   Activity, Anchor, Apple, Armchair, ArrowLeftRight, Baby, Backpack, BadgeDollarSign, Bandage, Banknote, Bath, Bed, Beef, Beer,
-  Bike, Bird, Bone, BookOpen, Brain, Briefcase, Building2, Bus, Cake, Calculator, CalendarSync, Camera, Candy, Car, CarFront,
+  Bike, Bird, Bone, BookOpen, Brain, Briefcase, Building2, Bus, Cake, Calculator, CalendarSync, CalendarDays, Camera, Candy, Car, CarFront,
   CarTaxiFront, Caravan, Carrot, Cat, ChefHat, Cigarette, CircleEllipsis, Clapperboard, Cloud, Coffee, Coins, Compass, Cookie,
   CreditCard, Croissant, CupSoda, Dices, Dog, Drama, Droplets, Dumbbell, Egg, Eye, FileText, Film, Fish, Flame, Flower2,
   Footprints, Fuel, Gamepad2, Gem, Gift, Glasses, Globe, GraduationCap, Hammer, HandCoins, HandHeart, Headphones, Heart,
@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 // Names are only ever added: removing one would blank out the icon of whoever picked it.
 export const ICONS: Record<string, LucideIcon> = {
   Activity, Anchor, Apple, Armchair, ArrowLeftRight, Baby, Backpack, BadgeDollarSign, Bandage, Banknote, Bath, Bed, Beef, Beer,
-  Bike, Bird, Bone, BookOpen, Brain, Briefcase, Building2, Bus, Cake, Calculator, CalendarSync, Camera, Candy, Car, CarFront,
+  Bike, Bird, Bone, BookOpen, Brain, Briefcase, Building2, Bus, Cake, Calculator, CalendarSync, CalendarDays, Camera, Candy, Car, CarFront,
   CarTaxiFront, Caravan, Carrot, Cat, ChefHat, Cigarette, CircleEllipsis, Clapperboard, Cloud, Coffee, Coins, Compass, Cookie,
   CreditCard, Croissant, CupSoda, Dices, Dog, Drama, Droplets, Dumbbell, Egg, Eye, FileText, Film, Fish, Flame, Flower2,
   Footprints, Fuel, Gamepad2, Gem, Gift, Glasses, Globe, GraduationCap, Hammer, HandCoins, HandHeart, Headphones, Heart,

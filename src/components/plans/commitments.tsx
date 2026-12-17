@@ -13,9 +13,6 @@ import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { MoneyText } from "../ui/misc";
 import { PlanDialog } from "./plan-dialog";
-import { ExtraPaymentDialog } from "./extra-payment";
-import { LoanCalculator } from "./loan-calculator";
-import { PlanSimulator } from "./plan-simulator";
 
 // the timeline's window: five years from this month
 const SPAN = 60;
@@ -29,12 +26,9 @@ export function Commitments({ ds }: { ds: Dataset }) {
   const today = todayISO();
   const month = currentMonth();
   const c = commitments(ds, today);
-  // kept mounted while they close, so the sheets can animate out; the nonce starts a fresh form each time
-  const [editing, setEditing] = useState<{ plan: Plan | null; nonce: number; open: boolean }>({ plan: null, nonce: 0, open: false });
-  const [simulating, setSimulating] = useState<{ plan: Plan | null; open: boolean }>({ plan: null, open: false });
-  const [paying, setPaying] = useState<{ plan: Plan | null; open: boolean; nonce: number }>({ plan: null, open: false, nonce: 0 });
-  const edit = (plan: Plan | null) => setEditing({ plan, nonce: Date.now(), open: true });
-  const [calculating, setCalculating] = useState(false);
+  // kept mounted while it closes, so the sheet can animate out; the nonce starts a fresh form each time
+  const [editing, setEditing] = useState<{ plan: Plan | null; simulate: boolean; nonce: number; open: boolean }>({ plan: null, simulate: false, nonce: 0, open: false });
+  const edit = (plan: Plan | null, simulate = false) => setEditing({ plan, simulate, nonce: Date.now(), open: true });
   const cats = new Map(ds.categories.map((x) => [x.name, x]));
   const monthsFrom = (m: string) => (Number(m.slice(0, 4)) - Number(month.slice(0, 4))) * 12 + Number(m.slice(5, 7)) - Number(month.slice(5, 7));
   const pos = (m: string) => Math.max(0, Math.min(1, monthsFrom(m) / SPAN));
@@ -49,7 +43,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
         action={
           <div className="flex items-center gap-1.5">
             {/* try one before taking it on */}
-            <Button size="sm" variant="ghost" onClick={() => setCalculating(true)}>
+            <Button size="sm" variant="ghost" onClick={() => edit(null, true)}>
               <Calculator className="h-4 w-4" /> <span className="hidden sm:inline">{t("plans.simulate")}</span>
             </Button>
             <Button size="sm" variant="outline" onClick={() => edit(null)}>
@@ -155,24 +149,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
         </>
       )}
 
-      <PlanDialog
-        key={`plan-${editing.nonce}`}
-        ds={ds}
-        open={editing.open}
-        plan={editing.plan}
-        onClose={() => setEditing((e) => ({ ...e, open: false }))}
-        onSimulate={(plan) => {
-          setEditing((e) => ({ ...e, open: false }));
-          setSimulating({ plan, open: true });
-        }}
-        onExtra={(plan) => {
-          setEditing((e) => ({ ...e, open: false }));
-          setPaying({ plan, open: true, nonce: Date.now() });
-        }}
-      />
-      <ExtraPaymentDialog key={`extra-${paying.nonce}`} ds={ds} plan={paying.plan} open={paying.open} onClose={() => setPaying((x) => ({ ...x, open: false }))} />
-      <PlanSimulator ds={ds} plan={simulating.plan} open={simulating.open} onClose={() => setSimulating((x) => ({ ...x, open: false }))} />
-      <LoanCalculator ds={ds} open={calculating} onClose={() => setCalculating(false)} />
+      <PlanDialog key={`plan-${editing.nonce}`} ds={ds} open={editing.open} plan={editing.plan} simulate={editing.simulate} onClose={() => setEditing((e) => ({ ...e, open: false }))} />
     </Card>
   );
 }

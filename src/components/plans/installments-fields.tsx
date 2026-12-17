@@ -6,7 +6,7 @@ import type { Plan } from "@/lib/types";
 import { cn, parseAmount, round2 } from "@/lib/utils";
 import { Field, MoneyInput, Segmented } from "../ui/form";
 import { MoneyText } from "../ui/misc";
-import { CountStepper } from "./plan-dialog";
+import { CountStepper } from "./count-stepper";
 
 /** "Pay in installments" in the expense form, as typed */
 export interface InstallmentsDraft {

@@ -28,6 +28,8 @@ export interface TicketProps {
   notes?: React.ReactNode;
   /** a purchase split across categories */
   parts?: React.ReactNode;
+  /** what it comes to over time: between the amount and the words on larger screens, a part of its own on phones */
+  ahead?: React.ReactNode;
   /** where and what: typed */
   words: React.ReactNode;
   /** when, how, how needed: picked */
@@ -42,7 +44,7 @@ export interface TicketProps {
 }
 
 /** An expense, or money that came in, written on a ticket. */
-export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n, amount, chips, notes, parts, words, facts, factsClassName, extras, details, receipt, actions }: TicketProps) {
+export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n, amount, chips, notes, parts, ahead, words, facts, factsClassName, extras, details, receipt, actions }: TicketProps) {
   const { t } = useI18n();
   const title = (
     <div>
@@ -60,28 +62,28 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
 
   if (wide)
     return (
-      <div className="flex min-h-[464px] short:min-h-[410px]">
-        <div className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
-          <div className="@container flex flex-1 flex-col items-start justify-center px-[34px] py-6 short:py-4">
-            {title}
-            <div className="mt-3.5 w-full">{amount}</div>
-            {chips && <div className="mt-4 w-full short:mt-3">{chips}</div>}
-            {notes}
-          </div>
-          {parts}
-          {words && <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>}
-          <div className={cn("grid grid-cols-3 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]", factsClassName)}>{facts}</div>
-          {details}
+      <WideTicket
+        actions={actions}
+        stub={
+          <>
+            {receipt && <div className="mb-5 pl-1.5 short:mb-3.5">{receipt}</div>}
+            <h3 className="mb-2 px-2.5 short:mb-1 text-[15px] font-semibold text-ink">{t("form.extras")}</h3>
+            {extras}
+          </>
+        }
+      >
+        <div className={cn("@container flex flex-1 flex-col items-start justify-center px-[34px]", ahead ? "py-4 short:py-3" : "py-6 short:py-4")}>
+          {title}
+          <div className={cn("w-full", ahead ? "mt-2.5 short:mt-1.5" : "mt-3.5")}>{amount}</div>
+          {chips && <div className={cn("w-full", ahead ? "mt-2.5 short:mt-1" : "mt-4 short:mt-3")}>{chips}</div>}
+          {notes}
         </div>
-        <div aria-hidden className="ticket-edge tear-v" />
-        <div className="ticket-edge flex w-[232px] shrink-0 flex-col rounded-r-[22px] bg-ticket pb-3 pl-2.5 pr-5 pt-5 short:pb-2 short:pt-4">
-          {receipt && <div className="mb-5 pl-1.5 short:mb-3.5">{receipt}</div>}
-          <h3 className="mb-2 px-2.5 short:mb-1 text-[15px] font-semibold text-ink">{t("form.extras")}</h3>
-          {extras}
-          {/* always in reach: a ticket taller than the window scrolls behind it */}
-          <div className="sticky bottom-0 -mb-3 mt-auto rounded-br-[22px] bg-ticket pb-3 pl-1.5 pt-4 short:-mb-2 short:pb-2 short:pt-2.5">{actions}</div>
-        </div>
-      </div>
+        {parts}
+        {ahead && <div className="border-t border-white/[0.12] px-[34px] pb-3.5 pt-[15px] short:pb-2.5 short:pt-2.5">{ahead}</div>}
+        {words && <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>}
+        <div className={cn("grid grid-cols-3 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]", factsClassName)}>{facts}</div>
+        {details}
+      </WideTicket>
     );
 
   return (
@@ -97,28 +99,61 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
       <Tear />
       {/* three even cells, ruled like the rest of a ticket */}
       <div className={cn("-mt-px grid grid-cols-3 bg-ticket [&>*+*]:border-l [&>*+*]:border-white/[0.12]", factsClassName)}>{facts}</div>
+      {ahead && (
+        <>
+          <Tear />
+          <Part className="px-4 pb-3.5 pt-2.5">{ahead}</Part>
+        </>
+      )}
       <Tear />
       <div className="-mt-px bg-ticket pb-3 pt-2.5">
         <div className="px-1.5 pb-1">{extras}</div>
         {details}
       </div>
-      <div aria-hidden className="ticket-teeth -mt-px" />
+      <Teeth />
     </div>
   );
 }
 
+/** Larger screens: the ticket lying on its side, what's written on it and a stub to tear off */
+export function WideTicket({ stub, actions, children, paper, style }: { stub: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; /** the part that's written on, without the stub */ paper?: React.Ref<HTMLDivElement>; style?: React.CSSProperties }) {
+  return (
+    <div className="flex min-h-[464px] short:min-h-[410px]" style={style}>
+      <div ref={paper} className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
+        {children}
+      </div>
+      <div aria-hidden className="ticket-edge tear-v" />
+      <div className="ticket-edge flex w-[232px] shrink-0 flex-col rounded-r-[22px] bg-ticket pb-3 pl-2.5 pr-5 pt-5 short:pb-2 short:pt-4">
+        {stub}
+        {/* always in reach: a ticket taller than the window scrolls behind it */}
+        <div className="sticky bottom-0 -mb-3 mt-auto rounded-br-[22px] bg-ticket pb-3 pl-1.5 pt-4 short:-mb-2 short:pb-2 short:pt-2.5">{actions}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Phones: one part of the ticket, between two tears */
+export function Part({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <div className={cn("-mt-px bg-ticket", className)}>{children}</div>;
+}
+
+/** Where a till receipt was cut */
+export function Teeth() {
+  return <div aria-hidden className="ticket-teeth -mt-px" />;
+}
+
 /** Where a ticket tears: a dashed line between two bites out of its sides */
-function Tear() {
+export function Tear() {
   return <div aria-hidden className="tear-h -mt-px" />;
 }
 
 /** Saves; gold for an expense, green for money in, changing over as the coin lands. */
-export function SaveButton({ green, saving, disabled, onClick, className }: { green: boolean; saving?: boolean; disabled?: boolean; onClick: () => void; className?: string }) {
+export function SaveButton({ green, saving, disabled, onClick, className, children }: { green?: boolean; saving?: boolean; disabled?: boolean; onClick: () => void; className?: string; /** instead of "Save" */ children?: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <Button variant="primary" size="lg" onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
-      <span aria-hidden className={cn("mint-fill absolute inset-0 transition-opacity duration-500", !green && "opacity-0")} />
-      <span className="relative">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : t("common.save")}</span>
+      {green !== undefined && <span aria-hidden className={cn("mint-fill absolute inset-0 transition-opacity duration-500", !green && "opacity-0")} />}
+      <span className="relative">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : (children ?? t("common.save"))}</span>
     </Button>
   );
 }

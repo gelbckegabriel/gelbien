@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { addDays, cn, isValidISODate, todayISO } from "@/lib/utils";
 import { Calendar } from "../ui/calendar";
@@ -19,6 +19,15 @@ const compact = "group/cell relative block w-full min-w-0 px-2 pb-2.5 pt-2 text-
 function CellTitle({ wide, hint, children }: { wide?: boolean; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <span className={cn("flex items-center gap-1.5 whitespace-nowrap text-ink-3", wide ? "mb-1.5 text-[13px] leading-[17px]" : "mb-1 justify-center text-xs")}>
+      {children}
+      {hint}
+    </span>
+  );
+}
+
+function LineTitle({ hint, children }: { hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <span className="flex min-w-12 shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-ink-3">
       {children}
       {hint}
     </span>
@@ -45,47 +54,75 @@ export function TextField({
     );
   return (
     <label className={cn("flex h-[46px] cursor-text items-center gap-3 border-b border-white/[0.12] transition-colors focus-within:border-gold", className)}>
-      <span className="flex min-w-12 shrink-0 items-center gap-1.5 text-[13px] text-ink-3">
-        {title}
-        {hint}
-      </span>
+      <LineTitle hint={hint}>{title}</LineTitle>
       <input className={cn(input, "h-full flex-1 text-base")} autoComplete="off" enterKeyHint="next" {...props} />
     </label>
   );
 }
 
-/** "Today", "Sat, Dec 12", and a calendar to change it */
-export function DateField({ wide, phone, title, hint, value, onChange, max }: { wide?: boolean; /** opens over the bottom of the screen */ phone: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; max: string }) {
-  const { t, f } = useI18n();
+/** A cell that opens something to pick from: what's picked, and a panel under it (phones: over the bottom of the screen) */
+export function PanelField({
+  wide,
+  phone,
+  title,
+  label = title,
+  hint,
+  value,
+  className,
+  children,
+}: {
+  wide?: boolean;
+  phone: boolean;
+  title: string;
+  /** the panel's own name, when the cell's is short */
+  label?: string;
+  hint?: React.ReactNode;
+  value: React.ReactNode;
+  className?: string;
+  children: (close: () => void) => React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  const today = todayISO();
-  const year = value.slice(0, 4) === today.slice(0, 4) ? "" : ` ${value.slice(0, 4)}`;
-  const written = !isValidISODate(value) ? "—" : value === today ? t("common.today") : value === addDays(today, -1) ? t("common.yesterday") : `${wide ? f.day(value) : f.dateShort(value)}${year}`;
   return (
     <Panel
       phone={phone}
       open={open}
       onOpenChange={setOpen}
-      title={title}
-      className="w-[19rem]"
+      title={label}
+      className={className}
       trigger={
         <button type="button" className={wide ? cell : compact}>
           <CellTitle wide={wide} hint={hint}>
             {title}
           </CellTitle>
-          <CellValue wide={wide}>{written}</CellValue>
+          <CellValue wide={wide}>{value}</CellValue>
         </button>
       }
     >
-      <Calendar
-        value={value}
-        max={max}
-        onPick={(date) => {
-          onChange(date);
-          setOpen(false);
-        }}
-      />
+      {children(() => setOpen(false))}
     </Panel>
+  );
+}
+
+/** "Today", "Sat, Dec 12", and a calendar to change it */
+export function DateField({ wide, phone, title, hint, value, onChange, min, max }: { wide?: boolean; /** opens over the bottom of the screen */ phone: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; min?: string; max?: string }) {
+  const { t, f } = useI18n();
+  const today = todayISO();
+  const year = value.slice(0, 4) === today.slice(0, 4) ? "" : ` ${value.slice(0, 4)}`;
+  const written = !value ? <span className="text-ink-3">{t("rec.pickDate")}</span> : !isValidISODate(value) ? "—" : value === today ? t("common.today") : value === addDays(today, -1) ? t("common.yesterday") : `${wide ? f.day(value) : f.dateShort(value)}${year}`;
+  return (
+    <PanelField wide={wide} phone={phone} title={title} hint={hint} value={written} className="w-[19rem]">
+      {(close) => (
+        <Calendar
+          value={value}
+          min={min}
+          max={max}
+          onPick={(date) => {
+            onChange(date);
+            close();
+          }}
+        />
+      )}
+    </PanelField>
   );
 }
 
@@ -98,7 +135,11 @@ function CellValue({ wide, children }: { wide?: boolean; children: React.ReactNo
   );
 }
 
-export function SelectField({ wide, title, hint, value, onChange, options }: { wide?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: RichOption[] }) {
+const line = "flex h-[46px] w-full items-center gap-3 border-b border-white/[0.12] text-left outline-none transition-colors focus-visible:border-gold";
+
+/** Picked from a short list. `line`: on phones, a line of its own with the ones typed, rather than one of the even cells. */
+export function SelectField({ wide, line: alone, title, hint, value, onChange, options }: { wide?: boolean; line?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: RichOption[] }) {
+  const across = alone && !wide;
   return (
     <RichSelect
       value={value}
@@ -106,17 +147,144 @@ export function SelectField({ wide, title, hint, value, onChange, options }: { w
       options={options}
       placeholder={title}
       aria-label={title}
-      className={wide ? cell : compact}
+      className={wide ? cell : across ? line : compact}
       cell={{
-        title: (
+        title: across ? (
+          <LineTitle hint={hint}>{title}</LineTitle>
+        ) : (
           <CellTitle wide={wide} hint={hint}>
             {title}
           </CellTitle>
         ),
-        className: wide ? "h-7 text-[17px] font-medium tracking-tight" : "h-5 justify-center gap-1.5 text-sm",
-        chevron: !!wide,
+        className: wide ? "h-7 text-[17px] font-medium tracking-tight" : across ? "h-full flex-1 text-base" : "h-5 justify-center gap-1.5 text-sm",
+        chevron: !!wide || !!across,
       }}
     />
+  );
+}
+
+/**
+ * A number typed into a cell. While typing it's the plain text; otherwise it's written like the rest of the
+ * app ("$96,000"). `side` sits beside the title; `quick`, ready-made answers, come up beside the number while
+ * it's typed.
+ */
+export function NumberField({
+  wide,
+  title,
+  value,
+  onChange,
+  written,
+  unit,
+  side,
+  quick,
+  signed,
+  ...props
+}: {
+  wide?: boolean;
+  title: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** how the value reads when it isn't being typed */
+  written: string;
+  /** after it: "% a year" */
+  unit?: string;
+  side?: React.ReactNode;
+  quick?: { label: string; value: string; on: boolean }[];
+  /** it can be below zero (a return) */
+  signed?: boolean;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  const id = useId();
+  const [typing, setTyping] = useState(false);
+  const shown = typing ? value : written;
+  return (
+    // for the field by name: without it, a press anywhere in the cell would go to the first button in it
+    <label htmlFor={id} className={cn(wide ? cell : compact, "cursor-text")}>
+      <span className={cn("flex items-center gap-2 whitespace-nowrap text-ink-3", wide ? "mb-1.5 h-[17px] text-[13px]" : "mb-1 justify-center text-xs")}>
+        <span className="min-w-0 truncate">{title}</span>
+        {wide && side && <span className="ml-auto">{side}</span>}
+      </span>
+      <span className={cn("flex min-w-0 items-baseline gap-1.5", wide ? "h-7" : "h-5 justify-center gap-1")}>
+        {/* as wide as what's in it, so the unit follows it */}
+        <span className={cn("relative min-w-[1ch] max-w-full overflow-hidden", wide ? "text-[19px] font-medium tracking-tight" : typing ? "text-base leading-5" : "text-sm")}>
+          <span aria-hidden className={cn("whitespace-pre pr-0.5", typing && "invisible")}>
+            {shown || "0"}
+          </span>
+          <input
+            id={id}
+            inputMode="decimal"
+            autoComplete="off"
+            enterKeyHint="next"
+            aria-label={title}
+            value={value}
+            placeholder="0"
+            onChange={(e) => onChange(e.target.value.replace(signed ? /[^\d.,-]/g : /[^\d.,]/g, ""))}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            // 16px on phones: iOS zooms the page into anything smaller
+            className={cn("absolute inset-0 w-full min-w-0 bg-transparent p-0 text-ink caret-gold outline-none placeholder:text-ink-3/60", !wide && "text-base leading-5", !typing && "opacity-0")}
+            {...props}
+          />
+        </span>
+        {unit && <span className={cn("whitespace-nowrap text-ink-3", wide ? "text-[17px]" : "text-sm")}>{unit}</span>}
+        {wide && typing && !!quick?.length && (
+          <span className="-mr-2 ml-auto flex gap-1 self-center">
+            {quick.map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                // keeps the field in use: these only show while it is
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onChange(q.value);
+                }}
+                className={cn("rounded-full border px-1.5 py-0.5 text-[11px] leading-4 transition-colors", q.on ? "border-gold/50 bg-gold/10 text-gold-bright" : "border-white/[0.12] hover:text-ink")}
+              >
+                {q.label}
+              </button>
+            ))}
+          </span>
+        )}
+      </span>
+    </label>
+  );
+}
+
+/** The day of the month a bill is charged on: all 31 at once */
+export function DayField({ wide, phone, title, value, onChange }: { wide?: boolean; phone: boolean; title: string; value: number | null; onChange: (day: number | null) => void }) {
+  const { t } = useI18n();
+  return (
+    <PanelField wide={wide} phone={phone} title={title} label={t("budget.subs.day")} value={value ? t("ci.dayN", { day: value }) : <span className="text-ink-3">{t("rec.pickDay")}</span>} className="w-[19rem]">
+      {(close) => (
+        <div role="group" aria-label={t("budget.subs.day")} className="grid grid-cols-7 gap-y-1">
+          {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+            <button
+              key={day}
+              type="button"
+              tabIndex={day === (value ?? 1) ? 0 : -1}
+              aria-pressed={day === value}
+              onKeyDown={(e) => {
+                const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+                const to = by && e.currentTarget.parentElement?.children[day - 1 + by];
+                if (!to) return;
+                e.preventDefault();
+                (to as HTMLElement).focus();
+              }}
+              onClick={() => {
+                onChange(day === value ? null : day);
+                close();
+              }}
+              className={cn(
+                "mx-auto grid h-9 w-9 place-items-center rounded-full text-sm tabular-nums outline-none transition-[color,background-color,scale] active:scale-90 focus-visible:ring-2 focus-visible:ring-gold/60",
+                day === value ? "bg-gold font-semibold text-[#1b1406]" : "text-ink hover:bg-white/[0.08]",
+              )}
+            >
+              {day}
+            </button>
+          ))}
+        </div>
+      )}
+    </PanelField>
   );
 }
 

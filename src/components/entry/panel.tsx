@@ -4,6 +4,21 @@ import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { Drawer } from "../ui/drawer";
 
+/**
+ * Lets the wheel (and a finger, on a tablet) scroll the panel. The form under it keeps the page still by
+ * stopping every scroll outside itself, at the document, and the panel is drawn outside of it.
+ */
+function scrollsByItself(el: HTMLElement | null) {
+  if (!el) return;
+  const keep = (e: Event) => e.stopPropagation();
+  el.addEventListener("wheel", keep, { passive: true });
+  el.addEventListener("touchmove", keep, { passive: true });
+  return () => {
+    el.removeEventListener("wheel", keep);
+    el.removeEventListener("touchmove", keep);
+  };
+}
+
 /** Something to pick from, opened from a part of the ticket: beside it on computers, over the bottom of the screen on phones. */
 export function Panel({
   phone,
@@ -32,6 +47,7 @@ export function Panel({
         <Popover.Portal>
           {/* above the Sheet (z-50) the ticket is in */}
           <Popover.Content
+            ref={scrollsByItself}
             sideOffset={8}
             align={align}
             collisionPadding={12}
@@ -44,7 +60,7 @@ export function Panel({
               on.focus({ preventScroll: true });
             }}
             className={cn(
-              "z-[60] max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto rounded-2xl border border-line-strong bg-[#16161b] p-3 shadow-2xl shadow-black/60 outline-none data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none",
+              "z-[60] max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-[#16161b] p-3 shadow-2xl shadow-black/60 outline-none data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none",
               className,
             )}
           >

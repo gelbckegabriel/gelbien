@@ -13,6 +13,7 @@ export function AmountField({
   value,
   onChange,
   size,
+  share,
   readOnly,
   invalid,
   className,
@@ -23,6 +24,8 @@ export function AmountField({
   onChange: (value: string) => void;
   /** its font size while there's room */
   size: string;
+  /** how much of its box it may take, with something beside it (0–1) */
+  share?: number;
   readOnly?: boolean;
   invalid?: boolean;
   className?: string;
@@ -45,7 +48,7 @@ export function AmountField({
   return (
     <label className={cn("block cursor-text whitespace-nowrap font-semibold leading-none tracking-[-0.035em]", readOnly && "cursor-default", className)}>
       {/* sized as typed (full-size cents), so it doesn't jump when you stop typing */}
-      <span className="inline-flex max-w-full align-top" style={{ fontSize: fitFont(`${symbol}${shown || placeholder}0`, size) }}>
+      <span className="inline-flex max-w-full align-top" style={{ fontSize: fitFont(`${symbol}${shown || placeholder}0`, size, share) }}>
         {first && sign}
         <span className={cn("relative min-w-0", invalid && "text-bad")}>
           {/* what gives the field its width, and what's seen unless it's being typed into */}

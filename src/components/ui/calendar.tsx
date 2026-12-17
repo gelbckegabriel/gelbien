@@ -10,10 +10,10 @@ import { MonthGrid } from "./month-grid";
  * A month to pick a day from, the same in every browser (theirs all differ, and Safari's is barely one).
  * Its title opens the months; arrow keys move by day and week, Page Up and Down by month. Dates are ISO.
  */
-export function Calendar({ value, max, onPick }: { value: string; /** the last day that can be picked */ max?: string; onPick: (date: string) => void }) {
+export function Calendar({ value, min, max, onPick }: { value: string; /** the first day that can be picked */ min?: string; /** the last one */ max?: string; onPick: (date: string) => void }) {
   const { t, f } = useI18n();
   const today = todayISO();
-  const clamp = (d: string) => (max && d > max ? max : d);
+  const clamp = (d: string) => (max && d > max ? max : min && d < min ? min : d);
   // the day the keyboard is on; the month shown is always its month
   const [at, setAt] = useState(() => clamp(value || today));
   const [months, setMonths] = useState(false);
@@ -53,6 +53,7 @@ export function Calendar({ value, max, onPick }: { value: string; /** the last d
         year={year}
         onYear={setYear}
         value={month}
+        min={min && monthOf(min)}
         max={max && monthOf(max)}
         onPick={(m) => {
           setAt(clamp(`${m}-01`));
@@ -64,7 +65,7 @@ export function Calendar({ value, max, onPick }: { value: string; /** the last d
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <button type="button" onClick={() => turn(-1)} aria-label={t("month.prev")} className={nav}>
+        <button type="button" onClick={() => turn(-1)} disabled={!!min && month <= monthOf(min)} aria-label={t("month.prev")} className={nav}>
           <ChevronLeft className="h-4 w-4" />
         </button>
         <button
@@ -103,7 +104,7 @@ export function Calendar({ value, max, onPick }: { value: string; /** the last d
               aria-label={f.dayLong(day)}
               aria-pressed={on}
               aria-current={day === today ? "date" : undefined}
-              disabled={!!max && day > max}
+              disabled={(!!max && day > max) || (!!min && day < min)}
               onClick={() => onPick(day)}
               style={i === 0 ? { gridColumnStart: first.getDay() + 1 } : undefined}
               className={cn(
@@ -117,14 +118,17 @@ export function Calendar({ value, max, onPick }: { value: string; /** the last d
           );
         })}
       </div>
-      <div className="mt-2 flex gap-2">
-        <button type="button" onClick={() => onPick(addDays(today, -1))} className={quick}>
-          {t("common.yesterday")}
-        </button>
-        <button type="button" onClick={() => onPick(today)} className={quick}>
-          {t("common.today")}
-        </button>
-      </div>
+      {/* the days picked most: for something that happened. A date to come has none. */}
+      {max === today && (
+        <div className="mt-2 flex gap-2">
+          <button type="button" onClick={() => onPick(addDays(today, -1))} className={quick}>
+            {t("common.yesterday")}
+          </button>
+          <button type="button" onClick={() => onPick(today)} className={quick}>
+            {t("common.today")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

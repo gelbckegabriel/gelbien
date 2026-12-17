@@ -168,10 +168,10 @@ export function ChartCard({
   );
 }
 
-export function DataTable({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
+export function DataTable({ head, rows, headClass = "bg-surface" }: { head: string[]; rows: (string | number)[][]; /** what its header, which stays while it scrolls, is drawn over */ headClass?: string }) {
   return (
     <table className="w-full text-left text-[13px]">
-      <thead className="sticky top-0 bg-surface">
+      <thead className={cn("sticky top-0", headClass)}>
         <tr className="border-b border-line text-ink-3">
           {head.map((h, i) => (
             <th key={h} className={cn("py-2 pr-3 font-medium", i > 0 && "text-right")}>

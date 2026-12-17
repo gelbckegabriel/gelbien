@@ -1,8 +1,9 @@
 "use client";
 
-import { LayoutGrid, Package, Shapes } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Package, Palette, Shapes } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { inkOn, withPicked } from "@/lib/entry";
 import { cn } from "@/lib/utils";
 import { ICONS } from "../icons";
@@ -23,6 +24,8 @@ export interface PickerProps {
   label: string;
   /** nothing picked when trying to save */
   invalid?: boolean;
+  /** one of your own, last among all of them: what it's called, and what makes it */
+  custom?: { label: string; panel: React.ReactNode };
 }
 
 /** The colour the ticket takes from what's picked; EntryForm sets it, the strip moves it while it's swiped. */
@@ -41,7 +44,7 @@ export function Disc({ item, on, className }: { item: PickItem; /** filled with 
 }
 
 /** Left and right (and Home, End) move to another one, like any group of options. */
-function arrowKeys(e: React.KeyboardEvent, items: PickItem[], value: string, onPick: (value: string) => void) {
+export function arrowKeys(e: React.KeyboardEvent, items: PickItem[], value: string, onPick: (value: string) => void) {
   const i = items.findIndex((x) => x.value === value);
   const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
   if (to === undefined) return;
@@ -161,6 +164,31 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
   );
 }
 
+/** The strip on phones, the row with names on larger screens: what a form starts from. */
+export function Picker({ swipe, strip, moreLabel, ...picker }: PickerProps & { swipe: boolean; strip: Ref<StripHandle>; moreLabel: { more: string; all: string } }) {
+  return swipe ? (
+    <div className="-mx-5">
+      <PickStrip ref={strip} {...picker} />
+    </div>
+  ) : (
+    <PickRow {...picker} moreLabel={moreLabel} />
+  );
+}
+
+/** Saves what's on screen: a strip still gliding counts as picked, so that's settled first. */
+export function useSettled<A extends unknown[]>(strip: React.RefObject<StripHandle | null>, save: (...args: A) => unknown) {
+  const latest = useRef(save);
+  useLayoutEffect(() => {
+    latest.current = save;
+  });
+  return (...args: A) => {
+    flushSync(() => {
+      strip.current?.settle();
+    });
+    void latest.current(...args);
+  };
+}
+
 // narrower than this and names run into each other
 const COLUMN = 76;
 
@@ -169,7 +197,7 @@ const COLUMN = 76;
  * moves. Every name has a column to itself. When there are more than fit, the first ones show, in the
  * user's order, and the last place opens all of them.
  */
-export function PickRow({ items, value, onPick, label, invalid, moreLabel }: PickerProps & { /** "More", and what all of them are called */ moreLabel: { more: string; all: string } }) {
+export function PickRow({ items, value, onPick, label, invalid, custom, moreLabel }: PickerProps & { /** "More", and what all of them are called */ moreLabel: { more: string; all: string } }) {
   const box = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLSpanElement>(null);
@@ -222,7 +250,7 @@ export function PickRow({ items, value, onPick, label, invalid, moreLabel }: Pic
           <NamedDisc key={item.value} item={item} on={item.value === value} tabbable={item.value === tabbable} onPick={onPick} width={place} />
         ))}
         {!fits && (
-          <PickAll items={items} value={value} onPick={onPick} label={moreLabel.all} phone={false} align="end">
+          <PickAll items={items} value={value} onPick={onPick} label={moreLabel.all} phone={false} align="end" custom={custom}>
             <button type="button" className="group/pick flex flex-col items-center gap-2.5 rounded-xl text-center text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60" style={{ width: place }}>
               <span className="grid h-12 w-12 place-items-center rounded-full border border-dashed border-white/25 transition-[border-color,translate] duration-300 group-hover/pick:-translate-y-0.5 group-hover/pick:border-white/50">
                 <LayoutGrid className="h-[18px] w-[18px]" />
@@ -243,7 +271,7 @@ export function PickRow({ items, value, onPick, label, invalid, moreLabel }: Pic
   );
 }
 
-function NamedDisc({ item, on, tabbable, onPick, width }: { item: PickItem; on: boolean; tabbable: boolean; onPick: (value: string) => void; width?: number }) {
+export function NamedDisc({ item, on, tabbable, onPick, width }: { item: PickItem; on: boolean; tabbable: boolean; onPick: (value: string) => void; width?: number }) {
   return (
     <button
       type="button"
@@ -270,9 +298,22 @@ function NamedDisc({ item, on, tabbable, onPick, width }: { item: PickItem; on: 
   );
 }
 
+/** A phone's form name, opening all of them: the strip is a long swipe with many. */
+export function AllPicksButton({ children, ...picker }: PickerProps & { children: React.ReactNode }) {
+  return (
+    <PickAll {...picker} phone>
+      <button type="button" aria-label={picker.label} className="-my-1.5 inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg px-2 outline-none transition-colors active:bg-white/5 focus-visible:ring-2 focus-visible:ring-gold/60">
+        {children}
+        <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
+      </button>
+    </PickAll>
+  );
+}
+
 /** All of them at once, in a grid: opened from the strip's name on phones, from "More" in the row. */
-export function PickAll({ items, value, onPick, label, phone, align, children }: PickerProps & { phone: boolean; align?: "start" | "center" | "end"; /** the button that opens it */ children: React.ReactElement }) {
+export function PickAll({ items, value, onPick, label, phone, align, custom, children }: PickerProps & { phone: boolean; align?: "start" | "center" | "end"; /** the button that opens it */ children: React.ReactElement }) {
   const [open, setOpen] = useState(false);
+  const [making, setMaking] = useState(false);
   const pick = (v: string) => {
     setOpen(false);
     onPick(v);
@@ -280,12 +321,48 @@ export function PickAll({ items, value, onPick, label, phone, align, children }:
   const named = items.filter((x) => x.value !== "");
   const tabbable = named.some((x) => x.value === value) ? value : named[0]?.value;
   return (
-    <Panel phone={phone} open={open} onOpenChange={setOpen} title={label} trigger={children} align={align} className="w-[27rem] p-4">
+    <Panel
+      phone={phone}
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setMaking(false);
+      }}
+      title={making && custom ? custom.label : label}
+      trigger={children}
+      align={align}
+      className={cn("p-4", making ? "w-[35rem]" : "w-[27rem]")}
+    >
+      {making && custom ? (
+        // as tall as there's room for: the colours stay, only the icons scroll
+        <div className={cn(!phone && "flex h-[min(25rem,calc(var(--radix-popover-content-available-height)-2.25rem))] flex-col")}>
+          <button type="button" onClick={() => setMaking(false)} className="-ml-2 mb-3 inline-flex h-9 shrink-0 items-center gap-1 self-start rounded-[10px] pl-1.5 pr-3 text-sm text-ink-2 outline-none transition-colors hover:bg-white/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60">
+            <ChevronLeft className="h-[17px] w-[17px]" /> {label}
+          </button>
+          <div className={cn(!phone && "min-h-0 flex-1")}>{custom.panel}</div>
+        </div>
+      ) : (
       <div role="radiogroup" aria-label={label} onKeyDown={(e) => arrowKeys(e, named, value, (v) => onPick(v))} className={cn("grid gap-y-4 pt-1.5", phone ? "grid-cols-4" : "grid-cols-5")}>
         {named.map((item) => (
           <NamedDisc key={item.value} item={item} on={item.value === value} tabbable={item.value === tabbable} onPick={pick} />
         ))}
+        {custom && (
+          <button
+            type="button"
+            onClick={(e) => {
+              setMaking(true);
+              // the list may have been scrolled down to it
+              e.currentTarget.closest(".overflow-y-auto")?.scrollTo({ top: 0 });
+            }}
+            className="group/pick flex flex-col items-center gap-2.5 rounded-xl text-center text-ink-2 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60">
+            <span className="grid h-12 w-12 place-items-center rounded-full border border-dashed border-white/30 text-gold transition-[border-color,translate] duration-300 group-hover/pick:-translate-y-0.5 group-hover/pick:border-gold/60">
+              <Palette className="h-5 w-5" />
+            </span>
+            <span className="px-0.5 text-[11.5px] leading-tight">{custom.label}</span>
+          </button>
+        )}
       </div>
+      )}
     </Panel>
   );
 }

@@ -9,18 +9,44 @@ import { cn } from "@/lib/utils";
 
 export type EntryKind = "expense" | "in";
 
-/**
- * What's being entered, at the top of the add sheet: Gelbien's coin between the two sides. Picking the
- * other one tosses it, and it lands on its other face: gold for an expense, mint for money in.
- */
+/** The second face of a coin that isn't about money in (that one is mint) */
+export const LILAC = "#aab4ff";
+
+export interface CoinSide<T extends string> {
+  value: T;
+  label: string;
+  icon: LucideIcon;
+  color: string;
+}
+
+/** An expense or money in: gold, or mint. */
 export function EntrySwitch({ value, onChange }: { value: EntryKind; onChange: (v: EntryKind) => void }) {
   const { t } = useI18n();
+  return (
+    <CoinSwitch
+      label={t("in.tab.label")}
+      value={value}
+      onChange={onChange}
+      sides={[
+        { value: "expense", label: t("in.tab.expense"), icon: ShoppingBag, color: BRAND.gold },
+        { value: "in", label: t("in.tab.in"), icon: Gift, color: "#7ff5e0" },
+      ]}
+    />
+  );
+}
+
+/**
+ * Which of two things is being entered, at the top of its form: Gelbien's coin between the two sides.
+ * Picking the other one tosses it, and it lands on its other face.
+ */
+export function CoinSwitch<T extends string>({ sides, value, onChange, label }: { sides: [CoinSide<T>, CoinSide<T>]; value: T; onChange: (v: T) => void; label: string }) {
   const reduce = useReducedMotion();
   const coin = useRef<HTMLSpanElement>(null);
+  const [first, second] = sides;
   // always turning the same way: a turn and a half each time, which shows the other face
-  const [angle, setAngle] = useState(value === "in" ? 180 : 0);
+  const [angle, setAngle] = useState(value === second.value ? 180 : 0);
 
-  const pick = (v: EntryKind) => {
+  const pick = (v: T) => {
     if (v === value) return;
     setAngle((a) => a + (reduce ? 180 : 540));
     if (!reduce)
@@ -31,33 +57,33 @@ export function EntrySwitch({ value, onChange }: { value: EntryKind; onChange: (
     onChange(v);
   };
 
-  const side = (v: EntryKind) => (
+  const side = ({ value: v, label }: CoinSide<T>) => (
     <button
       type="button"
       role="radio"
       aria-checked={v === value}
       onClick={() => pick(v)}
       className={cn(
-        "h-11 min-w-0 truncate rounded-lg px-1 text-[15px] font-medium max-[359px]:px-0 max-[359px]:text-sm outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-gold/60 sm:text-base",
-        v === "expense" ? "text-right" : "text-left",
+        "h-11 min-w-0 truncate rounded-lg px-1 text-[15px] font-medium max-[379px]:px-0 max-[379px]:text-sm max-[339px]:text-[13px] outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-gold/60 sm:text-base",
+        v === first.value ? "text-right" : "text-left",
         v === value ? "text-ink" : "text-ink-3 hover:text-ink-2",
       )}
     >
-      {t(`in.tab.${v}`)}
+      {label}
     </button>
   );
 
   return (
-    <div role="radiogroup" aria-label={t("in.tab.label")} className="mx-auto grid w-full max-w-72 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 max-[359px]:gap-1.5">
-      {side("expense")}
+    <div role="radiogroup" aria-label={label} className="mx-auto grid w-full max-w-72 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 max-[379px]:gap-1.5">
+      {side(first)}
       {/* the coin itself can be tapped too; the two sides already say it to a keyboard or screen reader */}
-      <span ref={coin} aria-hidden onClick={() => pick(value === "in" ? "expense" : "in")} className="relative z-10 block h-[58px] w-[58px] cursor-pointer [perspective:480px]">
+      <span ref={coin} aria-hidden onClick={() => pick(value === second.value ? first.value : second.value)} className="relative z-10 block h-[58px] w-[58px] cursor-pointer [perspective:480px]">
         <span className="block h-full w-full transition-transform duration-[620ms] ease-[cubic-bezier(0.3,0.1,0.2,1)] [transform-style:preserve-3d] motion-reduce:transition-none" style={{ transform: `rotateY(${angle}deg)` }}>
-          <Face color={BRAND.gold} icon={ShoppingBag} up={value === "expense"} />
-          <Face color="#7ff5e0" icon={Gift} up={value === "in"} back />
+          <Face color={first.color} icon={first.icon} up={value === first.value} />
+          <Face color={second.color} icon={second.icon} up={value === second.value} back />
         </span>
       </span>
-      {side("in")}
+      {side(second)}
     </div>
   );
 }

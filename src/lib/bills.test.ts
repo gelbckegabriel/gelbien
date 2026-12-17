@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, paidBy, upcomingBills } from "./bills";
+import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, paidBy, upcomingBills, withCycle, yearAhead } from "./bills";
 import { defaultSettings } from "./defaults";
 import type { Subscription, Transaction } from "./types";
 
@@ -199,5 +199,46 @@ describe("monthCharges", () => {
     expect(monthCharges({ subscriptions: [weekly], transactions: [first] }, "2026-10").get("w")?.date).toBe("2026-10-08");
     const all = ["2026-10-01", "2026-10-08", "2026-10-15", "2026-10-22", "2026-10-29"].map((date) => tx({ billId: "w", date }));
     expect(monthCharges({ subscriptions: [weekly], transactions: all }, "2026-10").get("w")).toMatchObject({ date: "2026-10-29", paid: all[4] });
+  });
+});
+
+describe("yearAhead", () => {
+  it("has a monthly one every month, from this one while it's still to come", () => {
+    const y = yearAhead(sub({}), [], "2026-12-16");
+    expect(y.months[0]).toEqual({ month: "2026-12", charges: 1, paid: false });
+    expect([y.charges, y.total, y.next]).toEqual([12, 227.88, "2026-12-18"]);
+  });
+  it("starts next month once this month's day has gone by", () => {
+    const y = yearAhead(sub({ billingDay: 1 }), [], "2026-12-16");
+    expect([y.months[0].month, y.charges, y.next]).toEqual(["2027-01", 12, "2027-01-01"]);
+  });
+  it("shows this month's as paid when it was logged, and the next one after it", () => {
+    const y = yearAhead(sub({ billingDay: 1 }), [tx({ date: "2026-12-01", billId: "s1" })], "2026-12-16");
+    expect([y.months[0].month, y.months[0].paid, y.charges, y.next]).toEqual(["2026-12", true, 12, "2027-01-01"]);
+  });
+  it("steps longer cycles from their known date, and counts weekly ones", () => {
+    const annual = yearAhead(sub({ cycle: "annual", billingDay: null, nextCharge: "2027-03-10" }), [], "2026-12-16");
+    expect([annual.charges, annual.months.filter((m) => m.charges).map((m) => m.month)]).toEqual([1, ["2027-03"]]);
+    expect(yearAhead(sub({ cycle: "weekly", billingDay: null, nextCharge: "2027-01-04" }), [], "2026-12-16").months[1].charges).toBeGreaterThan(3);
+  });
+  it("charges a trial once it ends, and nothing while paused", () => {
+    expect(yearAhead(sub({ status: "trial", trialEnd: "2027-02-01" }), [], "2026-12-16")).toMatchObject({ charges: 11, next: "2027-02-18" });
+    expect(yearAhead(sub({ status: "paused" }), [], "2026-12-16")).toMatchObject({ charges: 0, total: 0, next: null });
+  });
+  it("still has twelve when nobody said the day, but no next date", () => {
+    expect(yearAhead(sub({ billingDay: null }), [], "2026-12-16")).toMatchObject({ charges: 12, next: null });
+  });
+  it("knows nothing of a longer cycle without a date", () => {
+    expect(yearAhead(sub({ cycle: "quarterly", billingDay: null }), [], "2026-12-16")).toMatchObject({ charges: 0, next: null });
+  });
+});
+
+describe("withCycle", () => {
+  it("takes the date of a longer cycle from the day, and the day back from the date", () => {
+    expect(withCycle(sub({ billingDay: 18 }), "annual", "2026-12-16").nextCharge).toBe("2026-12-18");
+    expect(withCycle(sub({ cycle: "annual", billingDay: null, nextCharge: "2027-03-10" }), "monthly").billingDay).toBe(10);
+  });
+  it("leaves what's already there alone", () => {
+    expect(withCycle(sub({ billingDay: 18, nextCharge: "2027-03-10" }), "annual", "2026-12-16").nextCharge).toBe("2027-03-10");
   });
 });

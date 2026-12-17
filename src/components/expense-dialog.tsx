@@ -1,8 +1,7 @@
 "use client";
 
-import { AlertTriangle, Ban, CalendarRange, Camera, ChevronDown, Lock, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { AlertTriangle, Ban, CalendarRange, Camera, Lock, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { friendlyAiError, parseReceipt, RECEIPT_FIELDS, type ReceiptField } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
@@ -18,7 +17,6 @@ import { useI18n } from "@/lib/i18n";
 import { newItem, newPart, overTotal, partTotal, sumOfParts, withoutPart, withRest, type SplitPart, type SplitTotal } from "@/lib/split";
 import { CYCLES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { useMediaQuery } from "@/lib/use-media";
 import { cn, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 import { PRIORITY_COLORS } from "./charts/kit";
 import { AmountField } from "./entry/amount";
@@ -26,7 +24,8 @@ import { DateField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
 import { Detail, Extras, type Extra } from "./entry/extras";
 import { MoneyInTicket, moneyInDraft, type MoneyInDraft } from "./entry/money-in";
-import { PickAll, PickRow, PickStrip, type PickItem, type StripHandle } from "./entry/picker";
+import { useEntryLayout } from "./entry/layout";
+import { AllPicksButton, PickRow, PickStrip, useSettled, type PickItem, type StripHandle } from "./entry/picker";
 import { AddReceipt, ReceiptCard, type ReceiptNote } from "./entry/receipt";
 import { SplitParts } from "./entry/split-parts";
 import { NO_TINT, SaveButton, Ticket } from "./entry/ticket";
@@ -111,6 +110,12 @@ function initialForm(ds: Dataset, editing: Transaction | null): FormState {
     notes: "",
     receiptUrl: "",
   };
+}
+
+/** What a part of a split purchase keeps from how it was saved: the form has one priority and type for all of them */
+function keptPart(was: Transaction | undefined, touched: ReadonlySet<keyof FormState>): Partial<Pick<Transaction, "priority" | "type">> {
+  if (!was) return {};
+  return { ...(touched.has("priority") ? {} : { priority: was.priority }), ...(touched.has("type") ? {} : { type: was.type }) };
 }
 
 /** Most common priority/type the user picked for a category before. */
@@ -230,10 +235,7 @@ function ExpenseForm({
   const amountRef = useRef<HTMLInputElement>(null);
   const strip = useRef<StripHandle>(null);
   const top = useRef<HTMLDivElement>(null);
-  // The ticket on its side, with a stub. Narrower, it hangs like a till receipt; its categories are on a strip
-  // to swipe where there are fingers to do it, else all in view.
-  const wide = useMediaQuery("(min-width: 900px)");
-  const swipe = useMediaQuery("(max-width: 639px), (max-width: 899px) and (pointer: coarse)");
+  const { wide, swipe } = useEntryLayout();
 
   const categories = useMemo(() => ds.categories.filter((c) => !c.archived || c.name === picked.category), [ds.categories, picked.category]);
   const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
@@ -672,6 +674,8 @@ function ExpenseForm({
     const txs: Transaction[] = parts
       ? parts.map((p) => ({
           ...base,
+          // one that was already there keeps its own, unless it was changed here for all of them
+          ...keptPart(loaded?.find((x) => x.id === p.txId), touched.current),
           id: p.txId ?? uid("t"),
           category: p.category,
           subcategory: p.subcategory,
@@ -732,18 +736,7 @@ function ExpenseForm({
     else onClose();
   };
 
-  // Saved while the strip is still gliding: what it's on counts, so that's picked first.
-  const latestSave = useRef(save);
-  useLayoutEffect(() => {
-    latestSave.current = save;
-  });
-  const onSave = (another: boolean) => {
-    let picked = false;
-    flushSync(() => {
-      picked = strip.current?.settle() ?? false;
-    });
-    void (picked ? latestSave.current : save)(another);
-  };
+  const onSave = useSettled(strip, save);
 
   const remove = () => {
     if (inMode) return removeIn();
@@ -938,12 +931,9 @@ function ExpenseForm({
             nameButton={
               swipe
                 ? (name) => (
-                    <PickAll {...picker} label={t("form.allCategories")} phone>
-                      <button type="button" aria-label={t("form.allCategories")} className="-my-1.5 inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg px-2 outline-none transition-colors active:bg-white/5 focus-visible:ring-2 focus-visible:ring-gold/60">
-                        {name}
-                        <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
-                      </button>
-                    </PickAll>
+                    <AllPicksButton {...picker} label={t("form.allCategories")}>
+                      {name}
+                    </AllPicksButton>
                   )
                 : undefined
             }

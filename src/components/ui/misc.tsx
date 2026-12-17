@@ -38,8 +38,8 @@ export function moneyTextWidth(text: string): number {
  * A font size that fits `text` across its container (the nearest `@container`), up to `max`:
  * exact amounts get smaller in a narrow box instead of being cut off.
  */
-export function fitFont(text: string, max: string): string {
-  return `min(${max}, ${(100 / (Math.max(2, moneyTextWidth(text)) * 1.04)).toFixed(2)}cqw)`;
+export function fitFont(text: string, max: string, /** how much of the box it may take */ share = 1): string {
+  return `min(${max}, ${((100 * share) / (Math.max(2, moneyTextWidth(text)) * 1.04)).toFixed(2)}cqw)`;
 }
 
 export function AnimatedNumber({
