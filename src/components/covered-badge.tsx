@@ -36,6 +36,7 @@ export function CoveredBadge({
   badgeClassName,
   labelClassName,
   iconClassName,
+  children,
 }: {
   category: string;
   month: string;
@@ -48,6 +49,8 @@ export function CoveredBadge({
   /** where the word gives way to the icon, when there's little room */
   labelClassName?: string;
   iconClassName?: string;
+  /** instead of the badge: words of its own to point at */
+  children?: React.ReactNode;
 }) {
   const { t, f } = useI18n();
   const [open, setOpen] = useState(false);
@@ -74,12 +77,14 @@ export function CoveredBadge({
           if (hovering.current) e.preventDefault();
         }}
         // a finger-sized target around a small badge
-        className="relative z-10 flex shrink-0 cursor-help rounded-full outline-none after:absolute after:-inset-2.5 after:content-[''] focus-visible:ring-2 focus-visible:ring-gold/60"
+        className={cn("relative z-10 flex cursor-help outline-none after:absolute after:content-[''] focus-visible:ring-2 focus-visible:ring-gold/60", children ? "max-w-full rounded-md text-left after:-inset-x-1 after:-bottom-1.5 after:top-0" : "shrink-0 rounded-full after:-inset-2.5")}
       >
-        <Badge tone="extra" className={badgeClassName}>
-          <Gift className={cn("h-3 w-3", iconClassName)} aria-hidden />
-          <span className={labelClassName}>{t("budget.covered")}</span>
-        </Badge>
+        {children ?? (
+          <Badge tone="extra" className={badgeClassName}>
+            <Gift className={cn("h-3 w-3", iconClassName)} aria-hidden />
+            <span className={labelClassName}>{t("budget.covered")}</span>
+          </Badge>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

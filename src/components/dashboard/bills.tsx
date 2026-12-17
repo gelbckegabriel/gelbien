@@ -52,7 +52,7 @@ const useSkipped = create<{ keys: ReadonlySet<string>; skip: (key: string) => vo
 export const useSkippedBills = () => useSkipped((s) => s.keys);
 
 /** Logs charges as paid in one write (not one queued save per bill), with an undo. `paidOn`: paid ahead of the charge (see billTransaction). */
-function usePayBills(ds: Dataset) {
+export function usePayBills(ds: Dataset) {
   const { t, f } = useI18n();
   const mutate = useMutate();
   return (charges: BillCharge[], paidOn?: string) => {
@@ -67,28 +67,12 @@ function usePayBills(ds: Dataset) {
   };
 }
 
-/**
- * The ✓ beside a bill's charge. Not logged yet: logs it (dated today when paid ahead of the charge).
- * Logged: green, and on hover a red ✗ that deletes that expense, after a confirm.
- */
-export function BillCheck({ ds, charge, className }: { ds: Dataset; charge: LoggedCharge; className?: string }) {
+/** Takes a logged charge back: deletes the expense that paid it, after a confirm, with an undo. */
+export function useUnpayBill(ds: Dataset) {
   const { t, f } = useI18n();
   const mutate = useMutate();
-  const pay = usePayBills(ds);
-  const { sub, paid } = charge;
-  const base = "group grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
-
-  if (!paid) {
-    const label = t("bills.payEarly", { name: sub.name });
-    return (
-      <button onClick={() => pay([charge], todayISO())} className={cn(base, "border-line text-ink-3 hover:border-good/40 hover:bg-good-soft hover:text-good", className)} aria-label={label} title={label}>
-        <Check className="h-4 w-4" />
-      </button>
-    );
-  }
-
-  const remove = () => {
-    if (!window.confirm(t("bills.unpayConfirm", { name: sub.name, amount: f.money(paid.amount), date: f.dateShort(paid.date) }))) return;
+  return ({ sub, paid }: LoggedCharge) => {
+    if (!paid || !window.confirm(t("bills.unpayConfirm", { name: sub.name, amount: f.money(paid.amount), date: f.dateShort(paid.date) }))) return;
     const parts = paid.group ? ds.transactions.filter((x) => x.group === paid.group) : [];
     let undo: Mutation;
     if (parts.length > 1) {
@@ -102,10 +86,32 @@ export function BillCheck({ ds, charge, className }: { ds: Dataset; charge: Logg
     }
     toast(t("exp.deleted"), { description: `${f.money(paid.amount)} · ${sub.name}`, action: { label: t("common.undo"), onClick: () => mutate.mutate(undo) } });
   };
+}
+
+/**
+ * The ✓ beside a bill's charge. Not logged yet: logs it (dated today when paid ahead of the charge).
+ * Logged: green, and on hover a red ✗ that deletes that expense, after a confirm.
+ */
+export function BillCheck({ ds, charge, className }: { ds: Dataset; charge: LoggedCharge; className?: string }) {
+  const { t, f } = useI18n();
+  const pay = usePayBills(ds);
+  const unpay = useUnpayBill(ds);
+  const { sub, paid } = charge;
+  const base = "group grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60";
+
+  if (!paid) {
+    const label = t("bills.payEarly", { name: sub.name });
+    return (
+      <button onClick={() => pay([charge], todayISO())} className={cn(base, "border-line text-ink-3 hover:border-good/40 hover:bg-good-soft hover:text-good", className)} aria-label={label} title={label}>
+        <Check className="h-4 w-4" />
+      </button>
+    );
+  }
+
   const label = t("bills.unpay", { date: f.dateShort(paid.date) });
   return (
     <button
-      onClick={remove}
+      onClick={() => unpay(charge)}
       className={cn(base, "border-good/40 bg-good-soft text-good hover:border-bad/40 hover:bg-bad-soft hover:text-bad", className)}
       aria-label={`${sub.name}: ${label}`}
       title={label}
@@ -232,7 +238,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
       )}
       {/* installments and loans, in a line: the Budget page's Commitments card has the rest */}
       {plansMonthly > 0 && (
-        <GuardedLink href="/budget#commitments" className="mt-3 flex items-center gap-2 rounded-xl border border-line/70 px-3 py-2 text-xs text-ink-3 transition-colors hover:text-ink">
+        <GuardedLink href="/budget?side=month#plans" className="mt-3 flex items-center gap-2 rounded-xl border border-line/70 px-3 py-2 text-xs text-ink-3 transition-colors hover:text-ink">
           <CalendarRange className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">{t("bills.plansLine", { amount: f.money(plansMonthly) })}</span>→
         </GuardedLink>
@@ -245,7 +251,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
         ) : (
           <span />
         )}
-        <GuardedLink href="/budget" className="text-ink-3 hover:text-ink">
+        <GuardedLink href="/budget?side=month" className="text-ink-3 hover:text-ink">
           {unscheduled > 0 ? t("bills.unscheduled", { count: unscheduled }) : t("bills.manage")} →
         </GuardedLink>
       </div>

@@ -23,7 +23,7 @@ import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
 import { Panel } from "../entry/panel";
 import { SaveButton } from "../entry/ticket";
-import { Tile, TileRow, TILES } from "../entry/tiles";
+import { TakenTile, Tile, TileRow, TILES } from "../entry/tiles";
 import { CoinSwitch, LILAC } from "../entry-switch";
 import { ACCOUNT_TYPE_ICON, ICONS } from "../icons";
 import { termText } from "../plans/kinds";
@@ -73,8 +73,8 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   // money can be in any account but a debt, or something owned (a car)
   const eligible = ds.accounts.filter((a) => goal?.accountIds.includes(a.id) || (!isDebt(a.type) && a.type !== "property" && !a.archived));
   const usedBy = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const g of ds.goals) if (g.id !== goal?.id) for (const id of g.accountIds) m.set(id, g.name);
+    const m = new Map<string, Goal>();
+    for (const g of ds.goals) if (g.id !== goal?.id) for (const id of g.accountIds) m.set(id, g);
     return m;
   }, [ds.goals, goal?.id]);
   const free = eligible.filter((a) => !usedBy.has(a.id));
@@ -257,7 +257,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     return <TextField wide={wide} title={t("plans.f.name")} value={name} placeholder={fallback} onChange={(e) => setName(e.target.value)} maxLength={80} />;
   }
 
-  // the ones other goals use can't be picked: named once, under the ones that can
+  // the ones other goals use can't be picked: last, saying which goal has them
   const elsewhere = eligible.filter((a) => usedBy.has(a.id) && !accountIds.includes(a.id));
   const pickable = eligible.filter((a) => !elsewhere.includes(a));
   // a goal that's already there can go from one to the other here; a new one starts with the coin
@@ -265,7 +265,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     <TileRow
       wide={wide}
       label={t("goals.f.keptIn")}
-      foot={eligible.length === 0 && !goal ? t("goals.f.noAccounts") : elsewhere.length > 0 && `${t("goals.f.elsewhere")} ${elsewhere.map((a) => `${a.name} → ${usedBy.get(a.id)}`).join(", ")}`}
+      foot={eligible.length === 0 && !goal && t("goals.f.noAccounts")}
     >
       {pickable.map((a) => {
         const on = !byHand && accountIds.includes(a.id);
@@ -278,7 +278,6 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
             color={a.color}
             title={a.name}
             note={f.amount(goalCurrent(ds, { accountIds: [a.id], saved: 0 } as unknown as Goal))}
-            beside={!wide}
             onClick={() => {
               setAccountIds((ids) => (byHand ? [a.id] : on ? ids.filter((x) => x !== a.id) : [...ids, a.id]));
               setByHand(false);
@@ -294,7 +293,6 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
           color={LILAC}
           title={t("goals.f.byHand")}
           note={t("goals.f.byHandNote")}
-          beside={!wide}
           onClick={() => {
             if (byHand) return;
             // what the accounts have is where it goes on from
@@ -303,6 +301,10 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
           }}
         />
       )}
+      {elsewhere.map((a) => {
+        const by = usedBy.get(a.id)!;
+        return <TakenTile key={a.id} icon={ACCOUNT_TYPE_ICON[a.type]} color={a.color} title={a.name} by={by} hint={t("goals.f.usedBy", { goal: by.name })} />;
+      })}
     </TileRow>
   );
 

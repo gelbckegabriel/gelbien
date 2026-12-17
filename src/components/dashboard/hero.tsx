@@ -312,7 +312,7 @@ export function Hero({
             </span>
           ) : (
             <span className="inline-flex flex-wrap items-center gap-x-3 text-sm">
-              <Link href="/budget" className="text-gold underline-offset-2 hover:underline">
+              <Link href="/budget?side=plan" className="text-gold underline-offset-2 hover:underline">
                 {t("dash.setBudget")} →
               </Link>
               {heading !== null && <span className="text-ink-3">{t("dash.fc.hero", { amount: f.amount(heading) })}</span>}

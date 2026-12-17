@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { Button } from "./button";
 
 /** Floating bar that appears while a form has unsaved changes. */
-export function SaveBar({ show, label, onSave, onReset }: { show: boolean; label: string; onSave: () => void; onReset: () => void }) {
+export function SaveBar({ show, label, onSave, onReset }: { show: boolean; label: React.ReactNode; onSave: () => void; onReset: () => void }) {
   const { t } = useI18n();
   return (
     <AnimatePresence>

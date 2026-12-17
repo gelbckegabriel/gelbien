@@ -27,6 +27,7 @@ export function CategoryPeek({
   limit,
   committed,
   covered = 0,
+  size,
   className,
 }: {
   ds: Pick<Dataset, "transactions" | "plans" | "settings">;
@@ -38,6 +39,8 @@ export function CategoryPeek({
   committed: number;
   /** what the month's money in paid of its overspending (coverOverspending) */
   covered?: number;
+  /** the icon's */
+  size?: "sm" | "md";
   className?: string;
 }) {
   const { t } = useI18n();
@@ -52,7 +55,7 @@ export function CategoryPeek({
       >
         {/* a little shake on hover says it opens something (the row itself goes to the expenses) */}
         <span className="block group-hover/peek:motion-safe:animate-wiggle">
-          <CategoryIcon icon={category.icon} color={category.color} />
+          <CategoryIcon icon={category.icon} color={category.color} size={size} />
         </span>
       </Popover.Trigger>
       <Popover.Portal>

@@ -310,6 +310,45 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
   };
 }
 
+interface FixedCost {
+  /** day of the month */
+  day: number;
+  amount: number;
+  /** null: an installment or loan payment, kept apart from every category's limit */
+  category: string | null;
+}
+
+/**
+ * What goes out on a day that's known in `month`: bills and loan payments (the day they were paid, or are
+ * due) and fixed costs typed by hand. Once the month is over, a charge nobody logged didn't happen.
+ */
+function fixedCosts(ds: BillsData, month: string, today: string): FixedCost[] {
+  const last = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+  const out: FixedCost[] = [];
+  const counted = new Set<string>();
+  const paysPlan = planPaymentTest(ds.plans);
+  const add = (date: string, amount: number, category: string | null) => out.push({ day: Number(date.slice(8, 10)), amount, category });
+  for (const c of chargesBetween(ds, `${month}-01`, last)) {
+    if (c.paid) {
+      if (monthOf(c.paid.date) === month && !counted.has(c.paid.id)) {
+        counted.add(c.paid.id);
+        add(c.paid.date, c.paid.amount, c.plan || paysPlan(c.paid) ? null : c.paid.category);
+      }
+    } else if (last >= today) {
+      // still to come, or due and not logged yet
+      add(c.date, c.sub.amount, c.plan ? null : c.sub.category);
+    }
+  }
+  // fixed costs and bill payments not matched above (rent typed in as a fixed expense, next month's bill paid early)
+  for (const t of txInMonth(ds.transactions, month)) {
+    if ((t.type === "fixed" || t.billId) && !counted.has(t.id)) {
+      counted.add(t.id);
+      add(t.date, t.amount, paysPlan(t) ? null : t.category);
+    }
+  }
+  return out;
+}
+
 /**
  * Spending on plan, day by day (cumulative; index 0 = day 1): recurring bills and other fixed costs
  * on the day they land, and the rest of each category's limit spread evenly over the month — so rent
@@ -322,38 +361,30 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
 export function expectedPace(ds: BillsData, month: string, budget: Record<string, number>, today = todayISO()): number[] {
   const days = daysInMonth(month);
   if (Object.values(budget).reduce((a, b) => a + Math.max(0, b), 0) <= 0) return [];
-  const last = `${month}-${String(days).padStart(2, "0")}`;
   const steps = new Array<number>(days).fill(0);
   const fixedBy = new Map<string, number>();
-  const counted = new Set<string>();
-  const paysPlan = planPaymentTest(ds.plans);
-  // not a category name anyone could type: plan payments are kept apart from every category's limit
-  const PLANS = "\u0000plans";
-  const add = (date: string, amount: number, category: string) => {
-    steps[Number(date.slice(8, 10)) - 1] += amount;
-    fixedBy.set(category, (fixedBy.get(category) ?? 0) + amount);
-  };
-  for (const c of chargesBetween(ds, `${month}-01`, last)) {
-    if (c.paid) {
-      if (monthOf(c.paid.date) === month && !counted.has(c.paid.id)) {
-        counted.add(c.paid.id);
-        add(c.paid.date, c.paid.amount, c.plan || paysPlan(c.paid) ? PLANS : c.paid.category);
-      }
-    } else if (last >= today) {
-      // still to come, or due and not logged yet — once the month is over, a charge nobody logged didn't happen
-      add(c.date, c.sub.amount, c.plan ? PLANS : c.sub.category);
-    }
-  }
-  // fixed costs and bill payments not matched above (rent typed in as a fixed expense, next month's bill paid early)
-  for (const t of txInMonth(ds.transactions, month)) {
-    if ((t.type === "fixed" || t.billId) && !counted.has(t.id)) {
-      counted.add(t.id);
-      add(t.date, t.amount, paysPlan(t) ? PLANS : t.category);
-    }
+  for (const c of fixedCosts(ds, month, today)) {
+    steps[c.day - 1] += c.amount;
+    if (c.category !== null) fixedBy.set(c.category, (fixedBy.get(c.category) ?? 0) + c.amount);
   }
   const even = Object.entries(budget).reduce((a, [category, limit]) => a + Math.max(0, limit - Math.max(0, fixedBy.get(category) ?? 0)), 0) / days;
   let run = 0;
   return steps.map((step) => round2((run += step + even)));
+}
+
+/** expectedPace by category: what each limit would have seen spent by `day` (its bills on their day, the rest spread evenly). */
+export function categoryPace(ds: BillsData, month: string, budget: Record<string, number>, day: number, today = todayISO()): Map<string, number> {
+  const days = daysInMonth(month);
+  const costs = fixedCosts(ds, month, today);
+  return new Map(
+    Object.entries(budget)
+      .filter(([, limit]) => limit > 0)
+      .map(([category, limit]) => {
+        const own = costs.filter((c) => c.category === category);
+        const rest = Math.max(0, limit - Math.max(0, sum(own, (c) => c.amount)));
+        return [category, round2(sum(own.filter((c) => c.day <= day), (c) => c.amount) + (rest / days) * day)];
+      }),
+  );
 }
 
 /** Cumulative spend by day vs. the planned pace (see expectedPace), plus last month for context. */

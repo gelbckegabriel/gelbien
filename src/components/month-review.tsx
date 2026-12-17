@@ -58,7 +58,7 @@ function Review({ ds, month, open, onClose }: { ds: Dataset; month: string; open
           <Button variant="ghost" onClick={() => go("/expenses", month)}>
             {t("review.seeExpenses")}
           </Button>
-          <Button variant="primary" onClick={() => go("/budget", next)}>
+          <Button variant="primary" onClick={() => go("/budget?side=plan", next)}>
             {t("review.planNext", { month: f.monthName(next) })}
           </Button>
         </div>
@@ -163,7 +163,7 @@ function Suggestions({ r, go }: { r: MonthReview; go: (href: string, month: stri
   const { t, f } = useI18n();
   const next = addMonths(r.month, 1);
   const perMonth = (n: number) => t("budget.subs.perMonth", { amount: f.amount(n) });
-  const adjust = { label: t("review.a.budget", { month: f.monthName(next) }), run: () => go("/budget", next) };
+  const adjust = { label: t("review.a.budget", { month: f.monthName(next) }), run: () => go("/budget?side=plan", next) };
 
   const content = (s: Suggestion): { title: string; body: string; action?: { label: string; run: () => void } } => {
     switch (s.kind) {
@@ -197,7 +197,7 @@ function Suggestions({ r, go }: { r: MonthReview; go: (href: string, month: stri
         return {
           title: t("review.s.subs.title"),
           body: t("review.s.subs.body", { names: s.names.join(", "), monthly: perMonth(s.monthly), yearly: f.amount(s.monthly * 12) }),
-          action: { label: t("review.a.recurring"), run: () => go("/budget", r.month) },
+          action: { label: t("review.a.recurring"), run: () => go("/budget?side=month", r.month) },
         };
       case "superfluous":
         return {

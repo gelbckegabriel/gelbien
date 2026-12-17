@@ -53,7 +53,7 @@ export function PlanCard({ ds }: { ds: Dataset }) {
           <PlanHeadline label={t("goals.plan.allocated")} value={allocated} />
           <p className="mt-1 text-[13px] text-ink-3">
             {t("goals.plan.noIncome")}{" "}
-            <GuardedLink href="/budget" className="text-gold hover:underline">
+            <GuardedLink href="/budget?side=plan" className="text-gold hover:underline">
               {t("nav.budget")} →
             </GuardedLink>
           </p>
