@@ -1,14 +1,13 @@
 "use client";
 
 import { CalendarClock, ClipboardCheck, Gauge, Gift, PiggyBank, Receipt } from "lucide-react";
-import { motion } from "motion/react";
 import type { BillCharge } from "@/lib/bills";
 import type { MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { cn, round2 } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { fadeUp } from "../ui/card";
+import { RiseSection } from "../ui/card";
 import { FactIcon } from "../ui/fact-line";
 import { AnimatedNumber, Badge, fitFont } from "../ui/misc";
 import { Ink, tightStripes } from "./ink";
@@ -157,7 +156,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
     });
 
   return (
-    <motion.section variants={fadeUp} className="relative isolate overflow-hidden rounded-[1.375rem] bg-surface @container">
+    <RiseSection className="relative isolate overflow-hidden rounded-[1.375rem] bg-surface @container">
       <div className="relative overflow-hidden">
         {compare && <Ink color="var(--color-good)" billColor="var(--color-gold)" limit={planned} spent={spent} bills={bills} line={4} />}
         <div className="relative px-5 pb-5 pt-5 @[44rem]:px-6">
@@ -238,6 +237,6 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
           </button>
         </div>
       )}
-    </motion.section>
+    </RiseSection>
   );
 }

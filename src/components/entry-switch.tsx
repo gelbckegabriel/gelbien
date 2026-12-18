@@ -2,7 +2,7 @@
 
 import { Gift, ShoppingBag, type LucideIcon } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BRAND, MARK } from "@/lib/brand";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,8 @@ export function EntrySwitch({ value, onChange }: { value: EntryKind; onChange: (
 
 /**
  * Which of two things is being entered, at the top of its form: Gelbien's coin between the two sides.
- * Picking the other one tosses it, and it lands on its other face.
+ * Picking the other one tosses it, and it lands on its other face. It follows `value` however that changes:
+ * tapped here, or turned by the page itself (after saving, from a link).
  */
 export function CoinSwitch<T extends string>({ sides, value, onChange, label }: { sides: [CoinSide<T>, CoinSide<T>]; value: T; onChange: (v: T) => void; label: string }) {
   const reduce = useReducedMotion();
@@ -45,16 +46,26 @@ export function CoinSwitch<T extends string>({ sides, value, onChange, label }: 
   const [first, second] = sides;
   // always turning the same way: a turn and a half each time, which shows the other face
   const [angle, setAngle] = useState(value === second.value ? 180 : 0);
-
-  const pick = (v: T) => {
-    if (v === value) return;
+  // the side it's turned to: a new value turns it, wherever that came from
+  const [turnedTo, setTurnedTo] = useState(value);
+  if (turnedTo !== value) {
+    setTurnedTo(value);
     setAngle((a) => a + (reduce ? 180 : 540));
+  }
+  // …and tosses it up as it turns: only for a new value (not when it first shows, or when the page comes back)
+  const tossedFor = useRef(value);
+  useEffect(() => {
+    if (tossedFor.current === value) return;
+    tossedFor.current = value;
     if (!reduce)
       coin.current?.animate([{ transform: "translateY(0)" }, { transform: "translateY(-20px) scale(1.12)", offset: 0.42 }, { transform: "translateY(2px)", offset: 0.86 }, { transform: "translateY(0)" }], {
         duration: 620,
         easing: "cubic-bezier(0.33, 0, 0.3, 1)",
       });
-    onChange(v);
+  }, [value, reduce]);
+
+  const pick = (v: T) => {
+    if (v !== value) onChange(v);
   };
 
   const side = ({ value: v, label }: CoinSide<T>) => (

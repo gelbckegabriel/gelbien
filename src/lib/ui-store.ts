@@ -52,6 +52,9 @@ interface UiState {
   openTour: () => void;
   setTourStep: (step: number) => void;
   closeTour: () => void;
+  /** A tab tapped again while its page is on screen: pages that have a way back to their start take it */
+  again: { href: string; n: number };
+  tapAgain: (href: string) => void;
   /** View choices that stick in this browser, by control (useView): a list's order, a chart shown as a table… */
   views: Record<string, string>;
   setView: (key: string, value: string) => void;
@@ -90,6 +93,8 @@ export const useUi = create<UiState>()(
       openTour: () => set({ tour: { open: true, step: 0 } }),
       setTourStep: (step) => set((s) => ({ tour: { ...s.tour, step } })),
       closeTour: () => set((s) => ({ tour: { ...s.tour, open: false } })),
+      again: { href: "", n: 0 },
+      tapAgain: (href) => set((s) => ({ again: { href, n: s.again.n + 1 } })),
       views: {},
       setView: (key, value) => set((s) => ({ views: { ...s.views, [key]: value } })),
     }),

@@ -1,15 +1,14 @@
 "use client";
 
 import { Copy, PiggyBank, Receipt, RotateCcw, Wand2 } from "lucide-react";
-import { motion } from "motion/react";
-import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset } from "@/lib/types";
 import { cn, parseAmount, round2 } from "@/lib/utils";
 import { CategoryPeek } from "../category-peek";
 import { LILAC } from "../entry-switch";
 import { Button } from "../ui/button";
-import { fadeUp } from "../ui/card";
+import { RiseSection } from "../ui/card";
+import { PathAmount } from "../entry/path";
 import { MoneyInput, Segmented } from "../ui/form";
 import { AnimatedNumber } from "../ui/misc";
 import { Ink } from "./ink";
@@ -58,7 +57,7 @@ export function PlanTicket(p: PlanTicketProps) {
   const { t, f } = useI18n();
   const { ds, month, draft, setDraft, dirty } = p;
   return (
-    <motion.section variants={fadeUp} className="lg:flex" style={{ ["--entry-tint" as string]: LILAC }}>
+    <RiseSection className="lg:flex" style={{ ["--entry-tint" as string]: LILAC }}>
       <div className="ticket-edge min-w-0 flex-1 rounded-t-[22px] bg-ticket px-3 pb-2 pt-4 sm:px-5 lg:rounded-l-[22px] lg:rounded-tr-none lg:pb-5">
         <div className="mb-3.5 flex flex-wrap items-center gap-x-2 gap-y-2.5 px-1">
           <h2 className="mr-auto text-lg font-semibold tracking-tight text-ink">{t("budget.plan.title")}</h2>
@@ -164,7 +163,7 @@ export function PlanTicket(p: PlanTicketProps) {
           </div>
         </div>
       </div>
-    </motion.section>
+    </RiseSection>
   );
 }
 
@@ -179,19 +178,29 @@ function PlanPath({ draft, setDraft, planned, commitments }: PlanTicketProps) {
     {
       key: "net",
       dot: <span className="h-[13px] w-[13px] rounded-full border-[2.5px] border-[var(--entry-tint)]" />,
-      label: <label htmlFor="income-net">{t("dash.kpi.income")}</label>,
+      label: t("dash.kpi.income"),
       body: (
         <>
-          <FigureInput id="income-net" value={draft.net} onChange={(v) => setDraft((d) => ({ ...d, net: v }))} className="h-11 text-xl font-semibold tracking-tight text-good" />
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
-            <label htmlFor="income-gross" className="shrink-0">
-              {t("budget.plan.beforeTaxes")}
-            </label>
-            <div className="min-w-[6.75rem] flex-1">
-              <FigureInput id="income-gross" value={draft.gross} onChange={(v) => setDraft((d) => ({ ...d, gross: v }))} className="h-9 text-sm font-medium" />
-            </div>
+          {/* typed right where it's read, like the numbers under it */}
+          <div className="text-[22px] font-semibold leading-tight tracking-tight text-good">
+            <PathAmount value={draft.net} onChange={(v) => setDraft((d) => ({ ...d, net: v }))} label={t("dash.kpi.income")} className="-ml-2.5 h-10 bg-good/[0.09] hover:bg-good/[0.15]" />
           </div>
-          {taxes > 0 && <p className="mt-1.5 text-[12.5px] text-ink-3">{t("budget.plan.taxes", { amount: f.amount(taxes), pct: f.pct1(taxes / gross) })}</p>}
+          {/* where it comes from, ruled like a payslip: what's earned, what goes to taxes */}
+          <dl className="mt-3 rounded-[13px] border border-white/[0.12] text-[12.5px] [&>div+div]:border-t [&>div+div]:border-white/[0.12]">
+            <div className="flex min-h-11 items-center justify-between gap-2 py-1 pl-3 pr-1">
+              <dt className="min-w-0 leading-snug text-ink-3">{t("budget.plan.beforeTaxes")}</dt>
+              <dd className="shrink-0 text-sm font-semibold text-ink">
+                <PathAmount value={draft.gross} onChange={(v) => setDraft((d) => ({ ...d, gross: v }))} label={t("budget.plan.beforeTaxes")} className="ml-0 sm:ml-0" />
+              </dd>
+            </div>
+            <div className="flex min-h-11 items-center justify-between gap-2 py-1 pl-3 pr-3.5">
+              <dt className="min-w-0 leading-snug text-ink-3">
+                {t("budget.plan.taxesRow")}
+                {taxes > 0 && <span className="ml-1.5 text-ink-3/70">{f.pct1(taxes / gross)}</span>}
+              </dt>
+              <dd className="tabular shrink-0 text-sm font-semibold text-ink-2">{taxes > 0 ? f.amount(taxes) : "—"}</dd>
+            </div>
+          </dl>
         </>
       ),
     },
@@ -240,27 +249,5 @@ function PlanPath({ draft, setDraft, planned, commitments }: PlanTicketProps) {
         </li>
       ))}
     </ol>
-  );
-}
-
-/** A money field that reads like a figure (5,750) until it's being typed in. */
-function FigureInput({ value, className, ...props }: { id: string; value: string; onChange: (v: string) => void; className?: string }) {
-  const { f } = useI18n();
-  const [typing, setTyping] = useState(false);
-  const amount = parseAmount(value);
-  const shown = useMemo(() => {
-    const cents = Math.round(amount * 100) % 100 === 0 ? 0 : 2;
-    return new Intl.NumberFormat(f.intl, { minimumFractionDigits: cents, maximumFractionDigits: cents }).format(amount);
-  }, [amount, f.intl]);
-  return (
-    <MoneyInput
-      {...props}
-      prefix={f.currencySymbol}
-      value={typing || !amount ? value : shown}
-      onFocus={() => setTyping(true)}
-      onBlur={() => setTyping(false)}
-      placeholder="0.00"
-      className={className}
-    />
   );
 }

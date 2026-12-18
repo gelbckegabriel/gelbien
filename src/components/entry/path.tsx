@@ -97,7 +97,7 @@ export function PathAcross({ path }: { path: PlanPath }) {
 }
 
 /** An amount typed straight on the path: gold when it's what goes in each month */
-export function PathAmount({ value, onChange, label, gold }: { value: string; onChange: (value: string) => void; label: string; gold?: boolean }) {
+export function PathAmount({ value, onChange, label, gold, className }: { value: string; onChange: (value: string) => void; label: string; gold?: boolean; className?: string }) {
   const { f } = useI18n();
   const [typing, setTyping] = useState(false);
   const written = f.amount(Math.max(0, parseAmount(value)));
@@ -107,6 +107,7 @@ export function PathAmount({ value, onChange, label, gold }: { value: string; on
         "relative inline-flex cursor-text items-center rounded-[10px] px-2.5 transition-[background-color,box-shadow] duration-200 focus-within:shadow-[0_0_0_1.5px_var(--color-gold)]",
         gold ? "h-10 bg-gold/[0.12] hover:bg-gold/20 max-sm:h-9" : "h-8 bg-white/[0.05] hover:bg-white/10",
         "sm:-ml-2.5",
+        className,
       )}
     >
       <span aria-hidden className={cn("min-w-[1.5ch] whitespace-pre", typing && "invisible")}>

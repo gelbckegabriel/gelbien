@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { motion } from "motion/react";
 import { Fragment } from "react";
 import type { BudgetRow, BudgetRows } from "@/lib/budget-view";
 import { useI18n } from "@/lib/i18n";
@@ -11,7 +10,7 @@ import { CategoryPeek } from "../category-peek";
 import { CoveredBadge } from "../covered-badge";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
-import { fadeUp } from "../ui/card";
+import { RiseSection } from "../ui/card";
 import { Ink, stripes } from "./ink";
 
 export interface CategoryBarsProps {
@@ -39,19 +38,19 @@ export function CategoryBars(props: CategoryBarsProps) {
   return (
     <>
       {rows.look.length > 0 && (
-        <motion.section variants={fadeUp}>
+        <RiseSection>
           <Heading title={t("budget.look.title")} note={t("budget.look.note")} aside={legend} />
           <Bars {...props} list={rows.look} tall />
-        </motion.section>
+        </RiseSection>
       )}
       {rows.fine.length > 0 && (
-        <motion.section variants={fadeUp}>
+        <RiseSection>
           <Heading title={t("budget.fine.title")} note={t(past ? "budget.fine.notePast" : "budget.fine.note")} aside={rows.look.length === 0 && legend} />
           <Bars {...props} list={rows.fine} />
-        </motion.section>
+        </RiseSection>
       )}
       {(rows.open.length > 0 || rows.empty.length > 0) && (
-        <motion.section variants={fadeUp} className={cn(rows.open.length > 0 ? "" : "!mt-2")}>
+        <RiseSection className={cn(rows.open.length > 0 ? "" : "!mt-2")}>
           {rows.open.length > 0 && (
             <>
               <Heading title={t("budget.open.title")} />
@@ -59,7 +58,7 @@ export function CategoryBars(props: CategoryBarsProps) {
             </>
           )}
           {rows.empty.length > 0 && <NoLimit rows={rows.empty} onPlan={props.onPlan} className={rows.open.length > 0 ? "mt-2" : ""} />}
-        </motion.section>
+        </RiseSection>
       )}
     </>
   );

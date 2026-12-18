@@ -62,6 +62,18 @@ function Expenses() {
     setLimit(PAGE);
   });
 
+  // the Expenses tab tapped again, on this page: back to everything
+  const again = useUi((s) => s.again);
+  const [tappedAgain, setTappedAgain] = useState(again.n);
+  if (tappedAgain !== again.n) {
+    setTappedAgain(again.n);
+    if (again.href === "/expenses") {
+      setQuery("");
+      setPicked(NOTHING_PICKED);
+      setLimit(PAGE);
+    }
+  }
+
   const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
   const list = useMemo(
     () => expenseList(ds.transactions, { month: allTime ? null : month, q, ...picked }),

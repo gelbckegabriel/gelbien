@@ -111,6 +111,7 @@ function introEntrance(intro: number, className: string, after = 120) {
 
 export function Sidebar() {
   const path = usePathname();
+  const tapAgain = useUi((s) => s.tapAgain);
   const { t } = useI18n();
   const { add, icon, burst } = useAddExpense();
   const entrance = introEntrance(useIntroDelay(), "intro-slide");
@@ -136,6 +137,8 @@ export function Sidebar() {
               href={item.href}
               // each page keeps its place (see template)
               scroll={false}
+              // its own page again: back to its start (Expenses drops its filters)
+              onClick={() => active && tapAgain(item.href)}
               className={cn(
                 "relative flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] font-medium transition-colors",
                 active ? "text-ink" : "text-ink-3 hover:bg-white/[0.03] hover:text-ink-2",
@@ -252,6 +255,12 @@ function TabIcon({ icon: Icon, on, still }: { icon: typeof LayoutDashboard; on: 
 export function BottomNav() {
   const path = usePathname();
   const router = useRouter();
+  const tap = useUi((s) => s.tapAgain);
+  // a tab tapped again on its own page: back to its start, without what a link asked for (/expenses?category=…)
+  const tapAgain = (href: string) => {
+    tap(href);
+    if (window.location.search) router.replace(href, { scroll: false });
+  };
   const { t } = useI18n();
   const reduce = useReducedMotion();
   const { add, icon, burst } = useAddExpense();
@@ -370,7 +379,10 @@ export function BottomNav() {
                   return;
                 }
                 sent.current = item.href;
-                if (here && !press.elsewhere) toTop();
+                if (here && !press.elsewhere) {
+                  toTop();
+                  tapAgain(item.href);
+                }
                 else {
                   pending.current = item.href;
                   go(item.href);
@@ -383,6 +395,7 @@ export function BottomNav() {
                 } else if (here) {
                   e.preventDefault();
                   toTop();
+                  tapAgain(item.href);
                 }
               }}
               onNavigate={(e) => {

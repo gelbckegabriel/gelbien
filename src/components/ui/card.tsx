@@ -1,28 +1,52 @@
 "use client";
 
-import { motion, type HTMLMotionProps } from "motion/react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useIntroDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-// Cards cascade onto every page, each rising into place with a soft spring. A whole `transform` (not
-// motion's separate y/scale) so motion hands it to the browser to run on the compositor: smooth even
-// while the page is still rendering, and nothing left behind once it settles.
-export const fadeUp = {
-  hidden: { opacity: 0, transform: "translateY(22px)" },
-  show: { opacity: 1, transform: "none", transition: { type: "spring" as const, stiffness: 300, damping: 26, opacity: { duration: 0.3 } } },
-};
+// Cards cascade onto every page, each rising into place. Each is drawn where it ends up, and the rise is laid
+// over it (Web Animations, filling backwards): an entrance that gets cut short — the page hidden while it runs
+// (pages stay alive behind others), the app sent to the background — ends early instead of leaving a card
+// halfway, out of line with the ones beside it. Opacity and a transform: on the compositor, smooth on a phone.
+const RISE = { from: "translateY(22px)", duration: 560, fade: 300, gap: 60, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)" };
 
-export const stagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.06, delayChildren: 0.06 } },
-};
+/** The cascade cards rise in: when it started, and the next card's place in it */
+const Cascade = createContext<{ started: () => number; intro: number; next: () => number } | null>(null);
 
-export function Card({ className, children, ...props }: HTMLMotionProps<"section">) {
+/**
+ * Rises into place once, the first time it's on screen inside a Stagger: one after another as the page
+ * arrives, at once for one that comes later (drawn once it's in reach). Never again when the page comes back.
+ */
+export function useRise<T extends HTMLElement>() {
+  const cascade = useContext(Cascade);
+  const ref = useRef<T>(null);
+  const risen = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (risen.current || !cascade || !el) return;
+    risen.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const late = performance.now() - cascade.started() > 400;
+    const delay = late ? 0 : cascade.intro + RISE.gap * (1 + Math.min(cascade.next(), 10));
+    el.animate([{ transform: RISE.from }, { transform: "none" }], { duration: RISE.duration, delay, easing: RISE.easing, fill: "backwards" });
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RISE.fade, delay, easing: "ease-out", fill: "backwards" });
+  }, [cascade]);
+  return ref;
+}
+
+export function Card({ className, children, ...props }: React.ComponentProps<"section">) {
+  const ref = useRise<HTMLElement>();
   return (
-    <motion.section variants={fadeUp} className={cn("card relative overflow-hidden p-5", className)} {...props}>
+    <section ref={ref} className={cn("card relative overflow-hidden p-5", className)} {...props}>
       {children}
-    </motion.section>
+    </section>
   );
+}
+
+/** A section of a page that rises in with its cards */
+export function RiseSection(props: React.ComponentProps<"section">) {
+  const ref = useRise<HTMLElement>();
+  return <section ref={ref} {...props} />;
 }
 
 export function CardHeader({
@@ -59,15 +83,22 @@ export function FillGrid({ className, children }: { className?: string; children
   );
 }
 
-/** Page wrapper that staggers its direct Card children in. */
-export function Stagger({ className, children, ...props }: HTMLMotionProps<"div">) {
+/** Page wrapper: the cards in it (anywhere inside) rise in one after another. */
+export function Stagger({ className, children, ...props }: React.ComponentProps<"div">) {
   // the app's first screen holds its cards until the intro opens, then cascades in as it does
   const intro = useIntroDelay();
-  const variants = intro ? { ...stagger, show: { transition: { ...stagger.show.transition, delayChildren: stagger.show.transition.delayChildren + intro / 1000 } } } : stagger;
+  const [cascade] = useState(() => {
+    let at: number | null = null;
+    let count = 0;
+    // when the first card asked: the cascade's start
+    return { started: () => (at ??= performance.now()), intro, next: () => count++ };
+  });
   return (
-    <motion.div variants={variants} initial="hidden" animate="show" className={className} {...props}>
-      {children}
-    </motion.div>
+    <Cascade.Provider value={cascade}>
+      <div className={className} {...props}>
+        {children}
+      </div>
+    </Cascade.Provider>
   );
 }
 
