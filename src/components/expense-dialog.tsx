@@ -255,7 +255,7 @@ function ExpenseForm({
   const lead = split?.[0] ?? form;
   const newBillFrom = (amount: number) =>
     billFromTransaction(
-      { date: isValidISODate(form.date) ? form.date : todayISO(), description: form.description.trim(), merchant: form.merchant.trim(), category: lead.category, subcategory: lead.subcategory, amount, payment: form.payment },
+      { date: isValidISODate(form.date) ? form.date : todayISO(), description: form.description.trim(), merchant: form.merchant.trim(), category: lead.category, subcategory: lead.subcategory, amount, payment: form.payment, priority: form.priority },
       billCycle,
     );
   const billPreview = bill === NEW_BILL ? newBillFrom(0) : null;

@@ -65,7 +65,8 @@ export function CalendarHeatmap({ summary, className }: { summary: MonthSummary;
           ),
         )}
       </div>
-      <div className="mt-4 flex items-center justify-between gap-3 text-xs">
+      {/* at the card's foot, level with the card beside it */}
+      <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs">
         <span className="min-h-5 text-ink-2">
           {hover !== null ? (
             <>

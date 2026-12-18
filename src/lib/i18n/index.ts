@@ -77,6 +77,7 @@ export function makeFormatters(locale: Locale, currency: string) {
   // the space around a range's dash differs by language and browser (thin, which not every font has, or none)
   const evenSpaces = (s: string) => s.replace(/\s*–\s*/g, " – ");
   const weekdayShort = new Intl.DateTimeFormat(intl, { weekday: "short" });
+  const weekdayLong = new Intl.DateTimeFormat(intl, { weekday: "long" });
   const rel = new Intl.RelativeTimeFormat(intl, { numeric: "auto" });
 
   const amount = (n: number) => (Math.round(n * 100) % 100 === 0 ? money0 : money2).format(n);
@@ -117,6 +118,8 @@ export function makeFormatters(locale: Locale, currency: string) {
     /** December 2026, October – December 2026: months as "YYYY-MM" */
     monthRange: (from: string, to: string) => capitalize(evenSpaces(monthLong.formatRange(toDate(`${from}-01`), toDate(`${to}-01`)))),
     weekday: (index: number) => capitalize(weekdayShort.format(new Date(2026, 1, 1 + index))), // 2026-02-01 is a Sunday
+    /** Friday, vendredi (0 = Sunday) */
+    weekdayLong: (index: number) => capitalize(weekdayLong.format(new Date(2026, 1, 1 + index))),
     relative: (isoTimestamp: string) => {
       const diff = (Date.parse(isoTimestamp) - Date.now()) / 1000;
       const abs = Math.abs(diff);

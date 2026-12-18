@@ -489,7 +489,7 @@ export function planBill(p: Plan, pay: PlanPayment, count: number): Subscription
     payment: p.payment,
     status: "active",
     trialEnd: "",
-    worthIt: "yes",
+    priority: "essential",
     notes: "",
     nextCharge: "",
     kind: "bill",

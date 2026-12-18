@@ -8,6 +8,8 @@ import {
   rowToSubscription,
   rowToTransaction,
   rowsToSettings,
+  subscriptionToRow,
+  TAB_KEYS,
 } from "./sheet-schema";
 import type { Dataset } from "./types";
 import { parseAmount } from "./utils";
@@ -34,7 +36,7 @@ describe("sheet schema", () => {
       budgets: [{ month: "default", category: "Groceries", amount: 500 }],
       incomes: [{ month: "default", gross: 6000, net: 4800, note: "" }],
       subscriptions: [
-        { id: "s1", name: "Spotify", category: "Subscriptions", amount: 11.99, cycle: "monthly", billingDay: 5, payment: "Credit", status: "active", trialEnd: "", worthIt: "yes", notes: "", nextCharge: "2026-10-05", kind: "subscription", subcategory: "Music streaming", merchant: "Spotify AB" },
+        { id: "s1", name: "Spotify", category: "Subscriptions", amount: 11.99, cycle: "monthly", billingDay: 5, payment: "Credit", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "2026-10-05", kind: "subscription", subcategory: "Music streaming", merchant: "Spotify AB" },
       ],
       accounts: [
         { id: "a1", name: "HISA", institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0 },
@@ -98,6 +100,21 @@ describe("sheet schema", () => {
     expect(s.paymentStyles).toEqual({});
     const styled = rowsToSettings([["paymentStyles", JSON.stringify({ Pix: { icon: "QrCode", color: "#199e70" } })]], "pt");
     expect(styled.paymentStyles).toEqual({ Pix: { icon: "QrCode", color: "#199e70" } });
+  });
+
+  it("reads a recurring payment's priority, and gives one to rows from before (their old rating, or their logged payments)", () => {
+    const row = (id: string, worth: string, priority = "") => [id, "Gym", "Health", 50, "monthly", 1, "", "active", "", worth, "", "", "subscription", "", "", priority];
+    const ranges = Object.fromEntries(TAB_KEYS.map((k) => [k, []])) as unknown as Parameters<typeof datasetFromRanges>[0];
+    ranges.subscriptions = [row("a", "no"), row("b", "yes"), row("c", "yes", "essential")];
+    ranges.transactions = [["t1", "2026-09-01", "Health", "", "Gym", 50, "", "fixed", "important", "", true, "", "", "", "", "", "b"]];
+    expect(datasetFromRanges(ranges, "en").subscriptions.map((s) => [s.id, s.priority])).toEqual([
+      ["a", "superfluous"],
+      ["b", "important"],
+      ["c", "essential"],
+    ]);
+    // written back: the old column emptied, the priority in its own
+    const back = subscriptionToRow(datasetFromRanges(ranges, "en").subscriptions[0]);
+    expect([back[9], back[15]]).toEqual(["", "superfluous"]);
   });
 
   it("tells bills from subscriptions on rows saved before the kind column", () => {

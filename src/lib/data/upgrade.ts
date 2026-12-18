@@ -7,7 +7,7 @@
  * the interfaces in types.ts, so a new field doesn't compile until it's given one here.
  */
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
-import { defaultSettings, guessKind } from "../defaults";
+import { defaultSettings, guessKind, withPriorities, type LegacySubscription } from "../defaults";
 import type { Dataset } from "../types";
 
 type Collection = { [K in keyof Dataset]: Dataset[K] extends readonly unknown[] ? K : never }[keyof Dataset];
@@ -22,7 +22,7 @@ export const RECORD: Records = {
   budgets: { month: "default", category: "", amount: 0 },
   incomes: { month: "default", gross: 0, net: 0, note: "" },
   subscriptions: {
-    id: "", name: "", category: "", amount: 0, cycle: "monthly", billingDay: null, payment: "", status: "active", trialEnd: "", worthIt: "maybe",
+    id: "", name: "", category: "", amount: 0, cycle: "monthly", billingDay: null, payment: "", status: "active", trialEnd: "", priority: "important",
     notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "",
   },
   accounts: { id: "", name: "", institution: "", type: "other", color: "#6b6a72", archived: false, notes: "", depreciation: 0 },
@@ -55,8 +55,10 @@ function fill<T extends object>(defaults: T, value: Partial<T>): T {
 export function upgradeDataset(stored: Dataset): Dataset {
   const ds = stored as Partial<Dataset>;
   const out = { ...stored };
-  // records from before bills and subscriptions were told apart: guessed from the category
-  const subs = (ds.subscriptions ?? []).map((s) => (s.kind ? s : { ...s, kind: guessKind(s.category ?? "") }));
+  // records from before bills and subscriptions were told apart: guessed from the category; from before
+  // they had a priority: what their payments were logged as
+  const kinded = ((ds.subscriptions ?? []) as LegacySubscription[]).map((s) => (s.kind ? s : { ...s, kind: guessKind(s.category ?? "") }));
+  const subs = withPriorities(kinded, ds.transactions ?? []);
   for (const k of COLLECTIONS) {
     const list = (k === "subscriptions" ? subs : (ds[k] ?? [])) as Partial<Records[typeof k]>[];
     (out as Record<Collection, unknown[]>)[k] = list.map((r) => fill(RECORD[k], r));

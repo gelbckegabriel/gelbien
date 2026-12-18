@@ -49,7 +49,8 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
         />
       }
     >
-      <ul className="grid gap-x-10 gap-y-3.5 @[34rem]:grid-cols-2">
+      {/* in a row taller than the list (the chart beside it), the lines spread out rather than leave a gap at the bottom */}
+      <ul className="grid flex-1 content-between gap-x-10 gap-y-3.5 @[34rem]:grid-cols-2">
         {rows.map((c, i) => (
           // a size container: in a narrow column the status badge shrinks to its icon so the name keeps its room
           <li key={c.name} className="flex items-center gap-3 @container">
@@ -150,9 +151,9 @@ export function PaymentBreakdown({ summary, styles, className }: { summary: Mont
   const max = Math.max(...summary.byPayment.map((p) => p.amount), 1);
   return (
     <ChartCard viewKey="dash.payment" className={className} title={t("dash.payment.title")} table={<DataTable head={["", t("exp.col.amount")]} rows={summary.byPayment.map((p) => [p.name, f.money(p.amount)])} />}>
-      <ul className="space-y-3">
+      <ul className="flex flex-1 flex-col gap-3">
         {summary.byPayment.map((p, i) => (
-          <li key={p.name}>
+          <li key={p.name} className="flex max-h-16 flex-auto flex-col justify-center">
             <div className="mb-1 flex items-center gap-2 text-[13px]">
               <PaymentIcon name={p.name} styles={styles} className="h-6 w-6 rounded-md" />
               <span className="min-w-0 flex-1 truncate text-ink-2">{p.name}</span>
@@ -177,7 +178,7 @@ export function TopExpenses({ summary, ds, className }: { summary: MonthSummary;
   const openExpense = useUi((s) => s.openExpense);
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   return (
-    <Card className={className}>
+    <Card className={cn("flex flex-col", className)}>
       <CardHeader
         title={t("dash.top.title")}
         subtitle={t("dash.top.subtitle")}
@@ -187,11 +188,12 @@ export function TopExpenses({ summary, ds, className }: { summary: MonthSummary;
           </Link>
         }
       />
-      <ol className="-mx-2 space-y-0.5">
+      {/* in a row taller than the list, the lines spread out a little (up to 4rem each) */}
+      <ol className="-mx-2 flex flex-1 flex-col gap-0.5">
         {summary.top.map((tx, i) => {
           const c = cats.get(tx.category);
           return (
-            <motion.li key={tx.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
+            <motion.li key={tx.id} className="flex max-h-16 flex-auto" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
               <button
                 onClick={() => openExpense({ editing: tx })}
                 className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-white/[0.04]"

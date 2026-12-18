@@ -170,7 +170,7 @@ function Row({ ds, row: { sub, charge, state }, looks, lit, onLight }: { ds: Dat
                 : null,
     // monthly is the norm
     sub.cycle !== "monthly" || !(state || sub.trialEnd || sub.nextCharge) ? t(`cycle.${sub.cycle}`) : null,
-    sub.kind === "subscription" && sub.worthIt !== "yes" && state !== "paid" ? `${t("budget.subs.worth")} ${t(`worth.${sub.worthIt}`)}` : null,
+    sub.priority === "superfluous" && state !== "paid" ? t("priority.superfluous") : null,
   ].filter(Boolean);
   const off = sub.status === "paused" || sub.status === "cancelled";
   return (

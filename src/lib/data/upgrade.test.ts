@@ -36,6 +36,8 @@ describe("upgradeDataset", () => {
     expect(ds.transactions[0]).toMatchObject({ amount: 120.5, merchant: "Superstore", group: "", billId: "" });
     // a recurring payment from before bills and subscriptions were told apart: guessed from its category
     expect(ds.subscriptions[0]).toMatchObject({ name: "Netflix", kind: "subscription", subcategory: "", merchant: "", nextCharge: "" });
+    // its "worth it?" rating (maybe) became a priority: nothing logged for it, a subscription is important
+    expect(ds.subscriptions[0].priority).toBe("important");
   });
 
   it("restores the same first-release data from a backup", () => {

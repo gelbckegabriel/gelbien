@@ -3,6 +3,7 @@
 import { Paperclip, Repeat, Split } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useMemo } from "react";
+import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
@@ -147,7 +148,28 @@ const weekday = (date: string, name: (i: number) => string) => {
   return name(new Date(y, m - 1, d).getDay()).replace(".", "");
 };
 
-function Row({ icon, color, title, marks, details, amount, className, onClick }: { icon: string; color: string; title: string; marks?: React.ReactNode; details: string[]; amount: string; className?: string; onClick: () => void }) {
+function Row({
+  icon,
+  color,
+  title,
+  marks,
+  details,
+  amount,
+  dot,
+  className,
+  onClick,
+}: {
+  icon: string;
+  color: string;
+  title: string;
+  marks?: React.ReactNode;
+  details: string[];
+  amount: string;
+  /** the priority's colour, just before the amount */
+  dot?: { color: string; label: string };
+  className?: string;
+  onClick: () => void;
+}) {
   return (
     <button
       onClick={onClick}
@@ -166,6 +188,15 @@ function Row({ icon, color, title, marks, details, amount, className, onClick }:
         <span className="block truncate text-xs leading-4 text-ink-3 xl:text-[13px]">{details.filter((d) => d && d !== title).join(" · ")}</span>
       </span>
       <span className={cn("shrink-0 text-right text-[15px] font-medium tabular-nums text-ink lg:text-sm xl:min-w-28", className)}>{amount}</span>
+      {/* right after the amount, in one column down the list: the same slot, empty for money in */}
+      <span className="-ml-1.5 flex w-2 shrink-0 justify-center" title={dot?.label}>
+        {dot && (
+          <>
+            <span className="h-2 w-2 rounded-full" style={{ background: dot.color }} />
+            <span className="sr-only">{dot.label}</span>
+          </>
+        )}
+      </span>
     </button>
   );
 }
@@ -211,6 +242,8 @@ function ExpenseRow({ txs, date, category }: { txs: Transaction[]; date: string;
       }
       details={split ? [date, txs.map((x) => x.category).join(" + ")] : [date, tx.subcategory || tx.category, tx.merchant]}
       amount={total < 0 ? f.moneySigned(-total) : f.money(total)}
+      // the parts of a split purchase share one priority
+      dot={{ color: PRIORITY_COLORS[tx.priority], label: `${t("form.priority")}: ${t(`priority.${tx.priority}`)}` }}
       className={total < 0 ? "text-good" : undefined}
       onClick={() => openExpense({ editing: tx })}
     />

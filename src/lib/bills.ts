@@ -184,7 +184,8 @@ export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" 
     amount: round2(sub.amount),
     payment: sub.payment || last?.payment || ds.settings.paymentMethods[0] || "",
     type: last?.type ?? "fixed",
-    priority: last?.priority ?? "important",
+    // the bill's own priority; a loan's payment as the last one was logged
+    priority: c.plan ? (last?.priority ?? "important") : sub.priority,
     // the bill's merchant, else the last one's — not the bill's name, which is what it was paid for
     merchant: sub.merchant || last?.merchant || "",
     recurring: true,
@@ -199,7 +200,7 @@ export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" 
 
 /** A new recurring bill for an expense that repeats: charged again every `cycle` from that expense's date. */
 export function billFromTransaction(
-  tx: Pick<Transaction, "date" | "description" | "merchant" | "category" | "subcategory" | "amount" | "payment">,
+  tx: Pick<Transaction, "date" | "description" | "merchant" | "category" | "subcategory" | "amount" | "payment" | "priority">,
   cycle: Cycle,
   today = todayISO(),
 ): Subscription {
@@ -216,7 +217,7 @@ export function billFromTransaction(
     payment: tx.payment,
     status: "active",
     trialEnd: "",
-    worthIt: "yes",
+    priority: tx.priority,
     notes: "",
     kind: guessKind(tx.category),
   };

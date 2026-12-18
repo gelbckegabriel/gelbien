@@ -16,7 +16,7 @@ import type {
   Subscription,
   Transaction,
 } from "./types";
-import { addMonths, currentMonth, daysInMonth, monthOf, monthRange, normalize, round2, sum, todayISO } from "./utils";
+import { addDays, addMonths, currentMonth, daysInMonth, monthOf, monthRange, normalize, round2, sum, todayISO } from "./utils";
 
 export type BudgetStatus = "within" | "attention" | "exact" | "over" | "none";
 
@@ -596,27 +596,113 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
 }
 
 // ---------------------------------------------------------------------------
-// Spending by priority, merchants
+// Your week, where the income goes (dashboard)
 // ---------------------------------------------------------------------------
 
-export interface PriorityMonth extends Record<Priority, number> {
+export interface WeekDay {
+  /** 0 = Sunday */
+  dow: number;
+  /** spent on an average one of these days */
+  avg: number;
+  superfluous: number;
+  /** avg − superfluous */
+  rest: number;
+}
+
+export interface WeekRhythm {
+  from: string;
+  to: string;
+  /** whole weeks the averages cover (rounded down) */
+  weeks: number;
+  days: WeekDay[];
+  /** the weekday with the most spending */
+  priciest: number;
+  /** the weekday with the most superfluous spending, and the one with the least (null without any) */
+  superPeak: number | null;
+  superLow: number | null;
+}
+
+/**
+ * An average day of the week over the `weeks` up to `end` (or from the first expense, if later): day-to-day
+ * spending only, so rent on the 1st doesn't make one weekday look expensive. Null with under two weeks of history.
+ */
+export function weekRhythm(ds: Pick<Dataset, "transactions">, end: string, weeks = 26): WeekRhythm | null {
+  if (!ds.transactions.length) return null;
+  const first = ds.transactions.reduce((m, t) => (t.date < m ? t.date : m), ds.transactions[0].date);
+  const start = addDays(end, -(weeks * 7 - 1));
+  const from = first > start ? first : start;
+  if (from > end) return null;
+  const count = Array.from({ length: 7 }, () => 0);
+  let span = 0;
+  for (let d = from; d <= end; d = addDays(d, 1)) {
+    count[dowOf(d)] += 1;
+    span += 1;
+  }
+  if (span < 14) return null;
+  const total = Array.from({ length: 7 }, () => 0);
+  const superfluous = Array.from({ length: 7 }, () => 0);
+  for (const t of ds.transactions) {
+    if (t.date < from || t.date > end || !dayToDay(t) || t.recurring) continue;
+    const w = dowOf(t.date);
+    total[w] += t.amount;
+    if (t.priority === "superfluous") superfluous[w] += t.amount;
+  }
+  if (total.every((v) => v <= 0)) return null;
+  const days = total.map((v, dow) => {
+    const avg = round2(v / count[dow]);
+    const sup = round2(Math.max(0, superfluous[dow]) / count[dow]);
+    return { dow, avg, superfluous: sup, rest: round2(Math.max(0, avg - sup)) };
+  });
+  const top = (key: "avg" | "superfluous", dir: 1 | -1) => [...days].sort((a, b) => dir * (b[key] - a[key]) || a.dow - b.dow)[0].dow;
+  const anySuper = days.some((d) => d.superfluous > 0);
+  return { from, to: end, weeks: Math.floor(span / 7), days, priciest: top("avg", 1), superPeak: anySuper ? top("superfluous", 1) : null, superLow: anySuper ? top("superfluous", -1) : null };
+}
+
+/** 0 = Sunday, for a YYYY-MM-DD date */
+const dowOf = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
+
+export interface IncomeMonth extends Record<Priority, number> {
   month: string;
-  total: number;
-  /** the current month, still going */
+  /** take-home plus money in */
+  income: number;
+  spent: number;
+  /** income − spent (negative: more went out than came in) */
+  saved: number;
+  /** what the shares are of: the income, or the spending when it was more */
+  base: number;
+  /** the month still going */
   partial: boolean;
 }
 
-/** Spending by priority for the `count` months up to `endMonth`, from the first with any spending. */
-export function priorityTrend(ds: Pick<Dataset, "transactions">, endMonth: string, count = 6, today = todayISO()): PriorityMonth[] {
+/**
+ * Where each month's income went, `count` months up to `endMonth`: essential, important and superfluous
+ * spending and what was left, as shares of what came in (from the first month with spending).
+ */
+export function incomeSplit(ds: Pick<Dataset, "transactions" | "incomes" | "moneyIn">, endMonth: string, count = 6, today = todayISO()): IncomeMonth[] {
   const out = monthRange(endMonth, count).map((month) => {
     const by: Record<Priority, number> = { essential: 0, important: 0, superfluous: 0 };
     for (const t of txInMonth(ds.transactions, month)) by[t.priority] += t.amount;
-    const total = round2(by.essential + by.important + by.superfluous);
-    return { month, essential: round2(by.essential), important: round2(by.important), superfluous: round2(by.superfluous), total, partial: month === monthOf(today) };
+    const spent = round2(by.essential + by.important + by.superfluous);
+    const income = round2(effectiveIncome(ds.incomes, month).net + sum(moneyInFor(ds.moneyIn, month), (m) => m.amount));
+    return {
+      month,
+      essential: round2(by.essential),
+      important: round2(by.important),
+      superfluous: round2(by.superfluous),
+      income,
+      spent,
+      saved: round2(income - spent),
+      base: Math.max(income, spent),
+      partial: month === monthOf(today),
+    };
   });
-  const first = out.findIndex((p) => p.total !== 0);
+  const first = out.findIndex((p) => p.spent !== 0);
   return first === -1 ? [] : out.slice(first);
 }
+
+// ---------------------------------------------------------------------------
+// Merchants
+// ---------------------------------------------------------------------------
 
 export interface MerchantSpend {
   name: string;

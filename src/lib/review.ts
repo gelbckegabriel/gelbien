@@ -134,7 +134,8 @@ export function suggestions(ds: Dataset, s: MonthSummary, recent: MonthSummary[]
     const spent = round2(unplanned.reduce((a, c) => a + c.own, 0));
     out.push({ kind: "unplanned", categories: unplanned.map((c) => c.name), spent, impact: spent });
   }
-  const doubtful = ds.subscriptions.filter((x) => x.status === "active" && x.kind === "subscription" && x.worthIt !== "yes");
+  // recurring payments marked superfluous: the easiest money to free up
+  const doubtful = ds.subscriptions.filter((x) => (x.status === "active" || x.status === "trial") && x.priority === "superfluous");
   if (doubtful.length) {
     const monthly = round2(doubtful.reduce((a, x) => a + monthlyCost(x), 0));
     out.push({ kind: "subscriptions", names: doubtful.map((x) => x.name), monthly, impact: monthly });

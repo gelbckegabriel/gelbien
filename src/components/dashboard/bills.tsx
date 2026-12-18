@@ -209,11 +209,11 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
           <CalendarClock className="h-4 w-4 shrink-0" /> {t("bills.upcoming.none")}
         </p>
       ) : (
-        <ul className="-mx-1 space-y-0.5">
+        <ul className="-mx-1 flex flex-1 flex-col gap-0.5">
           {visible.map((c) => {
             const cat = cats.get(c.sub.category);
             return (
-              <li key={chargeKey(c)} className="flex items-center gap-3 rounded-xl px-1 py-2">
+              <li key={chargeKey(c)} className="flex max-h-16 flex-auto items-center gap-3 rounded-xl px-1 py-2">
                 <span className="grid w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2/60 py-1 leading-none">
                   <span className="text-[15px] font-semibold text-ink">{Number(c.date.slice(8, 10))}</span>
                   <span className="mt-0.5 text-[10px] uppercase text-ink-3">{f.monthShort(c.date.slice(0, 7))}</span>

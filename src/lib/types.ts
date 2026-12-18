@@ -4,7 +4,6 @@ export type Priority = "essential" | "important" | "superfluous";
 export type ExpenseType = "fixed" | "variable";
 export type Cycle = "weekly" | "monthly" | "bimonthly" | "quarterly" | "semiannual" | "annual";
 export type SubStatus = "active" | "trial" | "paused" | "cancelled";
-export type WorthIt = "yes" | "maybe" | "no";
 /** A bill (rent, utilities, insurance) or a subscription (streaming, apps) — both repeat */
 export type SubKind = "bill" | "subscription";
 
@@ -12,7 +11,6 @@ export const PRIORITIES: Priority[] = ["essential", "important", "superfluous"];
 export const EXPENSE_TYPES: ExpenseType[] = ["fixed", "variable"];
 export const CYCLES: Cycle[] = ["weekly", "monthly", "bimonthly", "quarterly", "semiannual", "annual"];
 export const SUB_STATUSES: SubStatus[] = ["active", "trial", "paused", "cancelled"];
-export const WORTH_IT: WorthIt[] = ["yes", "maybe", "no"];
 export const SUB_KINDS: SubKind[] = ["bill", "subscription"];
 
 export type AccountType = "chequing" | "savings" | "investment" | "cash" | "property" | "other" | "credit" | "lineOfCredit" | "loan" | "mortgage";
@@ -120,11 +118,12 @@ export interface Subscription {
   payment: string;
   status: SubStatus;
   trialEnd: string;
-  worthIt: WorthIt;
+  /** What each payment is logged as (essential, important or superfluous) */
+  priority: Priority;
   notes: string;
   /** A known upcoming charge date (YYYY-MM-DD) — anchors non-monthly cycles; "" when unknown */
   nextCharge: string;
-  /** Free trials and "worth it?" only apply to subscriptions */
+  /** Free trials only apply to subscriptions */
   kind: SubKind;
   /** Logged with each charge marked paid; "" for none */
   subcategory: string;

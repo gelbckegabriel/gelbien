@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtInTranslation, guessKind, paymentLook, paymentTranslations } from "./defaults";
+import { builtInTranslation, guessKind, paymentLook, paymentTranslations, withPriorities, type LegacySubscription } from "./defaults";
 
 describe("builtInTranslation", () => {
   it("translates built-in names from any language", () => {
@@ -42,5 +42,40 @@ describe("guessKind", () => {
     expect(guessKind("Assinaturas")).toBe("subscription");
     expect(guessKind("subscriptions")).toBe("subscription");
     expect(guessKind("Housing")).toBe("bill");
+  });
+});
+
+describe("withPriorities", () => {
+  const base: LegacySubscription = {
+    id: "s1", name: "Netflix", category: "Subscriptions", amount: 18.99, cycle: "monthly", billingDay: 18, payment: "Visa", status: "active",
+    trialEnd: "", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "",
+  };
+
+  it("gives a recurring payment saved before priorities what its newest payment was logged as", () => {
+    const logged = [
+      { billId: "s1", date: "2026-08-18", priority: "important" as const },
+      { billId: "s1", date: "2026-09-18", priority: "superfluous" as const },
+    ];
+    const [s] = withPriorities([{ ...base, worthIt: "yes" }], logged);
+    expect(s.priority).toBe("superfluous");
+    expect("worthIt" in s).toBe(false);
+  });
+
+  it("guesses from what it is when nothing was logged: not worth it, a bill, a subscription", () => {
+    const subs = withPriorities(
+      [
+        { ...base, id: "a", worthIt: "no" },
+        { ...base, id: "b", kind: "bill", worthIt: "yes" },
+        { ...base, id: "c", worthIt: "maybe" },
+        { ...base, id: "d" },
+      ],
+      [],
+    );
+    expect(subs.map((s) => s.priority)).toEqual(["superfluous", "essential", "important", "important"]);
+  });
+
+  it("leaves records that have a priority as they are", () => {
+    const subs = [{ ...base, priority: "essential" as const }];
+    expect(withPriorities(subs, [{ billId: "s1", date: "2026-09-18", priority: "superfluous" }])).toBe(subs);
   });
 });

@@ -70,10 +70,10 @@ export function buildFinanceContext(ds: Dataset, anchorMonth = currentMonth()): 
   lines.push("");
 
   if (ds.subscriptions.length) {
-    lines.push("## Recurring payments (name, bill or subscription, category, price, cycle, monthly equivalent, status, worth it?, trial end)");
+    lines.push("## Recurring payments (name, bill or subscription, category, price, cycle, monthly equivalent, status, priority, trial end)");
     for (const s of ds.subscriptions) {
       lines.push(
-        [s.name, s.kind, s.category, s.amount.toFixed(2), s.cycle, monthlyCost(s).toFixed(2), s.status, s.kind === "subscription" ? s.worthIt : "-", s.trialEnd || "-"]
+        [s.name, s.kind, s.category, s.amount.toFixed(2), s.cycle, monthlyCost(s).toFixed(2), s.status, s.priority, s.trialEnd || "-"]
           .map(csv)
           .join(", "),
       );

@@ -6,7 +6,7 @@
  * The sheet is meant to stay human-readable: category names (not ids) are
  * stored on transactions, dates are ISO text, enums are short English codes.
  */
-import { defaultSettings, guessKind } from "./defaults";
+import { defaultSettings, guessKind, withPriorities, type LegacySubscription } from "./defaults";
 import type {
   Account,
   AccountType,
@@ -31,9 +31,8 @@ import type {
   SubStatus,
   Subscription,
   Transaction,
-  WorthIt,
 } from "./types";
-import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT } from "./types";
+import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES } from "./types";
 import { newestFirst, parseAmount, serialToISO } from "./utils";
 
 export const TABS = {
@@ -48,7 +47,8 @@ export const TABS = {
   income: { title: "Income", headers: ["month", "gross", "net", "note"] },
   subscriptions: {
     title: "Subscriptions",
-    headers: ["id", "name", "category", "amount", "cycle", "billingDay", "payment", "status", "trialEnd", "worthIt", "notes", "nextCharge", "kind", "subcategory", "merchant"],
+    // J held a "worth it?" rating, replaced by the priority (P); a sheet from before still has it, read once for the priority
+    headers: ["id", "name", "category", "amount", "cycle", "billingDay", "payment", "status", "trialEnd", "(unused)", "notes", "nextCharge", "kind", "subcategory", "merchant", "priority"],
   },
   settings: { title: "Settings", headers: ["key", "value"] },
   accounts: { title: "Accounts", headers: ["id", "name", "institution", "type", "color", "archived", "notes", "depreciation"] },
@@ -180,7 +180,8 @@ export function rowToIncome(r: Row): IncomeLine | null {
 
 export const incomeToRow = (i: IncomeLine): Row => [i.month, i.gross, i.net, i.note];
 
-export function rowToSubscription(r: Row): Subscription | null {
+/** A row of Subscriptions; one from before priorities has none yet (datasetFromRanges gives it one) */
+export function rowToSubscription(r: Row): LegacySubscription | null {
   const id = str(r[0]);
   const name = str(r[1]);
   if (!id || !name) return null;
@@ -195,18 +196,18 @@ export function rowToSubscription(r: Row): Subscription | null {
     payment: str(r[6]),
     status: oneOf<SubStatus>(r[7], SUB_STATUSES, "active"),
     trialEnd: date(r[8]),
-    worthIt: oneOf<WorthIt>(r[9], WORTH_IT, "maybe"),
     notes: str(r[10]),
     nextCharge: date(r[11]),
     // rows from before bills and subscriptions were told apart
     kind: oneOf<SubKind>(r[12], SUB_KINDS, guessKind(str(r[2]))),
     subcategory: str(r[13]),
     merchant: str(r[14]),
+    ...(PRIORITIES.includes(str(r[15]).toLowerCase() as Priority) ? { priority: str(r[15]).toLowerCase() as Priority } : { worthIt: str(r[9]).toLowerCase() }),
   };
 }
 
 export const subscriptionToRow = (s: Subscription): Row => [
-  s.id, s.name, s.category, s.amount, s.cycle, s.billingDay ?? "", s.payment, s.status, s.trialEnd, s.worthIt, s.notes, s.nextCharge, s.kind, s.subcategory, s.merchant,
+  s.id, s.name, s.category, s.amount, s.cycle, s.billingDay ?? "", s.payment, s.status, s.trialEnd, "", s.notes, s.nextCharge, s.kind, s.subcategory, s.merchant, s.priority,
 ];
 
 export function rowToAccount(r: Row): Account | null {
@@ -402,12 +403,13 @@ export const moneyInToRow = (m: MoneyIn): Row => [m.id, m.date, m.amount, m.kind
 /** Build a Dataset from the raw value ranges of every tab (in TAB_KEYS order). */
 export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale: Locale): Omit<Dataset, "meta"> {
   const pick = <T>(rows: Row[], f: (r: Row) => T | null) => rows.map(f).filter((x): x is T => x !== null);
+  const transactions = pick(ranges.transactions, rowToTransaction).sort(newestFirst);
   return {
-    transactions: pick(ranges.transactions, rowToTransaction).sort(newestFirst),
+    transactions,
     categories: rowsToCategories(ranges.categories, ranges.subcategories),
     budgets: pick(ranges.budgets, rowToBudget),
     incomes: pick(ranges.income, rowToIncome),
-    subscriptions: pick(ranges.subscriptions, rowToSubscription),
+    subscriptions: withPriorities(pick(ranges.subscriptions, rowToSubscription), transactions),
     accounts: pick(ranges.accounts, rowToAccount),
     balances: pick(ranges.balances, rowToBalance).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
     goals: ranges.goals

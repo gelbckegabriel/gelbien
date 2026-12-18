@@ -91,9 +91,10 @@ describe("importMoneySheet", () => {
     ]);
     expect(res.data.incomes[0].net).toBe(4800);
     expect(res.data.settings.reserve).toBe(15000);
-    expect(res.data.subscriptions.map((s) => [s.name, s.status, s.worthIt, s.billingDay])).toEqual([
-      ["Spotify", "active", "yes", 11],
-      ["Netflix", "cancelled", "maybe", 7],
+    // no priority column: their old "worth it?" rating and what they are decide it
+    expect(res.data.subscriptions.map((s) => [s.name, s.status, s.priority, s.billingDay])).toEqual([
+      ["Spotify", "active", "important", 11],
+      ["Netflix", "cancelled", "important", 7],
     ]);
     expect(res.data.settings.paymentMethods).toEqual(["Débito", "Crédito", "Interac e-Transfer"]);
   });

@@ -9,9 +9,10 @@ import { useDataset, useMutate, useSaving } from "@/lib/data/hooks";
 import { rankSubcategories } from "@/lib/entry";
 import { knownMerchants } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { CYCLES, WORTH_IT, type Cycle, type Dataset, type SubKind, type SubStatus, type Subscription, type WorthIt } from "@/lib/types";
+import { CYCLES, PRIORITIES, type Cycle, type Dataset, type Priority, type SubKind, type SubStatus, type Subscription } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { addDays, cn, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { PRIORITY_COLORS } from "./charts/kit";
 import { AmountField } from "./entry/amount";
 import { DateField, DayField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
@@ -37,8 +38,6 @@ export function SubscriptionDialog() {
   return <SubscriptionForm key={state.nonce} ds={data} open={state.open} editing={state.editing} onClose={close} />;
 }
 
-const WORTH_COLOR: Record<WorthIt, string> = { yes: "#36c47c", maybe: "#f5a524", no: "#f2605f" };
-
 /**
  * A bill or a subscription, on the expense form's ticket: what it's charged and how often, and the next
  * twelve months punched where it's charged. The coin says which of the two it is.
@@ -54,6 +53,9 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
   // a new subscription starts in the Subscriptions category; a new bill in the first one (housing, by default)
   const defaultCategory = (kind: SubKind) => (kind === "subscription" ? shown.find((c) => c.icon === "Repeat") : undefined)?.name ?? shown[0]?.name ?? "";
   const categoryPicked = useRef(!!editing);
+  // a new bill starts essential, a new subscription important, until a priority is picked
+  const defaultPriority = (kind: SubKind): Priority => (kind === "bill" ? "essential" : "important");
+  const priorityPicked = useRef(!!editing);
   const [s, setS] = useState<Subscription>(
     () =>
       // (a monthly one from before it had a day goes by the date it knows: shown as its day)
@@ -67,7 +69,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
         payment: ds.settings.paymentMethods[0] ?? "",
         status: "active",
         trialEnd: "",
-        worthIt: "yes",
+        priority: defaultPriority("bill"),
         notes: "",
         nextCharge: "",
         kind: "bill",
@@ -93,6 +95,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
       // free trials only exist for subscriptions
       ...(kind === "bill" && s.status === "trial" ? { status: "active" as const } : {}),
       ...(categoryPicked.current ? {} : { category: defaultCategory(kind), subcategory: "" }),
+      ...(priorityPicked.current ? {} : { priority: defaultPriority(kind) }),
     });
   const setStatus = (status: SubStatus) => set({ status: s.status === status ? "active" : status });
 
@@ -198,8 +201,6 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
               <TextField wide={wide} title={t("rec.by")} list="gelbien-sub-merchants" value={s.merchant} placeholder={t("budget.subs.merchantPh")} onChange={(e) => set({ merchant: e.target.value })} maxLength={120} />
             </>
           }
-          // the "is it worth keeping?" check is for subscriptions, not rent
-          factsClassName={isSub ? undefined : "grid-cols-2"}
           facts={
             <>
               {/* monthly ones repeat on a day of the month; the others need one known date */}
@@ -219,9 +220,17 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
                   icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} className={wide ? undefined : "h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5"} />,
                 }))}
               />
-              {isSub && (
-                <SelectField wide={wide} title={t("budget.subs.worth")} value={s.worthIt} onChange={(v) => set({ worthIt: v as WorthIt })} options={WORTH_IT.map((w) => ({ value: w, label: t(`worth.${w}`), icon: <ColorDot color={WORTH_COLOR[w]} className="h-2 w-2" /> }))} />
-              )}
+              {/* what every payment of it is logged as */}
+              <SelectField
+                wide={wide}
+                title={t("form.priority")}
+                value={s.priority}
+                onChange={(v) => {
+                  priorityPicked.current = true;
+                  set({ priority: v as Priority });
+                }}
+                options={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`), icon: <ColorDot color={PRIORITY_COLORS[p]} className="h-2 w-2" /> }))}
+              />
             </>
           }
           receipt={wide && <NextCharge ahead={ahead} status={s.status} amount={value} today={today} />}

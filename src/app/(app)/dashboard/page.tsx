@@ -8,14 +8,16 @@ import { CategoryDonut } from "@/components/charts/category-donut";
 import { FlowSankey } from "@/components/charts/flow-sankey";
 import { StatTile } from "@/components/charts/kit";
 import { PaceChart } from "@/components/charts/pace-chart";
-import { PriorityTrend } from "@/components/charts/priority-trend";
+import { IncomeSplit } from "@/components/charts/income-split";
 import { ProjectionChart } from "@/components/charts/projection-chart";
 import { TrendChart } from "@/components/charts/trend-chart";
+import { WeekRhythm } from "@/components/charts/week-rhythm";
 import { YearMatrix } from "@/components/charts/year-matrix";
 import { DueBills, UpcomingBills, useSkippedBills } from "@/components/dashboard/bills";
 import { BudgetBars, PaymentBreakdown, TopExpenses } from "@/components/dashboard/breakdowns";
 import { GoalsSnapshot } from "@/components/dashboard/goals-snapshot";
 import { Hero } from "@/components/dashboard/hero";
+import { YearReview } from "@/components/dashboard/year-review";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { ReviewPrompt } from "@/components/month-review";
 import { Commitments } from "@/components/plans/commitments";
@@ -32,9 +34,10 @@ import { accountsReserve } from "@/lib/goals";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
-import { useUi } from "@/lib/ui-store";
+import { useUi, useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, daysInMonth, round2, todayISO } from "@/lib/utils";
+import { addMonths, currentMonth, daysInMonth, round2, todayISO } from "@/lib/utils";
+import { reviewYearFor, yearReview } from "@/lib/year-review";
 
 export default function DashboardPage() {
   return (
@@ -83,6 +86,11 @@ function Dashboard() {
     };
   }, [ds, month, skipped]);
   const change = (a: number, b: number) => (b ? (a - b) / Math.abs(b) : NaN);
+  // December and January: the year in a few numbers, unless it was hidden this month (in this browser): it's back the next
+  const [yearHidden, setYearHidden] = useView<string>("dash.yearReview.hidden", "");
+  const hiddenNow = yearHidden === currentMonth();
+  const reviewYear = reviewYearFor(month);
+  const review = useMemo(() => (reviewYear === null || hiddenNow ? null : yearReview(ds, reviewYear)), [ds, reviewYear, hiddenNow]);
 
   return (
     <>
@@ -170,6 +178,7 @@ function Dashboard() {
             />
           </div>
         </div>
+        {review && <YearReview review={review} onHide={() => setYearHidden(currentMonth())} className="lg:col-span-12" />}
         {s.count === 0 ? (
           <Card className="lg:col-span-12">
             <EmptyState
@@ -185,8 +194,10 @@ function Dashboard() {
           </Card>
         ) : null}
 
-        {/* Below the hero, each row pairs a wide chart or list with one narrow card of about the same height, and
-            nothing narrower than a third of the page (on a laptop the narrow side gets a little more). */}
+        {/* Below the hero, each row pairs a card whose height comes from what it lists (budgets, bills, a calendar)
+            with one that can take any height (a chart): the chart grows to match, so no card is left with an empty
+            strip at the bottom. Lists that end up a little shorter than their row spread their rows out a bit.
+            Nothing narrower than a third of the page (on a laptop the narrow side gets a little more). */}
         <Deferred className="lg:col-span-7 xl:col-span-8" estimate={340}>
           <PaceChart ds={ds} month={month} forecast={forecast} budget={s.budgetTotal} className="h-full" />
         </Deferred>
@@ -194,18 +205,23 @@ function Dashboard() {
           <CategoryDonut summary={s} className="h-full" />
         </Deferred>
 
-        {/* big screens: budgets beside the bills, then goals beside the projection; a laptop: budgets across,
-            bills and goals side by side, the projection across */}
-        <Deferred className="lg:col-span-12 xl:col-span-8">
+        {/* the month's categories beside the week's habits (its chart takes the budgets' height) */}
+        <Deferred className="lg:col-span-7 xl:col-span-8">
           <BudgetBars summary={s} extraNames={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))} className="h-full" />
         </Deferred>
+        <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
+          <WeekRhythm ds={ds} month={month} className="h-full" />
+        </Deferred>
+
+        {/* what's ahead: big screens, bills, goals and the projection side by side; a laptop, bills beside goals
+            and the projection across */}
         <Deferred className="lg:col-span-6 xl:col-span-4">
           <UpcomingBills ds={ds} className="h-full" />
         </Deferred>
         <Deferred className="lg:col-span-6 xl:col-span-4">
           <GoalsSnapshot ds={ds} className="h-full" />
         </Deferred>
-        <Deferred className="lg:col-span-12 xl:col-span-8" estimate={340}>
+        <Deferred className="lg:col-span-12 xl:col-span-4" estimate={340}>
           <ProjectionChart ds={ds} month={month} className="h-full" />
         </Deferred>
         {hasPlans && (
@@ -214,10 +230,11 @@ function Dashboard() {
           </Deferred>
         )}
 
+        {/* patterns over time: the months, beside the days of this one */}
         <Deferred className="lg:col-span-7 xl:col-span-8" estimate={340}>
           <TrendChart ds={ds} month={month} className="h-full" />
         </Deferred>
-        <Deferred className="lg:col-span-5 xl:col-span-4" estimate={300}>
+        <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
           <CalendarHeatmap summary={s} className="h-full" />
         </Deferred>
 
@@ -228,13 +245,14 @@ function Dashboard() {
           <TopMerchants ds={ds} month={month} className="h-full" />
         </Deferred>
 
-        <Deferred className="lg:col-span-5 xl:col-span-6">
+        {/* the month's biggest expenses beside where the income goes (the wider side: its bars need the room) */}
+        <Deferred className="lg:col-span-5">
           <TopExpenses summary={s} ds={ds} className="h-full" />
         </Deferred>
         {/* stacked cards are never squeezed below their content (cards clip overflow, so flex would otherwise shrink them past it) */}
-        <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-6">
-          <Deferred className="flex-auto shrink-0">
-            <PriorityTrend ds={ds} month={month} className="h-full" />
+        <div className="flex flex-col gap-4 lg:col-span-7">
+          <Deferred className="flex-auto shrink-0" estimate={420}>
+            <IncomeSplit ds={ds} month={month} className="h-full" />
           </Deferred>
           <Deferred className="flex-auto shrink-0" estimate={200}>
             <PaymentBreakdown summary={s} styles={ds.settings.paymentStyles} className="h-full" />

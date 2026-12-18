@@ -5,7 +5,7 @@ import type { Plan, Subscription } from "./types";
 
 const bill = (name: string, category: string, amount: number, plan?: Plan): BillCharge => ({
   sub: {
-    id: name, name, category, amount, cycle: "monthly", billingDay: 28, payment: "Credit", status: "active", trialEnd: "", worthIt: "yes", notes: "", nextCharge: "",
+    id: name, name, category, amount, cycle: "monthly", billingDay: 28, payment: "Credit", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "",
     kind: "bill", subcategory: "", merchant: "",
   } satisfies Subscription,
   date: "2026-12-28",

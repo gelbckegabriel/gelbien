@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { guessKind } from "./defaults";
-import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, WORTH_IT, type Dataset, type Mutation } from "./types";
+import { guessKind, withPriorities } from "./defaults";
+import { ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES, type Dataset, type Mutation } from "./types";
 
 const text = (max = 500) => z.string().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -40,7 +40,7 @@ export const categorySchema = z.object({
 const budgetLine = z.object({ month: monthKey, category: text(120), amount: money });
 const incomeLine = z.object({ month: monthKey, gross: money, net: money, note: text(500) });
 
-export const subscriptionSchema = z.object({
+const subscriptionFields = z.object({
   id: text(64).min(1),
   name: text(160).min(1),
   category: text(120),
@@ -50,14 +50,22 @@ export const subscriptionSchema = z.object({
   payment: text(120),
   status: z.enum(SUB_STATUSES),
   trialEnd: z.union([isoDate, z.literal("")]),
-  worthIt: z.enum(WORTH_IT),
   notes: text(2000),
   nextCharge: z.union([isoDate, z.literal("")]).default(""),
   // optional so backups from before bills and subscriptions were told apart still restore
   kind: z.enum(SUB_KINDS).optional(),
   subcategory: text(160).default(""),
   merchant: text(160).default(""),
-}).transform((s) => ({ ...s, kind: s.kind ?? guessKind(s.category) }));
+});
+
+export const subscriptionSchema = subscriptionFields
+  .extend({ priority: z.enum(PRIORITIES).default("important") })
+  .transform((s) => ({ ...s, kind: s.kind ?? guessKind(s.category) }));
+
+// in a backup: from before recurring payments had a priority, with the "worth it?" rating they had instead
+const storedSubscriptionSchema = subscriptionFields
+  .extend({ priority: z.enum(PRIORITIES).optional(), worthIt: z.enum(["yes", "maybe", "no"]).optional() })
+  .transform((s) => ({ ...s, kind: s.kind ?? guessKind(s.category) }));
 
 export const settingsSchema = z.object({
   currency: text(8).min(3),
@@ -150,7 +158,7 @@ export const datasetSchema = z.object({
   categories: z.array(categorySchema).max(100),
   budgets: z.array(budgetLine).max(5000),
   incomes: z.array(incomeLine).max(1000),
-  subscriptions: z.array(subscriptionSchema).max(500),
+  subscriptions: z.array(storedSubscriptionSchema).max(500),
   accounts: z.array(accountSchema).max(200).default([]),
   balances: z.array(balanceSchema).max(20000).default([]),
   goals: z.array(goalSchema).max(200).default([]),
@@ -159,7 +167,9 @@ export const datasetSchema = z.object({
   // and before money in
   moneyIn: z.array(moneyInSchema).max(20000).default([]),
   settings: settingsSchema,
-});
+})
+  // recurring payments without a priority get what their payments were logged as
+  .transform((d) => ({ ...d, subscriptions: withPriorities(d.subscriptions, d.transactions) }));
 
 // The schemas must match the app's types field for field: one a schema doesn't know is silently
 // dropped from what gets saved, and one it requires breaks restoring older backups (give new fields a

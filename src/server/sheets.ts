@@ -323,6 +323,9 @@ export async function ensureTabs(at: string, id: string): Promise<void> {
       const wanted = TABS[k].headers;
       return current.length < wanted.length ? [{ range: `${TABS[k].title}!${colLetter(current.length + 1)}1`, values: [wanted.slice(current.length) as Row] }] : [];
     });
+    // Subscriptions' J held a "worth it?" rating before recurring payments had a priority (P): its header says it's unused now
+    const subHead = heads.valueRanges[present.indexOf("subscriptions")]?.values?.[0];
+    if (present.includes("subscriptions") && subHead?.[9] === "worthIt") fixes.push({ range: `${TABS.subscriptions.title}!J1`, values: [["(unused)"]] });
     await writeValues(at, id, fixes);
   }
   ensured.add(id);

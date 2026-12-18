@@ -1,4 +1,4 @@
-import type { Category, Locale, MoneyInKind, PaymentStyle, Settings, SubKind } from "./types";
+import type { Category, Locale, MoneyInKind, PaymentStyle, Priority, Settings, SubKind, Subscription, Transaction } from "./types";
 import { normalize } from "./utils";
 
 /**
@@ -416,6 +416,29 @@ export function paymentTranslations(methods: string[], locale: Locale): { from: 
  */
 export function guessKind(category: string): SubKind {
   return TEMPLATES.some((t) => t.icon === "Repeat" && t.name.some((n) => same(n, category))) ? "subscription" : "bill";
+}
+
+/** A recurring payment as saved before it had a priority: some had a "worth it?" rating instead. */
+export type LegacySubscription = Omit<Subscription, "priority"> & { priority?: Priority; worthIt?: string };
+
+/**
+ * Recurring payments saved before they had a priority get one: what their payments were logged as (the
+ * newest), else a guess from what they are (a bill is essential, a subscription important, one rated not
+ * worth it superfluous). The old rating goes. Records that already have one come back as they are.
+ */
+export function withPriorities(subs: LegacySubscription[], transactions: Pick<Transaction, "billId" | "date" | "priority">[]): Subscription[] {
+  const current = (s: LegacySubscription): s is Subscription => !!s.priority && !("worthIt" in s);
+  if (subs.every(current)) return subs;
+  const logged = new Map<string, Pick<Transaction, "date" | "priority">>();
+  for (const t of transactions) {
+    const seen = t.billId ? logged.get(t.billId) : undefined;
+    if (t.billId && (!seen || t.date > seen.date)) logged.set(t.billId, t);
+  }
+  return subs.map((s) => {
+    if (current(s)) return s;
+    const { worthIt, ...rest } = s;
+    return { ...rest, priority: s.priority ?? logged.get(s.id)?.priority ?? (worthIt === "no" ? "superfluous" : s.kind === "bill" ? "essential" : "important") };
+  });
 }
 
 export function defaultSettings(locale: Locale): Settings {

@@ -13,7 +13,7 @@ const sub = (patch: Partial<Subscription>): Subscription => ({
   payment: "Visa",
   status: "active",
   trialEnd: "",
-  worthIt: "yes",
+  priority: "important",
   notes: "",
   nextCharge: "",
   kind: "subscription",
@@ -105,10 +105,10 @@ describe("paid bills", () => {
     expect(upcomingBills(ds, "2026-09-28", 10).map((c) => `${c.sub.name} ${c.date}`)).toEqual(["Gym 2026-09-30", "Spotify 2026-10-05"]);
   });
 
-  it("logs a paid bill like the last time it was paid", () => {
+  it("logs a paid bill like the last time it was paid, with the bill's own priority", () => {
     const ds = { transactions: [tx({ merchant: "Netflix", subcategory: "Streaming", priority: "superfluous" })], settings: defaultSettings("en") };
     const logged = billTransaction({ sub: netflix, date: "2026-10-18" }, ds);
-    expect(logged).toMatchObject({ date: "2026-10-18", amount: 18.99, billId: "s1", subcategory: "Streaming", priority: "superfluous", recurring: true });
+    expect(logged).toMatchObject({ date: "2026-10-18", amount: 18.99, billId: "s1", subcategory: "Streaming", priority: "important", recurring: true });
     // the subcategory set on the bill itself wins
     expect(billTransaction({ sub: sub({ subcategory: "Video streaming" }), date: "2026-10-18" }, ds).subcategory).toBe("Video streaming");
   });

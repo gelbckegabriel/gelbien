@@ -15,7 +15,8 @@ import {
   moneyFlow,
   moneyInFor,
   paceSeries,
-  priorityTrend,
+  weekRhythm,
+  incomeSplit,
   topMerchants,
   recentAverages,
   runway,
@@ -199,7 +200,7 @@ describe("summarizeMonth", () => {
 describe("expectedPace", () => {
   const rent = {
     id: "rent", name: "Rent", category: "Housing", amount: 1650, cycle: "monthly" as const, billingDay: 1, payment: "Debit", status: "active" as const,
-    trialEnd: "", worthIt: "yes" as const, notes: "", nextCharge: "", kind: "bill" as const, subcategory: "", merchant: "",
+    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "bill" as const, subcategory: "", merchant: "",
   };
   const phone = { ...rent, id: "phone", name: "Phone", category: "Utilities", amount: 60, billingDay: 20 };
   const budget = { Housing: 1700, Groceries: 400, Utilities: 60 };
@@ -256,10 +257,10 @@ describe("trend, year matrix, subscriptions and runway", () => {
     expect(monthlyCost({ amount: 120, cycle: "annual" })).toBe(10);
     expect(monthlyCost({ amount: 30, cycle: "quarterly" })).toBe(10);
     const totals = subscriptionTotals([
-      { id: "a", name: "A", category: "", amount: 10, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", worthIt: "yes", notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "" },
-      { id: "b", name: "B", category: "", amount: 120, cycle: "annual", billingDay: 1, payment: "", status: "active", trialEnd: "", worthIt: "yes", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
-      { id: "c", name: "C", category: "", amount: 15, cycle: "monthly", billingDay: 1, payment: "", status: "trial", trialEnd: "", worthIt: "no", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
-      { id: "d", name: "D", category: "", amount: 99, cycle: "monthly", billingDay: 1, payment: "", status: "cancelled", trialEnd: "", worthIt: "no", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
+      { id: "a", name: "A", category: "", amount: 10, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "" },
+      { id: "b", name: "B", category: "", amount: 120, cycle: "annual", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
+      { id: "c", name: "C", category: "", amount: 15, cycle: "monthly", billingDay: 1, payment: "", status: "trial", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
+      { id: "d", name: "D", category: "", amount: 99, cycle: "monthly", billingDay: 1, payment: "", status: "cancelled", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
     ]);
     expect(totals.activeMonthly).toBe(20);
     expect(totals).toMatchObject({ billsMonthly: 10, subscriptionsMonthly: 10, subscriptionCount: 1 });
@@ -472,7 +473,7 @@ describe("reducer", () => {
       ["Outros", "Aluguel"],
     ]);
     const withBill = applyMutationToDataset(
-      { ...ds, subscriptions: [{ id: "s", name: "Aluguel", category: "Moradia", amount: 1, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", worthIt: "yes", notes: "", nextCharge: "", kind: "bill", subcategory: "Aluguel", merchant: "" }] },
+      { ...ds, subscriptions: [{ id: "s", name: "Aluguel", category: "Moradia", amount: 1, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "Aluguel", merchant: "" }] },
       { op: "saveCategories", categories: ds.categories, renames: [{ from: "Moradia", to: "Housing" }], subRenames: [{ category: "Moradia", from: "Aluguel", to: "Rent" }] },
     );
     expect(withBill.subscriptions.map((s) => [s.category, s.subcategory])).toEqual([["Housing", "Rent"]]);
@@ -482,7 +483,7 @@ describe("reducer", () => {
     const base = dataset([tx({ date: "2026-09-01", amount: 1, category: "A", payment: "Crédito" }), tx({ date: "2026-09-02", amount: 1, category: "A", payment: "Pix" })]);
     const ds = {
       ...base,
-      subscriptions: [{ id: "s", name: "Netflix", category: "A", amount: 1, cycle: "monthly" as const, billingDay: 1, payment: "Crédito", status: "active" as const, trialEnd: "", worthIt: "yes" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "" }],
+      subscriptions: [{ id: "s", name: "Netflix", category: "A", amount: 1, cycle: "monthly" as const, billingDay: 1, payment: "Crédito", status: "active" as const, trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "" }],
     };
     const settings = { ...ds.settings, paymentMethods: ["Credit", "Pix"] };
     const next = applyMutationToDataset(ds, { op: "saveSettings", settings, paymentRenames: [{ from: "Crédito", to: "Credit" }] });
@@ -607,7 +608,7 @@ describe("month review", () => {
 describe("monthForecast", () => {
   const sub = {
     id: "netflix", name: "Netflix", category: "Subscriptions", amount: 18.99, cycle: "monthly" as const, billingDay: 15, payment: "Credit", status: "active" as const,
-    trialEnd: "", worthIt: "yes" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "",
+    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "",
   };
   // $10 of day-to-day spending every day of August and September: a usual day of exactly $10
   const everyDay = (month: string, days: number) => Array.from({ length: days }, (_, i) => tx({ date: `${month}-${String(i + 1).padStart(2, "0")}`, amount: 10, category: "Groceries" }));
@@ -638,19 +639,46 @@ describe("monthForecast", () => {
   });
 });
 
-describe("priorityTrend", () => {
-  it("splits each month by priority, from the first with spending, the current one marked", () => {
+describe("weekRhythm", () => {
+  it("averages each weekday over the days covered, leaving bills out", () => {
     const ds = dataset([
-      tx({ date: "2026-08-03", amount: 100, category: "Groceries", priority: "essential" }),
-      tx({ date: "2026-08-09", amount: 40, category: "Eating out", priority: "superfluous" }),
-      tx({ date: "2026-10-02", amount: 25.5, category: "Eating out", priority: "superfluous" }),
+      ...["2026-11-21", "2026-11-28", "2026-12-05", "2026-12-12"].map((d) => tx({ date: d, amount: 20, category: "Eating out", priority: "superfluous" })),
+      ...["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"].map((d) => tx({ date: d, amount: 10, category: "Groceries", priority: "essential" })),
+      tx({ date: "2026-11-15", amount: 0, category: "Groceries" }),
+      tx({ date: "2026-11-18", amount: 1000, category: "Housing", billId: "rent" }),
     ]);
-    const points = priorityTrend(ds, "2026-10", 6, "2026-10-08");
-    expect(points.map((p) => p.month)).toEqual(["2026-08", "2026-09", "2026-10"]);
-    expect(points[0]).toMatchObject({ essential: 100, important: 0, superfluous: 40, total: 140, partial: false });
-    expect(points[1].total).toBe(0);
-    expect(points[2]).toMatchObject({ superfluous: 25.5, partial: true });
-    expect(priorityTrend(dataset([]), "2026-10")).toEqual([]);
+    const w = weekRhythm(ds, "2026-12-12")!;
+    // from the first expense (Sunday the 15th): four of each weekday
+    expect(w).toMatchObject({ from: "2026-11-15", to: "2026-12-12", weeks: 4, priciest: 6, superPeak: 6, superLow: 0 });
+    expect(w.days[6]).toEqual({ dow: 6, avg: 20, superfluous: 20, rest: 0 });
+    expect(w.days[1]).toEqual({ dow: 1, avg: 10, superfluous: 0, rest: 10 });
+    expect(w.days[3].avg).toBe(0);
+  });
+
+  it("needs two weeks", () => {
+    expect(weekRhythm(dataset([tx({ date: "2026-12-10", amount: 5, category: "Groceries" })]), "2026-12-12")).toBeNull();
+    expect(weekRhythm(dataset([]), "2026-12-12")).toBeNull();
+  });
+});
+
+describe("incomeSplit", () => {
+  it("splits each month's income into priorities and what was left, counting money in", () => {
+    const ds = dataset(
+      [
+        tx({ date: "2026-10-03", amount: 6000, category: "Housing", priority: "essential" }),
+        tx({ date: "2026-11-03", amount: 2000, category: "Housing", priority: "essential" }),
+        tx({ date: "2026-11-04", amount: 1000, category: "Groceries", priority: "important" }),
+        tx({ date: "2026-11-05", amount: 500, category: "Eating out", priority: "superfluous" }),
+        tx({ date: "2026-12-02", amount: 50, category: "Eating out", priority: "superfluous" }),
+      ],
+      { incomes: [{ month: "default", gross: 6500, net: 5000, note: "" }], moneyIn: [moneyIn("2026-11-20", 200)] },
+    );
+    const months = incomeSplit(ds, "2026-12", 6, "2026-12-10");
+    expect(months.map((m) => m.month)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(months[0]).toMatchObject({ income: 5000, spent: 6000, saved: -1000, base: 6000, partial: false });
+    expect(months[1]).toMatchObject({ essential: 2000, important: 1000, superfluous: 500, income: 5200, saved: 1700, base: 5200 });
+    expect(months[2].partial).toBe(true);
+    expect(incomeSplit(dataset([]), "2026-12")).toEqual([]);
   });
 });
 

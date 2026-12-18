@@ -17,7 +17,6 @@ import type {
   SubStatus,
   Subscription,
   Transaction,
-  WorthIt,
 } from "./types";
 import { normalize, parseAmount, round2, serialToISO } from "./utils";
 
@@ -70,7 +69,8 @@ const STATUS: Record<string, SubStatus> = {
   ativa: "active", ativo: "active", active: "active", "teste gratis": "trial", trial: "trial",
   pausada: "paused", paused: "paused", cancelada: "cancelled", cancelled: "cancelled", canceled: "cancelled",
 };
-const WORTH: Record<string, WorthIt> = { sim: "yes", yes: "yes", talvez: "maybe", maybe: "maybe", nao: "no", no: "no" };
+// the old "worth it?" column: one not worth it is superfluous
+const WORTH: Record<string, "yes" | "maybe" | "no"> = { sim: "yes", yes: "yes", talvez: "maybe", maybe: "maybe", nao: "no", no: "no" };
 
 /** Find the header row (first row containing all `needles`) and return a column lookup. */
 function header(rows: unknown[][], needles: string[]) {
@@ -249,6 +249,7 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
         status: h.col("status"),
         trial: h.col("fim do teste", "trial"),
         worth: h.col("vale a pena", "worth"),
+        priority: h.col("prioridade", "priority"),
         notes: h.col("observacoes", "notes"),
       };
       subs.slice(h.row + 1).forEach((row, i) => {
@@ -266,7 +267,12 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
           payment: text(row[c.payment]),
           status: mapEnum(row[c.status], STATUS, "active"),
           trialEnd: toISODate(row[c.trial]) ?? "",
-          worthIt: mapEnum(row[c.worth], WORTH, "maybe"),
+          // its own priority column if it has one, else a bill is essential, a subscription important
+          priority: mapEnum(
+            row[c.priority],
+            PRIORITY,
+            mapEnum(row[c.worth], WORTH, "maybe") === "no" ? "superfluous" : guessKind(text(row[c.category])) === "bill" ? "essential" : "important",
+          ),
           notes: text(row[c.notes]),
           nextCharge: "",
           kind: guessKind(text(row[c.category])),
