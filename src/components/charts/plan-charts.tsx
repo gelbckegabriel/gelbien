@@ -42,6 +42,9 @@ export function CourseChart({
   start,
   goal = 0,
   marks = [],
+  top: topLine,
+  span,
+  dots = [],
   rows,
   ariaLabel,
   className,
@@ -54,6 +57,12 @@ export function CourseChart({
   /** what the line is heading for: 0, or a target above it */
   goal?: number;
   marks?: CourseMark[];
+  /** the highest value to make room for, when it isn't the first (a balance that grows) */
+  top?: number;
+  /** months across, when the line is the whole story (an account's past) rather than a plan of at least a year */
+  span?: number;
+  /** months with a dot on the line: the check-ins */
+  dots?: number[];
   /** what to say about a month, pointing at it */
   rows: (at: number) => TooltipRow[];
   ariaLabel: string;
@@ -65,8 +74,8 @@ export function CourseChart({
   const [at, setAt] = useState<number | null>(null);
 
   const ends = [now.done ?? now.values.length - 1, was ? (was.done ?? was.values.length - 1) : 0, ...marks.filter((m) => m.quiet).map((m) => m.at)];
-  const months = Math.max(12, ...ends);
-  const top = goal > 0 ? goal : Math.max(now.values[0] ?? 0, was?.values[0] ?? 0);
+  const months = span ?? Math.max(12, ...ends);
+  const top = goal > 0 ? goal : (topLine ?? Math.max(now.values[0] ?? 0, was?.values[0] ?? 0));
   const ticks = niceTicks(top, height < 220 ? 3 : 4);
   const max = goal > 0 ? goal : (ticks.at(-1) ?? 1);
   // the target has its own line: round ones too close to it would run into its label
@@ -155,6 +164,11 @@ export function CourseChart({
           {before && <path d={before.d} fill="none" stroke={WAS_COLOR} strokeOpacity="0.8" strokeWidth="1.5" />}
           {before && was?.done != null && <circle cx={x(before.end.x)} cy={y(before.end.y)} r="3.5" fill={WAS_COLOR} stroke="var(--color-ticket)" strokeWidth="2" />}
           <path d={line.d} fill="none" stroke={GOLD} strokeWidth="2.25" strokeLinejoin="round" />
+          {dots
+            .filter((i) => i < now.values.length)
+            .map((i) => (
+              <circle key={`d${i}`} cx={x(i)} cy={y(now.values[i])} r="3" fill={GOLD} stroke="var(--color-ticket)" strokeWidth="2" />
+            ))}
           {marks
             .filter((m) => !m.quiet && m.at < now.values.length)
             .map((m) => (
@@ -186,11 +200,11 @@ function Tip({ x, width, top, children }: { x: number; width: number; top: numbe
 }
 
 /** The same line, small: what a plan looks like at a glance */
-export function CourseSpark({ now, was, goal = 0, className }: { now: Course; was?: Course; goal?: number; className?: string }) {
+export function CourseSpark({ now, was, goal = 0, top, className }: { now: Course; was?: Course; goal?: number; /** the highest value, when it isn't the first */ top?: number; className?: string }) {
   const W = 212;
   const H = 78;
   const months = Math.max(1, now.done ?? now.values.length - 1, was ? (was.done ?? was.values.length - 1) : 0);
-  const max = goal > 0 ? goal : Math.max(now.values[0] ?? 0, was?.values[0] ?? 0) || 1;
+  const max = goal > 0 ? goal : (top ?? Math.max(now.values[0] ?? 0, was?.values[0] ?? 0)) || 1;
   const x = (i: number) => 3 + (i / months) * (W - 8);
   const y = (v: number) => 6 + (1 - Math.min(v, max) / max) * (H - 11);
   const draw = (c: Course) => coursePoints(c, goal, months);

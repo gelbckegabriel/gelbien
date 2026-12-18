@@ -131,6 +131,59 @@ export function latestBalances(balances: BalanceSnapshot[], asOf = todayISO()): 
 /** What net worth reads: account balances, and the installments still to pay on purchases (a debt too) */
 type WorthData = Pick<Dataset, "accounts" | "balances"> & Partial<Pick<Dataset, "plans" | "transactions">>;
 
+/**
+ * An account's story from its first check-in to this month: its balance at the end of each month (as typed,
+ * what's owed for a debt; a month without a check-in keeps the one before), which months had one, and how
+ * much it moved a month lately (over the last six months of check-ins; null with fewer than two months).
+ */
+export function accountHistory(balances: BalanceSnapshot[], accountId: string, nowMonth = currentMonth(), asOf = todayISO()) {
+  const own = balances.filter((b) => b.accountId === accountId && b.date <= asOf).sort((a, b) => a.date.localeCompare(b.date));
+  if (!own.length) return { start: null, values: [] as number[], checks: [] as number[], first: null, last: null, monthly: null };
+  const first = own[0];
+  const last = own[own.length - 1];
+  const start = monthOf(first.date);
+  const values: number[] = [];
+  const checks: number[] = [];
+  let k = 0;
+  let value = first.balance;
+  for (let m = start, i = 0; m <= nowMonth; m = addMonths(m, 1), i++) {
+    let checked = false;
+    while (k < own.length && monthOf(own[k].date) <= m) {
+      value = own[k++].balance;
+      checked = true;
+    }
+    values.push(value);
+    if (checked) checks.push(i);
+  }
+  // the earliest check-in within six months of the last one
+  const from = own.find((b) => monthsBetween(monthOf(b.date), monthOf(last.date)) <= 6)!;
+  const months = monthsBetween(monthOf(from.date), monthOf(last.date));
+  const monthly = months > 0 ? round2((last.balance - from.balance) / months) : null;
+  return { start, values, checks, first, last, monthly };
+}
+
+/**
+ * Where an account is heading at its pace: a debt being paid down is paid off in some month (within 50 years);
+ * otherwise what it's worth a year from now (what's owed, for a debt). Property that loses value follows that
+ * instead of its past. Nothing to say without a pace.
+ */
+export function accountAhead(
+  account: Pick<Account, "type" | "depreciation">,
+  balance: number,
+  monthly: number | null,
+  nowMonth = currentMonth(),
+): { paidOff: string } | { inYear: number } | null {
+  if (account.type === "property" && account.depreciation > 0) {
+    return { inYear: estimatedValue(account, { date: `${nowMonth}-01`, balance }, `${addMonths(nowMonth, 12)}-01`) };
+  }
+  if (monthly === null) return null;
+  if (isDebt(account.type) && monthly < 0 && balance > 0) {
+    const months = Math.ceil(balance / -monthly - 1e-9);
+    if (months <= MAX_MONTHS) return { paidOff: addMonths(nowMonth, months) };
+  }
+  return { inYear: round2(Math.max(0, balance + 12 * monthly)) };
+}
+
 /** The months (YYYY-MM) with a check-in: a balance typed for any account that month. */
 export function checkInMonths(balances: BalanceSnapshot[]): Set<string> {
   return new Set(balances.map((b) => monthOf(b.date)));

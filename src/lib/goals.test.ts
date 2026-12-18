@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountAhead,
+  accountHistory,
   accountsMonthlyGrowth,
   balanceHistory,
   checkInMonths,
@@ -292,3 +294,52 @@ describe("check-ins by month", () => {
     expect(balanceHistory(balances, "c")).toEqual({ values: [], change: null });
   });
 });
+
+describe("an account's history", () => {
+  const b = (date: string, balance: number, accountId = "a"): BalanceSnapshot => ({ accountId, date, balance });
+
+  it("has a balance for every month since the first check-in, keeping the last one through months without", () => {
+    const h = accountHistory([b("2026-08-01", 100), b("2026-09-03", 150), b("2026-11-01", 210), b("2026-10-01", 999, "other")], "a", "2026-12", "2026-12-18");
+    expect(h.start).toBe("2026-08");
+    expect(h.values).toEqual([100, 150, 150, 210, 210]);
+    expect(h.checks).toEqual([0, 1, 3]);
+    expect(h.first?.balance).toBe(100);
+    expect(h.last?.balance).toBe(210);
+    expect(h.monthly).toBe(36.67);
+  });
+
+  it("takes its pace from the last six months of check-ins", () => {
+    const year = Array.from({ length: 12 }, (_, i) => b(`2026-${String(i + 1).padStart(2, "0")}-01`, 1000 + i * (i < 6 ? 10 : 100)));
+    expect(accountHistory(year, "a", "2026-12", "2026-12-18").monthly).toBe(round(((1000 + 11 * 100) - (1000 + 5 * 10)) / 6));
+  });
+
+  it("has no pace with a single month, and nothing without check-ins", () => {
+    expect(accountHistory([b("2026-12-01", 50), b("2026-12-10", 70)], "a", "2026-12", "2026-12-18")).toMatchObject({ values: [70], checks: [0], monthly: null });
+    expect(accountHistory([], "a")).toMatchObject({ start: null, values: [], monthly: null });
+  });
+
+  it("leaves out balances dated after today", () => {
+    expect(accountHistory([b("2026-11-01", 10), b("2027-01-01", 99)], "a", "2026-12", "2026-12-18").last?.balance).toBe(10);
+  });
+});
+
+describe("where an account is heading", () => {
+  it("is paid off in some month when a debt goes down", () => {
+    expect(accountAhead({ type: "loan", depreciation: 0 }, 21161.47, -430.94, "2026-12")).toEqual({ paidOff: "2031-02" });
+  });
+  it("is worth something in a year otherwise, never below zero", () => {
+    expect(accountAhead({ type: "savings", depreciation: 0 }, 11657.09, 475.75, "2026-12")).toEqual({ inYear: 17366.09 });
+    expect(accountAhead({ type: "credit", depreciation: 0 }, 1163.72, 50, "2026-12")).toEqual({ inYear: 1763.72 });
+    expect(accountAhead({ type: "chequing", depreciation: 0 }, 300, -100, "2026-12")).toEqual({ inYear: 0 });
+  });
+  it("follows the value lost each year for property", () => {
+    const ahead = accountAhead({ type: "property", depreciation: 15 }, 28366.49, -386.79, "2026-12");
+    expect(ahead).toEqual({ inYear: estimatedValue({ depreciation: 15 }, { date: "2026-12-01", balance: 28366.49 }, "2027-12-01") });
+    expect("inYear" in ahead! && ahead.inYear).toBeCloseTo(28366.49 * 0.85, 0);
+  });
+  it("says nothing without a pace", () => {
+    expect(accountAhead({ type: "savings", depreciation: 0 }, 100, null)).toBeNull();
+  });
+});
+
+const round = (n: number) => Math.round(n * 100) / 100;

@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, ChevronLeft, ChevronRight, SlidersHorizontal, Table2 } from "lucide-react";
+import { BarChart3, ChevronLeft, ChevronRight, SlidersHorizontal, Table2, type LucideIcon } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
@@ -46,6 +46,9 @@ export interface Simulation {
   onTurn: (on: boolean) => void;
   /** there's enough filled in to simulate */
   ready: boolean;
+  /** what turns it over, when it isn't a simulation (an account's history) */
+  label?: string;
+  icon?: LucideIcon;
   /** the plan's line, small: on the details side */
   spark: React.ReactNode;
   chart: React.ReactNode;
@@ -61,7 +64,7 @@ export interface Simulation {
   /** something was changed here: there's something to go back to */
   changed: boolean;
   onReset: () => void;
-  /** the two or three things to play with */
+  /** the two or three things to play with (none, for a side that's only to look at) */
   sliders: React.ReactNode[];
   /** something to keep in mind: at the end of the legend's line, or under the sliders on phones */
   caution?: string;
@@ -73,6 +76,8 @@ export function PathTicket(props: PathTicketProps) {
   const { wide, simulate: sim, path, actions } = props;
   const { t } = useI18n();
   const reduce = useReducedMotion();
+  const TurnIcon = sim?.icon ?? SlidersHorizontal;
+  const turnLabel = sim?.label ?? t("plans.simulate");
   const box = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const turning = useRef(false);
@@ -175,14 +180,14 @@ export function PathTicket(props: PathTicketProps) {
                 </div>
               </div>
               {views && <div className="pl-20 pr-[34px]">{legend}</div>}
-              <div className="relative mx-[34px] mb-3 min-h-[196px] flex-1 short:min-h-[160px] [&>*]:absolute [&>*]:inset-0">{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
-              <div className="grid auto-cols-fr grid-flow-col border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12]">
+              <div className={cn("relative mx-[34px] mb-3 min-h-[196px] flex-1 short:min-h-[160px] [&>*]:absolute [&>*]:inset-0", !sim.sliders.length && !sim.row && "mb-7")}>{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
+              {sim.sliders.length > 0 && <div className="grid auto-cols-fr grid-flow-col border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12]">
                 {sim.sliders.map((s, i) => (
                   <div key={i} className={cn("min-w-0 pb-3.5 pt-3.5", sim.sliders.length > 2 ? "px-5" : "px-6", i === 0 && "pl-[34px]", i === sim.sliders.length - 1 && "pr-[34px]")}>
                     {s}
                   </div>
                 ))}
-              </div>
+              </div>}
               {sim.row && <div className="border-t border-white/[0.12] px-[34px] py-2.5">{sim.row}</div>}
             </>
           ) : (
@@ -199,7 +204,7 @@ export function PathTicket(props: PathTicketProps) {
                   <button type="button" data-turn disabled={!sim.ready} onClick={() => turn(true)} className="group/sim w-[244px] shrink-0 rounded-[18px] bg-white/[0.04] px-4 pb-3 pt-3.5 text-left outline-none transition-[background-color,translate,scale] duration-200 hover:-translate-y-0.5 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:hover:translate-y-0 disabled:pointer-events-none disabled:opacity-45">
                     {sim.spark}
                     <span className="mt-2.5 flex items-center gap-2 text-sm font-medium text-ink">
-                      <SlidersHorizontal className="h-[15px] w-[15px] text-gold" /> {t("plans.simulate")}
+                      <TurnIcon className="h-[15px] w-[15px] text-gold" /> {turnLabel}
                       <ChevronRight className="ml-auto h-4 w-4 text-ink-3 transition-transform group-hover/sim:translate-x-0.5" />
                     </span>
                   </button>
@@ -238,11 +243,15 @@ export function PathTicket(props: PathTicketProps) {
             {views && <div className="pb-1">{legend}</div>}
             <div className="relative h-[190px] [&>*]:absolute [&>*]:inset-0">{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
           </Part>
-          <Tear />
-          <Part className="space-y-4 px-[18px] pb-3 pt-2">
-            {sim.sliders}
-            {sim.caution && <p className="text-xs leading-relaxed text-ink-3">{sim.caution}</p>}
-          </Part>
+          {(sim.sliders.length > 0 || sim.caution) && (
+            <>
+              <Tear />
+              <Part className="space-y-4 px-[18px] pb-3 pt-2">
+                {sim.sliders}
+                {sim.caution && <p className="text-xs leading-relaxed text-ink-3">{sim.caution}</p>}
+              </Part>
+            </>
+          )}
           {sim.row && (
             <>
               <Tear />
@@ -271,7 +280,7 @@ export function PathTicket(props: PathTicketProps) {
                   <span className="min-w-0 flex-1">
                     {path.note && <span className={cn("mb-1 block text-xs leading-[1.35]", noteTone(path.note.tone))}>{path.note.text}</span>}
                     <span className="flex items-center gap-2 text-sm font-medium text-ink">
-                      <SlidersHorizontal className="h-[15px] w-[15px] text-gold" /> {t("plans.simulate")}
+                      <TurnIcon className="h-[15px] w-[15px] text-gold" /> {turnLabel}
                       <ChevronRight className="ml-auto h-4 w-4 text-ink-3" />
                     </span>
                   </span>

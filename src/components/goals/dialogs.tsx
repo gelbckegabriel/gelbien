@@ -1,19 +1,16 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useMutate, useSaving } from "@/lib/data/hooks";
-import { CATEGORY_COLORS, INSTITUTIONS } from "@/lib/defaults";
 import { estimatedValue, latestBalances, netWorth, signedBalance } from "@/lib/goals";
 import { owedOn } from "@/lib/plans";
 import { useI18n } from "@/lib/i18n";
-import { ACCOUNT_TYPES, DEBT_TYPES, isDebt, type Account, type AccountType, type BalanceSnapshot, type Dataset, type Goal } from "@/lib/types";
-import { cn, isValidISODate, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { isDebt, type Account, type BalanceSnapshot, type Dataset, type Goal } from "@/lib/types";
+import { cn, isValidISODate, parseAmount, round2, todayISO } from "@/lib/utils";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
-import { Field, Input, MoneyInput, Select, Switch, Textarea } from "../ui/form";
-import { ColorPicker } from "../ui/color-picker";
+import { Field, Input, MoneyInput } from "../ui/form";
 import { Sheet } from "../ui/sheet";
 
 // ---------------------------------------------------------------------------
@@ -54,152 +51,6 @@ export function AddMoneyDialog({ open, goal, onClose }: { open: boolean; goal: G
       <p className="mt-2 text-sm text-ink-3">
         {f.amount(goal.saved)} → <span className="text-ink">{f.amount(goal.saved + value)}</span> {t("goals.of", { target: f.amount(goal.target) })}
       </p>
-    </Sheet>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Account
-// ---------------------------------------------------------------------------
-
-export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; open: boolean; account: Account | null; onClose: () => void }) {
-  const { t } = useI18n();
-  const mutate = useMutate();
-  const [saving, run] = useSaving();
-  const last = account ? latestBalances(ds.balances).get(account.id) : undefined;
-  const [name, setName] = useState(account?.name ?? "");
-  const [institution, setInstitution] = useState(account?.institution ?? "");
-  const [type, setType] = useState<AccountType>(account?.type ?? "savings");
-  const [color, setColor] = useState(account?.color ?? CATEGORY_COLORS[(ds.accounts.length + 2) % 8]);
-  const [balance, setBalance] = useState(last ? String(last.balance) : "");
-  const [archived, setArchived] = useState(account?.archived ?? false);
-  const [notes, setNotes] = useState(account?.notes ?? "");
-  const [depreciation, setDepreciation] = useState(account?.depreciation ? String(account.depreciation) : "");
-  const valid = name.trim().length > 0;
-
-  const save = async () => {
-    if (!valid || saving) return;
-    const next: Account = {
-      id: account?.id ?? uid("acc"),
-      name: name.trim(),
-      institution: institution.trim(),
-      type,
-      color,
-      archived,
-      notes: notes.trim(),
-      // only something you own can lose value (a car); anything else keeps what's recorded
-      depreciation: type === "property" ? Math.max(0, Math.min(100, round2(parseAmount(depreciation)))) : 0,
-    };
-    const writes = [mutate.save({ op: "upsertAccount", account: next })];
-    const value = round2(parseAmount(balance));
-    const closing = archived && !account?.archived;
-    // A closed account drops to zero so it stops counting toward net worth from now on.
-    if (closing) writes.push(mutate.save({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: 0 }] }));
-    else if (balance.trim() !== "" && (!last || last.balance !== value)) {
-      writes.push(mutate.save({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: value }] }));
-    }
-    if (!(await run(() => Promise.all(writes)))) return;
-    toast.success(t("acc.saved"));
-    onClose();
-  };
-
-  const remove = async () => {
-    if (!account || saving) return;
-    // With balances from before today it's closed instead, like a category in use: deleting would take
-    // its balances out of every past month's net worth. Once closed, deleting erases it for good.
-    if (!account.archived && ds.balances.some((b) => b.accountId === account.id && b.date < todayISO())) {
-      if (!window.confirm(t("acc.closeInstead"))) return;
-      const writes = [
-        mutate.save({ op: "upsertAccount", account: { ...account, archived: true } }),
-        mutate.save({ op: "saveBalances", balances: [{ accountId: account.id, date: todayISO(), balance: 0 }] }),
-      ];
-      if (!(await run(() => Promise.all(writes)))) return;
-      toast.success(t("acc.closed"));
-      onClose();
-      return;
-    }
-    if (!window.confirm(t("acc.deleteConfirm"))) return;
-    mutate.mutate({ op: "deleteAccount", id: account.id });
-    toast(t("acc.deleted"));
-    onClose();
-  };
-
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={(o) => !o && !saving && onClose()}
-      title={account ? t("acc.edit") : t("acc.add")}
-      footer={
-        <div className="flex items-center gap-2">
-          {account && (
-            <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")}>
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-          <Button variant="ghost" className="ml-auto" onClick={onClose} disabled={saving}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" className="px-8" onClick={save} disabled={!valid || saving}>
-            {saving ? t("common.saving") : t("common.save")}
-          </Button>
-        </div>
-      }
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t("acc.name")}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("acc.namePh")} data-autofocus={account ? undefined : ""} maxLength={80} />
-        </Field>
-        <Field label={t("acc.institution")}>
-          <Input list="gelbien-institutions" value={institution} onChange={(e) => setInstitution(e.target.value)} placeholder="Neo Financial" maxLength={80} />
-          <datalist id="gelbien-institutions">
-            {INSTITUTIONS.map((i) => (
-              <option key={i} value={i} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label={t("acc.type")}>
-          <Select value={type} onChange={(e) => setType(e.target.value as AccountType)}>
-            {/* what you have, then what you owe */}
-            <optgroup label={t("nw.assets")}>
-              {ACCOUNT_TYPES.filter((ty) => !isDebt(ty)).map((ty) => (
-                <option key={ty} value={ty}>
-                  {t(`acc.type.${ty}`)}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label={t("nw.debts")}>
-              {DEBT_TYPES.map((ty) => (
-                <option key={ty} value={ty}>
-                  {t(`acc.type.${ty}`)}
-                </option>
-              ))}
-            </optgroup>
-          </Select>
-        </Field>
-        <Field label={isDebt(type) ? t("acc.owed") : t("acc.balance")}>
-          <MoneyInput value={balance} onChange={setBalance} placeholder="0.00" className={cn(isDebt(type) && "text-bad")} />
-        </Field>
-        {type === "property" && (
-          <Field label={t("acc.depreciation")} className="sm:col-span-2">
-            <div className="relative sm:max-w-[calc(50%-0.5rem)]">
-              <Input inputMode="decimal" value={depreciation} onChange={(e) => setDepreciation(e.target.value.replace(/[^\d.,]/g, ""))} placeholder="0" className="pr-24" />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-3">{t("plans.f.rateUnit")}</span>
-            </div>
-            <p className="mt-1.5 text-xs text-ink-3">{t("acc.depreciationHint")}</p>
-          </Field>
-        )}
-        <Field label={t("cfg.color")} className="sm:col-span-2">
-          <ColorPicker value={color} onChange={setColor} />
-        </Field>
-        <Field label={t("goals.f.notes")} className="sm:col-span-2">
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} className="min-h-16" />
-        </Field>
-        {account && (
-          <div className="sm:col-span-2">
-            <Switch checked={archived} onChange={setArchived} label={t("acc.archived")} />
-          </div>
-        )}
-      </div>
     </Sheet>
   );
 }

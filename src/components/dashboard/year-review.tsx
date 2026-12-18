@@ -1,10 +1,9 @@
 "use client";
 
 import { ChevronLeft } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useReducedMotion } from "motion/react";
+import { useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { YearReview as Review } from "@/lib/year-review";
 import { BAD, EXTRA, GOLD, GOOD } from "../charts/kit";
@@ -22,14 +21,33 @@ interface Stat {
 
 /**
  * The year in a few numbers, shown in December (the year so far) and January (the year just over): tiles on
- * a ticket on computers, one at a time like a story on phones. `onHide` puts it away until next month.
+ * a ticket on computers; on phones a row of same-sized slides to swipe or step through, Hide always at the
+ * top. `onHide` puts it away until next month.
  */
 export function YearReview({ review: r, onHide, className }: { review: Review; onHide: () => void; className?: string }) {
   const { t, f } = useI18n();
+  const reduce = useReducedMotion();
   const [at, setAt] = useState(0);
+  const track = useRef<HTMLDivElement>(null);
 
   const stats = statsOf(r, t, f);
   const i = Math.min(at, stats.length - 1);
+  // one slide and the gap after it
+  const step = () => {
+    const el = track.current;
+    const first = el?.firstElementChild as HTMLElement | null;
+    return first ? first.offsetWidth + 12 : 1;
+  };
+  // the one most in view is the one you're on, however it got there (a swipe, a button)
+  const follow = () => {
+    const el = track.current;
+    if (el) setAt(Math.max(0, Math.min(stats.length - 1, Math.round(el.scrollLeft / step()))));
+  };
+  const go = (k: number) => {
+    const n = Math.max(0, Math.min(stats.length - 1, k));
+    setAt(n);
+    track.current?.scrollTo({ left: n * step(), behavior: reduce ? "auto" : "smooth" });
+  };
   const hide = (
     <button onClick={onHide} className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-2 transition hover:bg-white/5 hover:text-ink">
       {t("dash.year.hide")}
@@ -67,58 +85,72 @@ export function YearReview({ review: r, onHide, className }: { review: Review; o
         </div>
       </div>
 
-      {/* phones: one number at a time */}
+      {/* phones: one number at a time, swiped or stepped through; Hide is always at the top */}
       <div className="sm:hidden">
-        <div className="flex gap-1" aria-hidden>
+        <div className="flex items-center gap-2">
+          {title}
+          {/* the bars under it say where you are; this says it out loud */}
+          <span className="sr-only" aria-live="polite">
+            {t("dash.year.counter", { n: i + 1, total: stats.length })}
+          </span>
+          <button
+            onClick={onHide}
+            aria-label={t("dash.year.hide")}
+            title={t("dash.year.hide")}
+            className="ml-auto shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-2 transition active:scale-95"
+          >
+            {t("dash.year.hideShort")}
+          </button>
+        </div>
+        {/* where you are: each one takes you to its number */}
+        <div className="mt-2 flex gap-1">
           {stats.map((s, k) => (
-            <span key={s.key} className={cn("h-1 flex-1 rounded-full transition-colors duration-300", k <= i ? "bg-gold" : "bg-white/10")} />
+            <button key={s.key} onClick={() => go(k)} aria-label={s.label} aria-current={k === i} className="flex-1 py-2">
+              <span className={cn("block h-1 rounded-full transition-colors duration-300", k <= i ? "bg-gold" : "bg-white/10")} />
+            </button>
           ))}
         </div>
-        <div className="mt-3.5 flex items-center justify-between">
-          {title}
-          <span className="text-xs text-ink-3">{t("dash.year.counter", { n: i + 1, total: stats.length })}</span>
-        </div>
-        <div className="relative mt-4 h-36 overflow-hidden" aria-live="polite">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={stats[i].key}
-              initial={{ opacity: 0, transform: "translateX(24px)" }}
-              animate={{ opacity: 1, transform: "translateX(0px)" }}
-              exit={{ opacity: 0, transform: "translateX(-24px)" }}
-              transition={{ duration: 0.26, ease: EASE_OUT }}
-              className="absolute inset-0 flex flex-col"
+        {/* every number the same size, the next one showing at the edge so it's clear there's more */}
+        <div
+          ref={track}
+          onScroll={follow}
+          onScrollEnd={follow}
+          aria-roledescription="carousel"
+          className="scrollbar-none -mx-5 mt-1 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain scroll-px-5 px-5"
+        >
+          {stats.map((s, k) => (
+            <div
+              key={s.key}
+              role="group"
+              aria-roledescription="slide"
+              aria-label={t("dash.year.counter", { n: k + 1, total: stats.length })}
+              className="flex h-[11.5rem] w-[calc(100%-2rem)] shrink-0 snap-start snap-always flex-col rounded-2xl border border-line bg-surface-2 p-4"
             >
-              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">{stats[i].label}</span>
-              <span className="mt-1 truncate text-[34px] font-semibold leading-tight tracking-tight" style={{ color: stats[i].tone }}>
-                {stats[i].value}
+              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">{s.label}</span>
+              <span className="mt-1 truncate text-[30px] font-semibold leading-tight tracking-tight" style={{ color: s.tone }}>
+                {s.value}
               </span>
-              <span className="mt-0.5 text-[13px] text-ink-2">{stats[i].line}</span>
-              <div className="mt-auto">{stats[i].glyph}</div>
-            </motion.div>
-          </AnimatePresence>
+              <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-ink-2">{s.line}</span>
+              <div className="mt-auto pt-2">{s.glyph}</div>
+            </div>
+          ))}
         </div>
-        <div className="mt-4 flex gap-2">
+        <div className="mt-3 flex gap-2">
           <button
-            onClick={() => setAt(Math.max(0, i - 1))}
+            onClick={() => go(i - 1)}
             disabled={i === 0}
             aria-label={t("dash.year.back")}
             className="grid h-11 w-12 place-items-center rounded-xl border border-line-strong text-ink-2 transition active:scale-95 disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          {/* the last one starts over: hiding is never where "Next" was, so a quick tap can't put it away */}
           <button
-            onClick={() => setAt(i < stats.length - 1 ? i + 1 : 0)}
+            onClick={() => go(i < stats.length - 1 ? i + 1 : 0)}
             className="h-11 flex-1 rounded-xl bg-gradient-to-b from-gold-bright to-gold text-sm font-semibold text-[#1a1408] transition active:scale-[0.98]"
           >
             {i < stats.length - 1 ? t("dash.year.next") : t("dash.year.again")}
           </button>
         </div>
-        {i === stats.length - 1 && (
-          <button onClick={onHide} className="mx-auto mt-2 block px-3 py-2 text-xs text-ink-3 underline-offset-2 hover:underline">
-            {t("dash.year.hide")}
-          </button>
-        )}
       </div>
     </Card>
   );
