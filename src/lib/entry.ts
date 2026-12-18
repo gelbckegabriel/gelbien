@@ -1,5 +1,6 @@
 import { BRAND } from "./brand";
 import type { Transaction } from "./types";
+import { addDays, normalize, todayISO } from "./utils";
 
 /** Black or white, whichever is easier to see on `color` (#rrggbb): light colours, like gold, take the black. */
 export function inkOn(color: string): string {
@@ -51,4 +52,18 @@ export function fitInLines(names: string[], picked: string, widthOf: (name: stri
     if (linesFor(n < names.length ? [...widths, more] : widths, box, gap) <= lines) return shown;
   }
   return [];
+}
+
+/**
+ * Purchases a refund could be for, most recent first: what was bought up to a year back (not a bill, a loan
+ * payment or another refund), matching `query` in what it was, the shop, its category or subcategory.
+ */
+export function refundCandidates(transactions: Transaction[], query = "", today = todayISO(), limit = 60): Transaction[] {
+  const from = addDays(today, -365);
+  const q = normalize(query);
+  return transactions
+    .filter((t) => t.amount > 0 && !t.billId && !t.recurring && t.date <= today && t.date >= from)
+    .filter((t) => !q || [t.description, t.merchant, t.category, t.subcategory].some((s) => normalize(s).includes(q)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
 }

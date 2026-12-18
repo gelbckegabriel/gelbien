@@ -1,12 +1,13 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { newItem, partTotal, type SplitItem, type SplitPart } from "@/lib/split";
 import type { Category } from "@/lib/types";
 import { cn, parseAmount } from "@/lib/utils";
-import { Collapse } from "../ui/collapse";
+import { Collapse, Fold } from "../ui/collapse";
 import { Disc } from "./picker";
 import { NO_TINT } from "./ticket";
 
@@ -57,25 +58,29 @@ export function SplitParts({
         ))}
         {parts.every((p) => !partTotal(p)) && <span className="h-full flex-1 rounded-full bg-white/10" />}
       </div>
-      <ul className="mt-3 border-t border-white/[0.12]">
-        {parts.map((p, i) => (
-          <PartRow
-            key={p.key}
-            wide={wide}
-            pad={pad}
-            part={p}
-            index={i}
-            look={looks.get(p.category)}
-            on={p.key === active}
-            rest={p.key === rest}
-            bad={missing.has(p.key)}
-            onActive={() => onActive(p.key)}
-            onChange={(patch) => onChange(p.key, patch)}
-            onAmount={(item, amount) => onAmount(p.key, item, amount)}
-            onRemove={() => onRemove(p.key)}
-          />
-        ))}
-      </ul>
+      {/* a part added unfolds, one taken away folds up */}
+      <div role="list" className="mt-3 border-t border-white/[0.12]">
+        <AnimatePresence initial={false}>
+          {parts.map((p, i) => (
+            <Fold key={p.key} role="listitem">
+              <PartRow
+                wide={wide}
+                pad={pad}
+                part={p}
+                index={i}
+                look={looks.get(p.category)}
+                on={p.key === active}
+                rest={p.key === rest}
+                bad={missing.has(p.key)}
+                onActive={() => onActive(p.key)}
+                onChange={(patch) => onChange(p.key, patch)}
+                onAmount={(item, amount) => onAmount(p.key, item, amount)}
+                onRemove={() => onRemove(p.key)}
+              />
+            </Fold>
+          ))}
+        </AnimatePresence>
+      </div>
       <div className={cn("flex items-center justify-between gap-3 py-2 text-[13px]", pad)}>
         <button type="button" onClick={onAdd} className="-ml-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 font-medium text-gold outline-none transition-colors hover:bg-gold-soft/60 focus-visible:ring-2 focus-visible:ring-gold/60">
           <Plus className="h-4 w-4" /> {t("split.addPart")}
@@ -139,7 +144,7 @@ function PartRow({
   );
 
   return (
-    <li className={cn("relative border-b border-white/[0.12] transition-colors duration-200", on ? "bg-white/[0.045]" : "hover:bg-white/[0.02]")}>
+    <div className={cn("relative border-b border-white/[0.12] transition-colors duration-200", on ? "bg-white/[0.045]" : "hover:bg-white/[0.02]")}>
       {/* the one that's on, in its category's colour like the ticket's edge */}
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] origin-center transition-[scale,opacity] duration-300", !on && "scale-y-0 opacity-0")} style={{ background: color }} />
       <div className={cn("flex items-center gap-3 py-2.5", pad)}>
@@ -182,7 +187,7 @@ function PartRow({
           <AddItem onClick={addItem} />
         </div>
       </Collapse>
-    </li>
+    </div>
   );
 }
 

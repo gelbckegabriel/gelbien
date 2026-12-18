@@ -131,6 +131,19 @@ export function latestBalances(balances: BalanceSnapshot[], asOf = todayISO()): 
 /** What net worth reads: account balances, and the installments still to pay on purchases (a debt too) */
 type WorthData = Pick<Dataset, "accounts" | "balances"> & Partial<Pick<Dataset, "plans" | "transactions">>;
 
+/** The months (YYYY-MM) with a check-in: a balance typed for any account that month. */
+export function checkInMonths(balances: BalanceSnapshot[]): Set<string> {
+  return new Set(balances.map((b) => monthOf(b.date)));
+}
+
+/** An account's last `count` balances, oldest first, as typed (what's owed, for a debt), and the change since the one before the latest (null with a single balance). */
+export function balanceHistory(balances: BalanceSnapshot[], accountId: string, count = 12, asOf = todayISO()): { values: number[]; change: number | null } {
+  const own = balances.filter((b) => b.accountId === accountId && b.date <= asOf).sort((a, b) => a.date.localeCompare(b.date));
+  const values = own.slice(-count).map((b) => b.balance);
+  const change = own.length > 1 ? round2(own[own.length - 1].balance - own[own.length - 2].balance) : null;
+  return { values, change };
+}
+
 /**
  * What something that loses value (a car) is likely worth on `asOf`: its last recorded value less its
  * yearly depreciation since then, compounded. What a check-in starts from; the user types the real one.

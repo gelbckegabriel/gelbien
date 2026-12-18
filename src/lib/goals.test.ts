@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   accountsMonthlyGrowth,
+  balanceHistory,
+  checkInMonths,
   checkInStatus,
   estimatedValue,
   goalCurrent,
@@ -272,5 +274,21 @@ describe("savingsPlan", () => {
       ["trip", null, true],
       ["boat", "2029-03", false], // car: 28 contributions of 1,100 → Feb 2029,
     ]);
+  });
+});
+
+describe("check-ins by month", () => {
+  const b = (accountId: string, date: string, balance: number): BalanceSnapshot => ({ accountId, date, balance });
+  const balances = [b("a", "2026-10-01", 100), b("b", "2026-10-03", 50), b("a", "2026-11-01", 140.5), b("a", "2026-09-01", 90), b("a", "2027-01-01", 999)];
+
+  it("lists the months with a balance typed for any account", () => {
+    expect([...checkInMonths(balances)].sort()).toEqual(["2026-09", "2026-10", "2026-11", "2027-01"]);
+  });
+
+  it("gives an account's balances oldest first, and the change since the one before the latest", () => {
+    expect(balanceHistory(balances, "a", 12, "2026-12-18")).toEqual({ values: [90, 100, 140.5], change: 40.5 });
+    expect(balanceHistory(balances, "a", 2, "2026-12-18").values).toEqual([100, 140.5]);
+    expect(balanceHistory(balances, "b", 12, "2026-12-18")).toEqual({ values: [50], change: null });
+    expect(balanceHistory(balances, "c")).toEqual({ values: [], change: null });
   });
 });

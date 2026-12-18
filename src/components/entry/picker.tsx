@@ -86,9 +86,17 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
       (disc.querySelector("[data-fill]") as HTMLElement).style.opacity = String(Math.min(1, near * 1.6));
     }
   };
+  // where it's gliding to after a value set some other way (tapped, a receipt, a known shop): the ones it passes
+  // on the way aren't picks, even when the glide stutters (a busy phone) and seems to stop on one
+  const heading = useRef<number | null>(null);
   const settle = () => {
     window.clearTimeout(timer.current);
-    const next = items[middle()];
+    const i = middle();
+    if (heading.current !== null) {
+      if (i !== heading.current) return false;
+      heading.current = null;
+    }
+    const next = items[i];
     if (!next || next.value === value) return false;
     onPick(next.value);
     return true;
@@ -121,7 +129,11 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
   const opened = useRef(false);
   useLayoutEffect(() => {
     const el = box.current!;
-    if (at >= 0 && Math.round(el.scrollLeft / STEP) !== at) el.scrollTo({ left: at * STEP, behavior: opened.current && !reduce ? "smooth" : "auto" });
+    if (at >= 0 && Math.round(el.scrollLeft / STEP) !== at) {
+      const glide = opened.current && !reduce;
+      heading.current = glide ? at : null;
+      el.scrollTo({ left: at * STEP, behavior: glide ? "smooth" : "auto" });
+    }
     if (!opened.current) {
       opened.current = true;
       passed.current = at;
@@ -138,6 +150,9 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
         aria-label={label}
         aria-invalid={invalid || undefined}
         onScroll={onScroll}
+        // a finger or the wheel takes over from a glide: wherever it stops is picked again
+        onPointerDown={() => (heading.current = null)}
+        onWheel={() => (heading.current = null)}
         onKeyDown={(e) => arrowKeys(e, items, value, onPick)}
         className="entry-strip flex h-[4.5rem] items-center"
         style={{ paddingInline: `calc(50% - ${STEP / 2}px)` }}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitInLines, inkOn, linesFor, rankSubcategories, withPicked } from "./entry";
+import { fitInLines, inkOn, linesFor, rankSubcategories, refundCandidates, withPicked } from "./entry";
 import type { Transaction } from "./types";
 
 const tx = (category: string, subcategory: string) => ({ category, subcategory }) as Transaction;
@@ -46,5 +46,32 @@ describe("fitInLines", () => {
   it("never leaves the picked one out, however long", () => {
     expect(fit(["aaaa", "bbbb", "cccc", "dddd", "eeee"], "eeee")).toEqual(["aaaa", "bbbb", "eeee"]);
     expect(fit(["aaaa", "bbbb", "x".repeat(40)], "x".repeat(40))).toContain("x".repeat(40));
+  });
+});
+
+describe("refundCandidates", () => {
+  const buy = (id: string, date: string, amount: number, extra: Partial<Transaction> = {}) =>
+    ({ id, date, amount, description: "", merchant: "", category: "Personal care", subcategory: "", billId: "", recurring: false, createdAt: `${date}T10:00:00Z`, ...extra }) as Transaction;
+  const txs = [
+    buy("coat", "2026-12-04", 229, { description: "Winter coat", merchant: "Mountain Warehouse", subcategory: "Winter gear" }),
+    buy("lunch", "2026-12-11", 19.58, { description: "Lunch", merchant: "New York Fries", category: "Eating out" }),
+    buy("rent", "2026-12-01", 1650, { billId: "sub_rent" }),
+    buy("gym", "2026-12-14", 54.99, { recurring: true }),
+    buy("back", "2026-12-10", -20, { description: "Refund" }),
+    buy("old", "2025-11-01", 80, { description: "Old boots" }),
+    buy("later", "2026-12-20", 10, { description: "Not yet" }),
+    buy("same-day", "2026-12-11", 5, { description: "Coffee", createdAt: "2026-12-11T08:00:00Z" }),
+  ];
+
+  it("lists purchases newest first, without bills, recurring, refunds, the future or over a year ago", () => {
+    expect(refundCandidates(txs, "", "2026-12-18").map((t) => t.id)).toEqual(["lunch", "same-day", "coat"]);
+  });
+
+  it("finds them by what they were, the shop, the category or subcategory, ignoring accents and case", () => {
+    expect(refundCandidates(txs, "WAREHOUSE", "2026-12-18").map((t) => t.id)).toEqual(["coat"]);
+    expect(refundCandidates(txs, "winter gear", "2026-12-18").map((t) => t.id)).toEqual(["coat"]);
+    expect(refundCandidates(txs, "eating", "2026-12-18").map((t) => t.id)).toEqual(["lunch"]);
+    expect(refundCandidates([buy("cafe", "2026-12-12", 4, { merchant: "Café Brûlé" })], "cafe brule", "2026-12-18")).toHaveLength(1);
+    expect(refundCandidates(txs, "nothing like it", "2026-12-18")).toEqual([]);
   });
 });

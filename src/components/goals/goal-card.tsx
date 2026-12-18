@@ -53,7 +53,7 @@ export function HoldBadge({ hold }: { hold: NonNullable<ReturnType<typeof goalHo
 const monthYear = (f: Formatters, month: string) => `${f.monthShort(month)} ${month.slice(0, 4)}`;
 
 /** When the goal is reached, with how that sits with its deadline (without one: how far off it is) */
-function arrival(goal: Goal, plan: GoalPlan, t: TFn, f: Formatters): { date: string; note: string; tone?: string } {
+export function arrival(goal: Goal, plan: GoalPlan, t: TFn, f: Formatters): { date: string; note: string; tone?: string } {
   if (!plan.eta) return { date: t("goals.card.noDate"), note: t("goals.card.atThisPace"), tone: "text-warn" };
   const date = monthYear(f, plan.eta);
   if (!goal.targetDate || goal.status === "paused") return { date, note: durationText(t, f, plan.months) };

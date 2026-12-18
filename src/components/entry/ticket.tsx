@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
+import { Collapse } from "../ui/collapse";
 
 /** What's picked gives the form its colour; a soft line until something is. */
 export const NO_TINT = "#57544e";
@@ -78,9 +79,12 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
           {chips && <div className={cn("w-full", ahead ? "mt-2.5 short:mt-1" : "mt-4 short:mt-3")}>{chips}</div>}
           {notes}
         </div>
-        {parts}
+        {/* splitting and back: the parts and the words fold into each other */}
+        <Collapse show={!!parts}>{parts}</Collapse>
         {ahead && <div className="border-t border-white/[0.12] px-[34px] pb-3.5 pt-[15px] short:pb-2.5 short:pt-2.5">{ahead}</div>}
-        {words && <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>}
+        <Collapse show={!!words}>
+          <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>
+        </Collapse>
         <div className={cn("grid grid-cols-3 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]", factsClassName)}>{facts}</div>
         {details}
       </WideTicket>
@@ -94,7 +98,9 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
         {notes}
         <div className={cn("pb-3.5", chips ? "pt-3.5" : "pt-5")}>{amount}</div>
       </div>
-      {parts && <div className="-mt-px bg-ticket pt-1">{parts}</div>}
+      <Collapse show={!!parts} className="-mt-px">
+        <div className="bg-ticket pt-1">{parts}</div>
+      </Collapse>
       <div className="-mt-px bg-ticket px-[18px] pb-2 text-left [&>:last-child]:border-b-transparent">{words}</div>
       <Tear />
       {/* three even cells, ruled like the rest of a ticket */}

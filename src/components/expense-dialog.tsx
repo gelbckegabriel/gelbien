@@ -23,6 +23,7 @@ import { AmountField } from "./entry/amount";
 import { DateField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
 import { Detail, Extras, type Extra } from "./entry/extras";
+import { RefundOf } from "./entry/refund-of";
 import { MoneyInTicket, moneyInDraft, type MoneyInDraft } from "./entry/money-in";
 import { useEntryLayout } from "./entry/layout";
 import { AllPicksButton, PickRow, PickStrip, useSettled, type PickItem, type StripHandle } from "./entry/picker";
@@ -214,6 +215,10 @@ function ExpenseForm({
   const [uncertain, setUncertain] = useState<Set<string>>(new Set());
   const [aiNote, setAiNote] = useState<ReceiptNote | null>(null);
   const [suggestedFrom, setSuggestedFrom] = useState<string | null>(null);
+  // the purchase a refund is for, when one was picked: it filled in the rest (only while the form is open)
+  const [refundOf, setRefundOf] = useState<Transaction | null>(null);
+  // what it replaced, put back when it's let go
+  const beforeRefundOf = useRef<Pick<FormState, "amount" | "merchant" | "category" | "subcategory"> | null>(null);
   const [noting, setNoting] = useState(() => !!form.notes);
   // Money in: not an expense at all (see MoneyIn). Its own fields, chosen at the top of the sheet.
   const [inMode, setInMode] = useState(() => !!(editingIn ?? draftIn) || (startIn && !editing));
@@ -294,6 +299,34 @@ function ExpenseForm({
     set(usual, false);
     setErrors((e) => ({ ...e, category: undefined }));
     setSuggestedFrom(last?.merchant ?? null);
+  };
+
+  // a refund of a purchase: everything comes from it but What (the refund's own) and the date; the amount
+  // too, to change for part of it
+  const pickRefundOf = (tx: Transaction) => {
+    // the first pick remembers the form as it was; another pick replaces only the purchase
+    if (!refundOf) beforeRefundOf.current = { amount: form.amount, merchant: form.merchant, category: form.category, subcategory: form.subcategory };
+    setRefundOf(tx);
+    set({
+      category: tx.category,
+      subcategory: tx.subcategory,
+      merchant: tx.merchant,
+      payment: tx.payment,
+      priority: tx.priority,
+      type: tx.type,
+      amount: String(round2(Math.abs(tx.amount))),
+    });
+    setErrors({});
+    setSuggestedFrom(null);
+  };
+  // let go (✕, or Refund switched off): the amount, shop and category go back to what they were before it
+  const clearRefundOf = () => {
+    const was = beforeRefundOf.current;
+    beforeRefundOf.current = null;
+    setRefundOf(null);
+    if (!was) return;
+    set(was, false);
+    for (const k of Object.keys(was) as (keyof FormState)[]) touched.current.delete(k);
   };
 
   // picking one from the list fills in what's still empty from it
@@ -818,7 +851,16 @@ function ExpenseForm({
     },
     // nothing opens for it: it also comes on by itself, with a category that usually is (rent)
     { key: "fixed", label: t("form.x.fixed"), hint: t("form.fixedDesc"), icon: <Lock strokeWidth={1.8} />, on: form.type === "fixed", onToggle: () => set({ type: form.type === "fixed" ? "variable" : "fixed" }) },
-    { key: "refund", label: t("exp.refund"), icon: <Undo2 strokeWidth={1.8} />, on: form.refund, onToggle: () => set({ refund: !form.refund }) },
+    {
+      key: "refund",
+      label: t("exp.refund"),
+      icon: <Undo2 strokeWidth={1.8} />,
+      on: form.refund,
+      onToggle: () => {
+        if (form.refund) clearRefundOf();
+        set({ refund: !form.refund });
+      },
+    },
   ];
 
   // first of the things typed: a shop you know fills in the category
@@ -1096,8 +1138,20 @@ function ExpenseForm({
                     </div>
                   )}
                 </Detail>
-                <Detail wide={wide} show={form.refund} title={t("exp.refund")}>
-                  <p className="text-xs leading-relaxed text-ink-3">{t("form.refundDesc")}</p>
+                <Detail wide={wide} show={form.refund} title={split ? t("exp.refund") : undefined}>
+                  {split ? (
+                    <p className="text-xs leading-relaxed text-ink-3">{t("form.refundDesc")}</p>
+                  ) : (
+                    <RefundOf
+                      wide={wide}
+                      phone={swipe}
+                      transactions={ds.transactions}
+                      categories={ds.categories}
+                      picked={refundOf}
+                      onPick={pickRefundOf}
+                      onClear={clearRefundOf}
+                    />
+                  )}
                 </Detail>
               </>
             }

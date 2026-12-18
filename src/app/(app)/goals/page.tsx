@@ -2,12 +2,13 @@
 
 import { Calculator, ClipboardCheck, Plus, Target } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { AccountDialog, AddMoneyDialog, CheckInDialog } from "@/components/goals/dialogs";
 import { GoalCard, GoalDone } from "@/components/goals/goal-card";
 import { GoalDialog } from "@/components/goals/goal-dialog";
-import { AccountsCard, NetWorthCard, PlanCard } from "@/components/goals/overview";
+import { AccountsCard, NetWorthCard } from "@/components/goals/overview";
+import { RoadCard } from "@/components/goals/road";
 import { PlanDialog } from "@/components/plans/plan-dialog";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
@@ -91,9 +92,9 @@ function Goals() {
         }
       />
 
-      <CheckInBanner ds={ds} onUpdate={() => open({ kind: "checkin" })} className="mb-4" />
+      <CheckInBanner ds={ds} onUpdate={() => open({ kind: "checkin" })} className="mb-6 sm:mb-8" />
 
-      <Stagger className="space-y-4">
+      <Stagger>
         {goals.length === 0 ? (
           <Card>
             <EmptyState
@@ -109,50 +110,50 @@ function Goals() {
           </Card>
         ) : (
           <>
+            {/* every goal under way on one line of time, with what this month's savings do */}
             {underway.length > 0 && (
-              <FillGrid>
-                {underway.map(({ goal, plan }, i) => (
-                  <GoalCard
-                    key={goal.id}
-                    index={i}
-                    goal={goal}
-                    plan={plan}
-                    onEdit={() => open({ kind: "goal", goal })}
-                    onSimulate={() => open({ kind: "goal", goal, simulate: true })}
-                    onAddMoney={() => open({ kind: "addMoney", goal })}
-                  />
-                ))}
-              </FillGrid>
+              <Section title={t("goals.section.road")} note={t("goals.section.roadNote")}>
+                <RoadCard ds={ds} goals={underway} onOpen={(goal) => open({ kind: "goal", goal })} />
+              </Section>
             )}
-            {done.length > 0 && (
-              <FillGrid>
-                {done.map(({ goal }) => (
-                  <GoalDone key={goal.id} goal={goal} onEdit={() => open({ kind: "goal", goal })} />
-                ))}
-              </FillGrid>
-            )}
-            {/* under the goals: drawn once the page is up (see Deferred) */}
-            <Deferred estimate={280}>
-              <PlanCard ds={ds} />
-            </Deferred>
+            <Section title={t("goals.section.goals")}>
+              {underway.length > 0 && (
+                <FillGrid>
+                  {underway.map(({ goal, plan }, i) => (
+                    <GoalCard
+                      key={goal.id}
+                      index={i}
+                      goal={goal}
+                      plan={plan}
+                      onEdit={() => open({ kind: "goal", goal })}
+                      onSimulate={() => open({ kind: "goal", goal, simulate: true })}
+                      onAddMoney={() => open({ kind: "addMoney", goal })}
+                    />
+                  ))}
+                </FillGrid>
+              )}
+              {done.length > 0 && (
+                <FillGrid className={underway.length > 0 ? "mt-4" : undefined}>
+                  {done.map(({ goal }) => (
+                    <GoalDone key={goal.id} goal={goal} onEdit={() => open({ kind: "goal", goal })} />
+                  ))}
+                </FillGrid>
+              )}
+            </Section>
           </>
         )}
 
         {/* The account list sets the row height; the chart stretches to match. */}
-        <div className="grid gap-4 lg:grid-cols-12">
-          <Deferred className="lg:col-span-7 xl:col-span-8" estimate={340}>
-            <NetWorthCard ds={ds} className="h-full" />
-          </Deferred>
-          <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
-            <AccountsCard
-              ds={ds}
-              className="h-full"
-              onAdd={() => open({ kind: "account", account: null })}
-              onEdit={(id) => open({ kind: "account", account: ds.accounts.find((a) => a.id === id) ?? null })}
-              onCheckIn={() => open({ kind: "checkin" })}
-            />
-          </Deferred>
-        </div>
+        <Section title={t("goals.section.have")} note={t("goals.section.haveNote")}>
+          <div className="grid gap-4 lg:grid-cols-12">
+            <Deferred className="lg:col-span-6 xl:col-span-7" estimate={380}>
+              <NetWorthCard ds={ds} className="h-full" />
+            </Deferred>
+            <Deferred className="lg:col-span-6 xl:col-span-5" estimate={380}>
+              <AccountsCard ds={ds} className="h-full" onAdd={() => open({ kind: "account", account: null })} onEdit={(id) => open({ kind: "account", account: ds.accounts.find((a) => a.id === id) ?? null })} />
+            </Deferred>
+          </div>
+        </Section>
       </Stagger>
 
       <GoalDialog key={`g${nonce}`} ds={ds} open={dialog?.kind === "goal"} goal={dialog?.kind === "goal" ? dialog.goal : null} simulate={dialog?.kind === "goal" && dialog.simulate} onClose={close} />
@@ -162,5 +163,19 @@ function Goals() {
       {/* a loan tried out: a new commitment, turned over */}
       <PlanDialog key={`l${nonce}`} ds={ds} plan={null} simulate open={dialog?.kind === "loan"} onClose={close} />
     </div>
+  );
+}
+
+/** A part of the page: its title, a few words, and a hairline running to the edge, with room above it */
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="mt-10 first:mt-0 sm:mt-12">
+      <div className="mb-4 flex items-center gap-3">
+        <h2 className="shrink-0 text-base font-semibold tracking-tight text-ink sm:text-[17px]">{title}</h2>
+        {note && <p className="hidden min-w-0 shrink truncate text-[13px] text-ink-3 sm:block">{note}</p>}
+        <span aria-hidden className="h-px min-w-6 flex-1 bg-gradient-to-r from-white/[0.14] to-transparent" />
+      </div>
+      {children}
+    </section>
   );
 }
