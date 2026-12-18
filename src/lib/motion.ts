@@ -52,11 +52,18 @@ export const STILL: Variants = { hidden: {}, show: {} };
 export const REVEAL: Transition = { height: { duration: 0.28, ease: EASE_OUT }, opacity: { duration: 0.18, ease: "easeOut" } };
 
 /**
+ * A section closing (Collapse, Fold, a row taken out of a list): slower than it opened and eased in and
+ * out evenly, so what's under it — and a scroll box at its end — glides up after it instead of being
+ * pulled. The fade finishes first, so what's left of it never shows half cut off.
+ */
+export const FOLD_AWAY: Transition = { height: { duration: 0.48, ease: [0.37, 0, 0.63, 1] }, opacity: { duration: 0.3, ease: "easeInOut" } };
+
+/**
  * Keeps `el` where it is on screen while sections around it open and close — a switch's own details
  * unfolding is fine, but one above it collapsing would pull it from under the finger. For a moment its
  * scroll container follows the layout (until the user scrolls it themselves).
  */
-export function holdInPlace(el: HTMLElement, ms = 450) {
+export function holdInPlace(el: HTMLElement, ms = 600) {
   let scroller = el.parentElement;
   while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
   if (!scroller) return;

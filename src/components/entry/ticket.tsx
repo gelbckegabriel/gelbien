@@ -80,9 +80,11 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
           {notes}
         </div>
         {/* splitting and back: the parts and the words fold into each other */}
-        <Collapse show={!!parts}>{parts}</Collapse>
+        <Collapse show={!!parts} swap>
+          {parts}
+        </Collapse>
         {ahead && <div className="border-t border-white/[0.12] px-[34px] pb-3.5 pt-[15px] short:pb-2.5 short:pt-2.5">{ahead}</div>}
-        <Collapse show={!!words}>
+        <Collapse show={!!words} swap>
           <div className="grid grid-cols-2 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[30px]">{words}</div>
         </Collapse>
         <div className={cn("grid grid-cols-3 border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]", factsClassName)}>{facts}</div>

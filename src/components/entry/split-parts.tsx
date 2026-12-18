@@ -170,8 +170,9 @@ function PartRow({
           <X className="h-4 w-4" />
         </button>
       </div>
-      {/* what was bought: on phones for the part that's on; a list of things for any that has one */}
-      <Collapse show={on && (!wide || listed)}>
+      {/* what was bought: on phones for the part that's on; a list of things for any that has one (one
+          closes as another opens, at the same pace) */}
+      <Collapse show={on && (!wide || listed)} swap>
         <div className={cn("space-y-1.5 pb-3", pad, wide ? "pl-[82px]" : "pl-[66px] max-[359px]:pl-[18px]")}>
           {listed
             ? part.items.map((item) => (

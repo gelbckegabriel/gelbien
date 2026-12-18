@@ -8,7 +8,7 @@ import { CategoryIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
-import { REVEAL } from "@/lib/motion";
+import { FOLD_AWAY, REVEAL } from "@/lib/motion";
 import type { Category, MoneyIn, Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, monthOf, round2, todayISO } from "@/lib/utils";
@@ -93,12 +93,12 @@ export function Agenda({
     <ul className="min-w-0 flex-1">
       <AnimatePresence initial={false}>
         {d.ins.map((m) => (
-          <motion.li key={m.id} exit={{ opacity: 0, height: 0 }} transition={REVEAL}>
+          <motion.li key={m.id} exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} transition={REVEAL}>
             <InRow m={m} date={dateOf(m.date)} />
           </motion.li>
         ))}
         {purchases(d.items).map((txs) => (
-          <motion.li key={txs.length > 1 ? txs[0].group : txs[0].id} exit={{ opacity: 0, height: 0 }} transition={REVEAL}>
+          <motion.li key={txs.length > 1 ? txs[0].group : txs[0].id} exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} transition={REVEAL}>
             <ExpenseRow txs={txs} date={dateOf(txs[0].date)} category={categories.get(txs[0].category)} />
           </motion.li>
         ))}

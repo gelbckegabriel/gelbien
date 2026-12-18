@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useDataset } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
-import { growX, REVEAL } from "@/lib/motion";
+import { FOLD_AWAY, growX, REVEAL } from "@/lib/motion";
 import { monthReview, type CategoryRow, type MonthReview, type Suggestion } from "@/lib/review";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
@@ -383,7 +383,7 @@ export function ReviewPrompt({ ds, className }: { ds: Dataset; className?: strin
   return (
     <AnimatePresence initial={false}>
       {show && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={REVEAL} className={cn("overflow-hidden", className)}>
+        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} transition={REVEAL} className={cn("overflow-hidden", className)}>
           <div className="flex flex-col gap-3 rounded-2xl border border-gold/30 bg-gradient-to-r from-gold/15 to-gold/[0.03] p-4 sm:flex-row sm:items-center">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gold-soft text-gold">
               <ClipboardCheck className="h-5 w-5" />

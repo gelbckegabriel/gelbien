@@ -8,7 +8,7 @@ import { checkInStatus } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { cn, monthOf, todayISO } from "@/lib/utils";
-import { REVEAL } from "@/lib/motion";
+import { FOLD_AWAY, REVEAL } from "@/lib/motion";
 import { buttonClasses } from "../ui/button";
 
 const DISMISS_KEY = "gelbien.checkin.dismissed";
@@ -45,7 +45,7 @@ export function CheckInBanner({ ds, onUpdate, className }: { ds: Dataset; onUpda
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
+          exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }}
           transition={REVEAL}
           className={cn("overflow-hidden", className)}
         >

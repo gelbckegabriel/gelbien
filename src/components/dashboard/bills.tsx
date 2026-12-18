@@ -15,6 +15,7 @@ import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
+import { FOLD_AWAY } from "@/lib/motion";
 
 // Charges the user said not to log (paid by someone else, cancelled…). Per device is enough:
 // they only matter for a few weeks, until the charge falls out of the "due" window.
@@ -157,7 +158,7 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
           {visible.map((c) => {
             const cat = cats.get(c.sub.category);
             return (
-              <motion.li key={chargeKey(c)} layout exit={{ opacity: 0, height: 0 }} className="flex items-center gap-3 px-1 py-2.5 lg:rounded-xl lg:border lg:border-line lg:bg-surface-2/40 lg:px-3 lg:py-2">
+              <motion.li key={chargeKey(c)} layout exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} className="flex items-center gap-3 px-1 py-2.5 lg:rounded-xl lg:border lg:border-line lg:bg-surface-2/40 lg:px-3 lg:py-2">
                 <CategoryIcon icon={cat?.icon ?? "Repeat"} color={cat?.color ?? "#6f7fe0"} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-ink">{c.sub.name}</span>
