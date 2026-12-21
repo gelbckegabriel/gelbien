@@ -73,7 +73,7 @@ function lastTried(): Partial<Tried> | null {
  * to simulate it: what's owed and where the money goes, and what paying more does. Saved installments can be
  * cancelled (what's still to come is deleted).
  */
-export function PlanDialog({ ds, open, plan, simulate, onClose }: { ds: Dataset; open: boolean; /** the plan to edit; null for a new one */ plan: Plan | null; /** opened to try things: turned over; a new one starts from the last one tried */ simulate?: boolean; onClose: () => void }) {
+export function PlanDialog({ ds, open, plan, simulate, onClose }: { ds: Dataset; open: boolean; /** the plan to edit; null for a new one */ plan: Plan | null; /** opened to try a loan (the calculator): its details first, starting from the last one tried */ simulate?: boolean; onClose: () => void }) {
   if (plan?.kind === "installments") return <InstallmentsView ds={ds} open={open} plan={plan} onClose={onClose} />;
   return <PlanForm ds={ds} open={open} plan={plan} simulate={simulate} onClose={onClose} />;
 }
@@ -233,8 +233,8 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const rewrites =
     !!plan && standing.made.some(Boolean) && (draft.price !== plan.price || draft.downPayment !== plan.downPayment || draft.rate !== plan.rate || draft.count !== plan.count || draft.amortization !== plan.amortization || draft.firstDate !== plan.firstDate);
 
-  // simulating: turned over, unless there's nothing to draw yet
-  const [turned, setTurned] = useState(simulate && valid);
+  // the details first, even to simulate: what's typed there is what the other side draws, so it's turned over from there
+  const [turned, setTurned] = useState(false);
   const [view, setView] = useView("plans.chart", "owed", ["owed", "split"] as const);
   const [asTable, setAsTable] = useView("plans.chart.table", "chart", ["chart", "table"] as const);
 

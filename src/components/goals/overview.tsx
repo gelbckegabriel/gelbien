@@ -3,51 +3,76 @@
 import { BellRing, CalendarPlus, Landmark, Plus } from "lucide-react";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { balanceHistory, checkInMonths, checkInStatus, latestBalances, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
+import { balanceHistory, checkInMonths, checkInStatus, latestBalances, monthsBetween, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
 import { downloadFile } from "@/lib/files";
 import { monthlyReminderIcs } from "@/lib/ics";
 import { useI18n } from "@/lib/i18n";
 import { installmentsOf } from "@/lib/plans";
 import { isDebt, type Dataset } from "@/lib/types";
 import { useMutate } from "@/lib/data/hooks";
-import { cn, currentMonth, round2, todayISO } from "@/lib/utils";
+import { useView } from "@/lib/ui-store";
+import { cn, currentMonth, monthOf, round2, todayISO } from "@/lib/utils";
 import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
-import { Select } from "../ui/form";
+import { Segmented, Select } from "../ui/form";
 import { AnimatedNumber, EmptyState } from "../ui/misc";
 
 type Mark = "done" | "due" | "next" | "none";
+/** how much room each month has: its name and a dot with a tick, its initial and a smaller one, or a small dot (a long range) */
+type Size = "lg" | "md" | "dot";
 
 /** Under each month of the chart: a tick when balances were typed that month, a gold dashed ring when this month's is due */
-function MonthTick({ x = 0, y = 0, label, mark, small }: { x?: number; y?: number; label: string; mark: Mark; small: boolean }) {
-  const r = small ? 8 : 9.5;
+function MonthTick({ x = 0, y = 0, label, mark, size }: { x?: number; y?: number; label: string | null; mark: Mark; size: Size }) {
+  const r = size === "lg" ? 9.5 : size === "md" ? 8 : 3.5;
+  const dot = size === "dot";
   return (
     <g transform={`translate(${x},${y + 4})`}>
       <circle
         cy={r}
         r={r}
-        fill={mark === "done" ? `${GOOD}1f` : mark === "due" ? `${GOLD}17` : "none"}
-        stroke={mark === "done" ? `${GOOD}66` : mark === "due" ? GOLD : mark === "next" ? INK.axis : "#ffffff12"}
+        fill={mark === "done" ? (dot ? GOOD : `${GOOD}1f`) : mark === "due" ? `${GOLD}17` : "none"}
+        stroke={mark === "done" ? (dot ? "none" : `${GOOD}66`) : mark === "due" ? GOLD : mark === "next" ? INK.axis : "#ffffff24"}
         strokeWidth={mark === "due" ? 1.5 : 1}
-        strokeDasharray={mark === "due" ? "2.5 2" : undefined}
+        strokeDasharray={mark === "due" && !dot ? "2.5 2" : undefined}
       />
-      {mark === "done" && <path d={`M${-r * 0.36} ${r} l${r * 0.26} ${r * 0.28} l${r * 0.48} ${-r * 0.56}`} fill="none" stroke={GOOD} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
-      <text y={r * 2 + 15} textAnchor="middle" fontSize={small ? 10.5 : 11} fill={mark === "due" ? GOLD : INK.muted} fontWeight={mark === "due" ? 500 : 400}>
-        {label}
-      </text>
+      {mark === "done" && !dot && <path d={`M${-r * 0.36} ${r} l${r * 0.26} ${r * 0.28} l${r * 0.48} ${-r * 0.56}`} fill="none" stroke={GOOD} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
+      {label && (
+        <text y={r * 2 + (dot ? 14 : 15)} textAnchor="middle" fontSize={size === "lg" ? 11 : 10.5} fill={mark === "due" ? GOLD : INK.muted} fontWeight={mark === "due" ? 500 : 400}>
+          {label}
+        </text>
+      )}
     </g>
   );
 }
 
+/** How far back the chart goes, in months ("all": from the first check-in) */
+const RANGES = ["6", "12", "24", "60", "all"] as const;
+type Range = (typeof RANGES)[number];
+
 export function NetWorthCard({ ds, className }: { ds: Dataset; className?: string }) {
   const { t, f } = useI18n();
-  // month names need about 40px each: below that, initials and smaller dots
   const [chartWidth, setChartWidth] = useState(0);
-  const wide = chartWidth >= 480;
-  const series = netWorthSeries(ds, currentMonth(), 12);
+  const [range, setRange] = useView<Range>("goals.netWorth.range", "12", RANGES);
+  // the months there's history for, this one included: only the ranges shorter than that are worth offering
+  const firstCheck = ds.balances.reduce<string | null>((m, b) => (m === null || b.date < m ? b.date : m), null);
+  const history = firstCheck ? monthsBetween(monthOf(firstCheck), currentMonth()) + 1 : 0;
+  const ranges = RANGES.filter((r) => r === "all" || Number(r) < history);
+  const months = range === "all" || !ranges.includes(range) ? history : Number(range);
+  const series = netWorthSeries(ds, currentMonth(), Math.max(1, months));
+  // month names need about 40px each; below that their initials and smaller dots; a long range gets small dots and a name every few months
+  const per = series.length ? Math.max(0, chartWidth - 68) / series.length : 0;
+  const size: Size = per >= 40 ? "lg" : per >= 22 ? "md" : "dot";
+  const every = size === "dot" ? ([2, 3, 6, 12].find((n) => per * n >= 46) ?? 12) : 1;
+  const labelOf = (m: string): string | null => {
+    if (size === "lg") return f.monthShort(m);
+    if (size === "md") return f.monthShort(m).slice(0, 1);
+    const n = Number(m.slice(5, 7));
+    if ((n - 1) % every) return null;
+    return every >= 12 ? m.slice(0, 4) : n === 1 ? `${f.monthShort(m)} ’${m.slice(2, 4)}` : f.monthShort(m);
+  };
   const now = netWorth(ds);
   const first = series[0];
   const change = first && series.length > 1 ? round2(now.total - first.total) : null;
@@ -62,6 +87,16 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
       className={className}
       title={t("nw.title")}
       subtitle={t("nw.subtitle")}
+      action={
+        ranges.length > 1 && (
+          <Segmented
+            size="sm"
+            value={ranges.includes(range) ? range : "all"}
+            onChange={setRange}
+            options={ranges.map((r) => ({ value: r, label: r === "all" ? t("common.all") : t(`nw.range.${r}`) }))}
+          />
+        )
+      }
       table={
         series.length ? (
           <DataTable
@@ -106,10 +141,10 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
                 dataKey="month"
                 {...axisProps}
                 interval={0}
-                height={wide ? 50 : 44}
+                height={size === "lg" ? 50 : size === "md" ? 44 : 34}
                 tick={(p) => {
                   const m = String(p.payload?.value ?? "");
-                  return <MonthTick x={Number(p.x)} y={Number(p.y)} label={wide ? f.monthShort(m) : f.monthShort(m).slice(0, 1)} mark={markOf(m)} small={!wide} />;
+                  return <MonthTick x={Number(p.x)} y={Number(p.y)} label={labelOf(m)} mark={markOf(m)} size={size} />;
                 }}
               />
               <YAxis {...axisProps} width={56} tickFormatter={(v: number) => f.moneyCompact(v)} />
@@ -132,7 +167,7 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
                   );
                 }}
               />
-              <Area isAnimationActive={false} type="monotone" dataKey="total" stroke={GOLD} strokeWidth={2.25} fill="url(#nw-fill)" dot={{ r: 3, fill: GOLD, stroke: INK.surface, strokeWidth: 2 }} activeDot={{ r: 5 }} />
+              <Area isAnimationActive={false} type="monotone" dataKey="total" stroke={GOLD} strokeWidth={2.25} fill="url(#nw-fill)" dot={series.length <= 24 ? { r: 3, fill: GOLD, stroke: INK.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
             </AreaChart>
           </ResponsiveContainer>
         </ChartArea>
