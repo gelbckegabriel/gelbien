@@ -12,6 +12,7 @@ import { billFromTransaction, looksLikeBill } from "@/lib/bills";
 import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
 import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { prepareReceipt, receiptFromTransfer, type PreparedReceipt } from "@/lib/files";
+import type { EntryPrefill } from "@/lib/entry-link";
 import { useI18n } from "@/lib/i18n";
 import { newItem, newPart, overTotal, partTotal, sumOfParts, withoutPart, withRest, type SplitPart, type SplitTotal } from "@/lib/split";
 import { CYCLES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
@@ -148,6 +149,7 @@ export function ExpenseDialog() {
       editingIn={state.editingIn}
       draftIn={state.draftIn}
       startIn={state.startIn}
+      prefill={state.prefill}
       initialFile={state.file}
       onClose={close}
       onAnother={(startIn) => openExpense({ startIn })}
@@ -164,6 +166,7 @@ function ExpenseForm({
   editingIn,
   draftIn,
   startIn,
+  prefill,
   initialFile,
   onClose,
   onAnother,
@@ -178,6 +181,8 @@ function ExpenseForm({
   editingIn: MoneyIn | null;
   draftIn: MoneyIn | null;
   startIn: boolean;
+  /** what a link knew (an automation on the phone, say): the shop's history fills in the rest */
+  prefill: EntryPrefill | null;
   initialFile: File | null;
   onClose: () => void;
   /** a fresh sheet after "Save and add another" — on "Money in" if that's what was just saved */
@@ -191,6 +196,11 @@ function ExpenseForm({
   const [groupTxs] = useState(() => draftGroup ?? (editing?.group ? ds.transactions.filter((t) => t.group === editing.group) : null));
   const [form, setFormState] = useState<FormState>(() => {
     const f = initialForm(ds, groupTxs?.[0] ?? draft ?? editing);
+    if (prefill && !editing) {
+      const { amount, merchant, date } = prefill;
+      const last = suggestFromHistory(ds.transactions, merchant);
+      return { ...f, ...last, amount, merchant, date, payment: prefill.payment || last?.payment || f.payment };
+    }
     // parts carry their own descriptions
     return groupTxs && groupTxs.length > 1 ? { ...f, description: "", amount: "" } : f;
   });
@@ -213,7 +223,7 @@ function ExpenseForm({
   const [aiFields, setAiFields] = useState<Set<string>>(new Set());
   const [uncertain, setUncertain] = useState<Set<string>>(new Set());
   const [aiNote, setAiNote] = useState<ReceiptNote | null>(null);
-  const [suggestedFrom, setSuggestedFrom] = useState<string | null>(null);
+  const [suggestedFrom, setSuggestedFrom] = useState<string | null>(() => (prefill && form.category ? form.merchant : null));
   // the purchase a refund is for, when one was picked: it filled in the rest (only while the form is open)
   const [refundOf, setRefundOf] = useState<Transaction | null>(null);
   // what it replaced, put back when it's let go
@@ -221,7 +231,10 @@ function ExpenseForm({
   const [noting, setNoting] = useState(() => !!form.notes);
   // Money in: not an expense at all (see MoneyIn). Its own fields, chosen at the top of the sheet.
   const [inMode, setInMode] = useState(() => !!(editingIn ?? draftIn) || (startIn && !editing));
-  const [inForm, setInForm] = useState<MoneyInDraft>(() => moneyInDraft(draftIn ?? editingIn));
+  const [inForm, setInForm] = useState<MoneyInDraft>(() => {
+    const blank = moneyInDraft(draftIn ?? editingIn);
+    return prefill?.moneyIn ? { ...blank, amount: prefill.amount, date: prefill.date, from: prefill.merchant } : blank;
+  });
   const [inError, setInError] = useState<string | undefined>();
   const inAmountRef = useRef<HTMLInputElement>(null);
   // a new purchase can be split into installments: one expense per month (not a refund, not split by category)
@@ -234,7 +247,8 @@ function ExpenseForm({
   const [billCycle, setBillCycle] = useState<Cycle>("monthly");
   // an expense that was already recurring (an imported one, say) isn't added to the list unless asked
   const [wasRecurring] = useState(form.recurring);
-  const touched = useRef(new Set<keyof FormState>());
+  // (the card that paid is known, whatever the shop's history says)
+  const touched = useRef(new Set<keyof FormState>(prefill?.payment ? ["payment"] : []));
   const fileInput = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const strip = useRef<StripHandle>(null);

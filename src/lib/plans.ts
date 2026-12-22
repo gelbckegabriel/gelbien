@@ -495,6 +495,7 @@ export function planBill(p: Plan, pay: PlanPayment, count: number): Subscription
     kind: "bill",
     subcategory: p.subcategory,
     merchant: p.merchant,
+    varies: false,
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, paidBy, upcomingBills, withCycle, yearAhead } from "./bills";
+import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, paidBy, priceRises, upcomingBills, withCycle, yearAhead } from "./bills";
 import { defaultSettings } from "./defaults";
 import type { Subscription, Transaction } from "./types";
 
@@ -19,6 +19,7 @@ const sub = (patch: Partial<Subscription>): Subscription => ({
   kind: "subscription",
   subcategory: "",
   merchant: "",
+  varies: false,
   ...patch,
 });
 
@@ -240,5 +241,45 @@ describe("withCycle", () => {
   });
   it("leaves what's already there alone", () => {
     expect(withCycle(sub({ billingDay: 18, nextCharge: "2027-03-10" }), "annual", "2026-12-16").nextCharge).toBe("2027-03-10");
+  });
+});
+
+describe("priceRises", () => {
+  const today = "2026-12-21";
+  const paid = (...amounts: [string, number][]) => amounts.map(([date, amount]) => tx({ date, amount, billId: "s1" }));
+  const rises = (s: Partial<Subscription>, transactions: Transaction[]) => priceRises({ subscriptions: [sub(s)], transactions }, today);
+
+  it("notices a payment dearer than the ones before, still at the old price in the list", () => {
+    const [r] = rises({}, paid(["2026-12-18", 20.99], ["2026-11-18", 18.99], ["2026-10-18", 18.99]));
+    expect(r).toMatchObject({ from: 18.99, to: 20.99, since: "2026-12-18", yearly: 24, stale: true });
+  });
+
+  it("keeps saying so for two months, once the list has the new price", () => {
+    const txs = paid(["2026-12-18", 20.99], ["2026-11-18", 20.99], ["2026-10-18", 18.99], ["2026-09-18", 18.99]);
+    expect(rises({ amount: 20.99 }, txs)).toMatchObject([{ from: 18.99, to: 20.99, since: "2026-11-18", stale: false }]);
+    expect(priceRises({ subscriptions: [sub({ amount: 20.99 })], transactions: txs }, "2027-02-01")).toEqual([]);
+  });
+
+  it("goes by the list for a first payment, and by how often it's charged", () => {
+    expect(rises({ cycle: "annual", amount: 99 }, paid(["2026-12-01", 119]))).toMatchObject([{ from: 99, to: 119, yearly: 20 }]);
+  });
+
+  it.each([
+    ["has an amount that changes", { varies: true }, paid(["2026-12-18", 20.99], ["2026-11-18", 18.99])],
+    ["never had a steady price", {}, paid(["2026-12-18", 31], ["2026-11-18", 27.5], ["2026-10-18", 24])],
+    ["went down", {}, paid(["2026-12-18", 15.99], ["2026-11-18", 18.99])],
+    ["moved by cents", {}, paid(["2026-12-18", 19.05], ["2026-11-18", 18.99])],
+    ["was two charges in one", {}, paid(["2026-12-18", 40], ["2026-11-18", 18.99])],
+    ["is paused", { status: "paused" as const }, paid(["2026-12-18", 20.99], ["2026-11-18", 18.99])],
+    ["was never paid", {}, []],
+  ])("says nothing about one that %s", (_, s, txs) => {
+    expect(rises(s, txs)).toEqual([]);
+  });
+
+  it("logs what a changing bill was this time", () => {
+    const charge = { sub: sub({ varies: true, amount: 80 }), date: "2026-12-09" };
+    const ds = { transactions: [], settings: defaultSettings("en") };
+    expect(billTransaction(charge, ds, "", undefined, 93.127).amount).toBe(93.13);
+    expect(billTransaction(charge, ds).amount).toBe(80);
   });
 });

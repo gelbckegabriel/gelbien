@@ -2,14 +2,16 @@
 
 import { ArrowRight, Calculator, Check, Plus, Repeat } from "lucide-react";
 import { useMemo, useState } from "react";
-import { chargeKey } from "@/lib/bills";
+import { toast } from "sonner";
+import { chargeKey, priceRises, type PriceRise } from "@/lib/bills";
+import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import { commitmentMonths, dayTotals, monthDays, recurringGroups, type CommitmentMonth, type DayItem, type RecurringGroup, type RecurringRow } from "@/lib/month-days";
 import { commitments, commitmentsIn, planAmountIn, type Commitments } from "@/lib/plans";
 import type { Category, Dataset, Plan } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { addMonths, cn, currentMonth, todayISO } from "@/lib/utils";
-import { BillCheck, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
+import { BillCheck, chargeAmount, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
 import { CategoryIcon } from "../icons";
 import { PlanDialog } from "../plans/plan-dialog";
 import { GuardedLink } from "../shell/unsaved";
@@ -42,6 +44,8 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
   const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
   const c = useMemo(() => commitments(ds, today), [ds, today]);
   const totals = dayTotals(items);
+  // dearer lately than what's saved here
+  const rises = useMemo(() => new Map(priceRises(ds, today).filter((r) => r.stale).map((r) => [r.sub.id, r])), [ds, today]);
 
   return (
     <Section
@@ -65,7 +69,7 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
         ) : (
           <div className={cn("mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-3", groups.length > 1 && "lg:grid-cols-2")}>
             {groups.map((g) => (
-              <Group key={g.kind} ds={ds} group={g} looks={looks} lit={lit} onLight={onLight} />
+              <Group key={g.kind} ds={ds} group={g} rises={rises} looks={looks} lit={lit} onLight={onLight} />
             ))}
           </div>
         )}
@@ -75,7 +79,7 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
   );
 }
 
-function Group({ ds, group: g, looks, lit, onLight }: { ds: Dataset; group: RecurringGroup; looks: Looks } & Lit) {
+function Group({ ds, group: g, rises, looks, lit, onLight }: { ds: Dataset; group: RecurringGroup; rises: ReadonlyMap<string, PriceRise>; looks: Looks } & Lit) {
   const { t, f } = useI18n();
   return (
     <section>
@@ -89,13 +93,13 @@ function Group({ ds, group: g, looks, lit, onLight }: { ds: Dataset; group: Recu
       {g.late.length > 0 && (
         <ul className="mb-1.5 space-y-2">
           {g.late.map((r) => (
-            <Forgotten key={r.sub.id} ds={ds} row={r} looks={looks} onLight={onLight} />
+            <Forgotten key={r.sub.id} ds={ds} row={r} rise={rises.get(r.sub.id)} looks={looks} onLight={onLight} />
           ))}
         </ul>
       )}
       <ul className="[&>li+li]:border-t [&>li+li]:border-line/70">
         {g.rows.map((r) => (
-          <Row key={r.sub.id} ds={ds} row={r} looks={looks} lit={lit} onLight={onLight} />
+          <Row key={r.sub.id} ds={ds} row={r} rise={rises.get(r.sub.id)} looks={looks} lit={lit} onLight={onLight} />
         ))}
       </ul>
     </section>
@@ -108,14 +112,14 @@ const light = ({ onLight }: Pick<Lit, "onLight">, id: string) => ({
 });
 
 /** Its day passed and nothing was logged: maybe forgotten, so it stands out, with a button that says what it does */
-function Forgotten({ ds, row: { sub, charge }, looks, onLight }: { ds: Dataset; row: RecurringRow; looks: Looks; onLight: Lit["onLight"] }) {
+function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dataset; row: RecurringRow; rise?: PriceRise; looks: Looks; onLight: Lit["onLight"] }) {
   const { t, f } = useI18n();
   const open = useUi((s) => s.openSubscription);
   const pay = usePayBills(ds);
   const look = looks.get(sub.category);
   const color = look?.color ?? FALLBACK;
   return (
-    <li className="relative isolate flex min-h-14 items-center gap-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light({ onLight }, sub.id)}>
+    <li className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light({ onLight }, sub.id)}>
       <span
         aria-hidden
         className="pointer-events-none absolute inset-0 rounded-2xl border border-line"
@@ -131,10 +135,10 @@ function Forgotten({ ds, row: { sub, charge }, looks, onLight }: { ds: Dataset; 
         <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-gold-bright">
           {t("budget.rec.wasDue", { date: f.dateShort(charge!.date) })}
           {/* small phones: the amount gives its room to the name */}
-          <span className="tabular text-ink-2 min-[400px]:hidden"> · {f.money(sub.amount)}</span>
+          <span className="tabular text-ink-2 min-[400px]:hidden"> · {chargeAmount(f, sub)}</span>
         </span>
       </button>
-      <span className="tabular relative shrink-0 text-sm font-semibold text-ink max-[399px]:hidden">{f.money(sub.amount)}</span>
+      <span className="tabular relative shrink-0 text-sm font-semibold text-ink max-[399px]:hidden">{chargeAmount(f, sub)}</span>
       <button
         type="button"
         onClick={() => {
@@ -147,11 +151,33 @@ function Forgotten({ ds, row: { sub, charge }, looks, onLight }: { ds: Dataset; 
       >
         {t("budget.rec.log")}
       </button>
+      {rise && <WentUp rise={rise} />}
     </li>
   );
 }
 
-function Row({ ds, row: { sub, charge, state }, looks, lit, onLight }: { ds: Dataset; row: RecurringRow; looks: Looks } & Lit) {
+/** Under one that was paid for at a higher price than the one saved: takes the new one over */
+function WentUp({ rise: { sub, from, to } }: { rise: PriceRise }) {
+  const { t, f } = useI18n();
+  const mutate = useMutate();
+  const update = () => {
+    mutate.mutate({ op: "upsertSubscription", sub: { ...sub, amount: to } });
+    toast.success(t("budget.subs.saved"), {
+      description: `${sub.name} · ${f.money(to)}`,
+      action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertSubscription", sub }) },
+    });
+  };
+  return (
+    <p className="relative flex basis-full flex-wrap items-center gap-x-2 pb-2 pl-10 text-[12.5px] leading-snug text-warn">
+      {t("budget.rec.wentUp", { from: f.money(from), to: f.money(to) })}
+      <button type="button" onClick={update} className="-my-1 rounded-lg py-1 font-medium text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
+        {t("budget.rec.useNew")}
+      </button>
+    </p>
+  );
+}
+
+function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { ds: Dataset; row: RecurringRow; rise?: PriceRise; looks: Looks } & Lit) {
   const { t, f } = useI18n();
   const open = useUi((s) => s.openSubscription);
   const look = looks.get(sub.category);
@@ -175,7 +201,7 @@ function Row({ ds, row: { sub, charge, state }, looks, lit, onLight }: { ds: Dat
   ].filter(Boolean);
   const off = sub.status === "paused" || sub.status === "cancelled";
   return (
-    <li className="flex items-center gap-1" {...light({ onLight }, sub.id)}>
+    <li className="flex flex-wrap items-center gap-x-1" {...light({ onLight }, sub.id)}>
       <button
         type="button"
         onClick={() => open(sub)}
@@ -194,10 +220,11 @@ function Row({ ds, row: { sub, charge, state }, looks, lit, onLight }: { ds: Dat
           </span>
           <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-3">{line.join(" · ")}</span>
         </span>
-        <span className="tabular shrink-0 text-sm font-medium text-ink">{f.money(charge?.paid?.amount ?? sub.amount)}</span>
+        <span className="tabular shrink-0 text-sm font-medium text-ink">{chargeAmount(f, sub, charge?.paid)}</span>
       </button>
       {/* nothing to tick when it isn't charged this month (paused, yearly, no day…) */}
       {charge ? <BillCheck ds={ds} charge={charge} /> : <span aria-hidden className="w-8 shrink-0" />}
+      {rise && <WentUp rise={rise} />}
     </li>
   );
 }

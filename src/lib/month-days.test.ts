@@ -42,7 +42,7 @@ describe("monthDays", () => {
 
   it("doesn't nag about a charge that was skipped", () => {
     const key = of("GoodLife Fitness")!.key;
-    const skipped = new Set([key]);
+    const skipped = new Set([key, of("Electricity")!.key]);
     expect(monthDays(ds, MONTH, TODAY, skipped).find((d) => d.key === key)?.state).toBe("skipped");
     expect(recurringGroups(ds, MONTH, TODAY, skipped).every((g) => g.late.length === 0)).toBe(true);
   });
@@ -56,8 +56,8 @@ describe("monthDays", () => {
 describe("recurringGroups", () => {
   it("lists every bill and subscription, the forgotten ones first", () => {
     const [bills, subs] = recurringGroups(ds, MONTH, TODAY, none);
-    expect(bills).toMatchObject({ kind: "bill", monthly: 1873.67, yearly: 22484 });
-    expect(bills.late).toEqual([]);
+    expect(bills).toMatchObject({ kind: "bill", monthly: 1953.67, yearly: 23444 });
+    expect(bills.late.map((r) => r.sub.name)).toEqual(["Electricity"]);
     // by day, paid or not
     expect(bills.rows.map((r) => r.sub.name)).toEqual(["Rent", "Intact Insurance", "Koodo", "CAA"]);
     expect(subs.late.map((r) => r.sub.name)).toEqual(["GoodLife Fitness"]);

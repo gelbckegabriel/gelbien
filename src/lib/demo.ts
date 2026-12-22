@@ -14,7 +14,7 @@ import { addMonths, currentMonth, monthOf, round2, todayISO } from "./utils";
  * Bump when the demo itself changes (new features to show): a copy kept in the browser from an older
  * version is then built again. See demoSource.
  */
-export const DEMO_VERSION = 3;
+export const DEMO_VERSION = 4;
 
 type Tri = [string, string, string];
 const L: Record<Locale, 0 | 1 | 2> = { pt: 0, en: 1, fr: 2 };
@@ -145,6 +145,9 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
     };
   };
 
+  // Netflix went up with its latest charge, whatever today is
+  const monthAgo = new Date(`${today}T12:00:00`);
+  monthAgo.setDate(monthAgo.getDate() - 31);
   for (let i = 0; i < 12; i++) {
     const month = addMonths(startMonth, i);
     const [y, m] = month.split("-").map(Number);
@@ -153,7 +156,10 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
       const date = `${month}-${pad(Math.min(f.day, days))}`;
       if (date > today) continue;
       const base = f.min + rand() * (f.max - f.min);
-      txs.push(make(f, date, base * (f.season?.[m - 1] ?? 1)));
+      // this month's electricity bill is still to be logged: it's one that changes, so its amount is asked for
+      if (f.m === "ENMAX" && month === nowMonth) continue;
+      const price = f.m === "Netflix" && date > todayISO(monthAgo) ? 20.99 : base;
+      txs.push(make(f, date, price * (f.season?.[m - 1] ?? 1)));
     }
     for (let d = 1; d <= days; d++) {
       const date = `${month}-${pad(d)}`;
@@ -199,16 +205,17 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
   const gymDay = Math.max(1, Math.min(28, Number(today.slice(8, 10)) - 3));
   const subsCat = categories[8].name;
   const subscriptions: Subscription[] = [
-    { id: "sub_1", name: "Spotify", category: subsCat, amount: 11.99, cycle: "monthly", billingDay: 5, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[1], merchant: "Spotify" },
-    { id: "sub_2", name: "Netflix", category: subsCat, amount: 18.99, cycle: "monthly", billingDay: 18, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Netflix" },
-    { id: "sub_3", name: "iCloud+", category: subsCat, amount: 3.99, cycle: "monthly", billingDay: 2, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "200 GB", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[2], merchant: "Apple" },
-    { id: "sub_4", name: "Koodo", category: categories[1].name, amount: 45, cycle: "monthly", billingDay: 11, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "50 GB", nextCharge: "", kind: "bill", subcategory: categories[1].subcategories[4], merchant: "Koodo" },
-    { id: "sub_5", name: "Disney+", category: subsCat, amount: 14.99, cycle: "monthly", billingDay: null, payment: pays[0], status: "trial", trialEnd: todayISO(trialEnd), priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Disney+" },
-    { id: "sub_6", name: "Amazon Prime", category: subsCat, amount: 99, cycle: "annual", billingDay: 14, payment: pays[0], status: "paused", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Amazon" },
-    { id: "sub_7", name: "GoodLife Fitness", category: categories[5].name, amount: 54.99, cycle: "monthly", billingDay: gymDay, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[5].subcategories[8], merchant: "GoodLife Fitness" },
-    { id: "sub_0", name: ["Aluguel", "Rent", "Loyer"][li], category: categories[0].name, amount: 1650, cycle: "monthly", billingDay: 1, payment: pays[3], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[0].subcategories[0], merchant: "Bow River Apartments" },
-    { id: "sub_8", name: "CAA", category: categories[4].name, amount: 128, cycle: "annual", billingDay: null, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: todayISO(caaDue), kind: "bill", subcategory: "", merchant: "CAA" },
-    { id: "sub_9", name: "Intact Insurance", category: categories[4].name, amount: 168, cycle: "monthly", billingDay: 6, payment: pays[4] ?? pays[0], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[4].subcategories[4], merchant: "Intact Insurance" },
+    { id: "sub_1", name: "Spotify", category: subsCat, amount: 11.99, cycle: "monthly", billingDay: 5, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[1], merchant: "Spotify", varies: false },
+    { id: "sub_2", name: "Netflix", category: subsCat, amount: 18.99, cycle: "monthly", billingDay: 18, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Netflix", varies: false },
+    { id: "sub_3", name: "iCloud+", category: subsCat, amount: 3.99, cycle: "monthly", billingDay: 2, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "200 GB", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[2], merchant: "Apple", varies: false },
+    { id: "sub_4", name: "Koodo", category: categories[1].name, amount: 45, cycle: "monthly", billingDay: 11, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "50 GB", nextCharge: "", kind: "bill", subcategory: categories[1].subcategories[4], merchant: "Koodo", varies: false },
+    { id: "sub_5", name: "Disney+", category: subsCat, amount: 14.99, cycle: "monthly", billingDay: null, payment: pays[0], status: "trial", trialEnd: todayISO(trialEnd), priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Disney+", varies: false },
+    { id: "sub_6", name: "Amazon Prime", category: subsCat, amount: 99, cycle: "annual", billingDay: 14, payment: pays[0], status: "paused", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Amazon", varies: false },
+    { id: "sub_7", name: "GoodLife Fitness", category: categories[5].name, amount: 54.99, cycle: "monthly", billingDay: gymDay, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[5].subcategories[8], merchant: "GoodLife Fitness", varies: false },
+    { id: "sub_0", name: ["Aluguel", "Rent", "Loyer"][li], category: categories[0].name, amount: 1650, cycle: "monthly", billingDay: 1, payment: pays[3], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[0].subcategories[0], merchant: "Bow River Apartments", varies: false },
+    { id: "sub_8", name: "CAA", category: categories[4].name, amount: 128, cycle: "annual", billingDay: null, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: todayISO(caaDue), kind: "bill", subcategory: "", merchant: "CAA", varies: false },
+    { id: "sub_9", name: "Intact Insurance", category: categories[4].name, amount: 168, cycle: "monthly", billingDay: 6, payment: pays[4] ?? pays[0], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[4].subcategories[4], merchant: "Intact Insurance", varies: false },
+    { id: "sub_10", name: ["Conta de luz", "Electricity", "Électricité"][li], category: categories[1].name, amount: 80, cycle: "monthly", billingDay: 9, payment: pays[4] ?? pays[0], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[1].subcategories[0], merchant: "ENMAX", varies: true },
   ];
 
   // the car, bought fifteen months ago with a loan and an extra $1,500 paid off four

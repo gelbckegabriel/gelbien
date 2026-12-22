@@ -63,10 +63,10 @@ function Line(props: DaysProps) {
   const word = t("budget.vs.today");
   const today = word.length <= 5 || !(days.has(now - 1) || days.has(now + 1)) ? word : String(now);
   // what's still to pay under its day — not under two days in a row, they'd run into each other
-  const owed = new Map<number, { amount: number; late: boolean }>();
+  const owed = new Map<number, { amount: number; late: boolean; about: boolean }>();
   for (const [day, list] of days) {
     const due = list.filter((x) => x.state === "late" || x.state === "today" || x.state === "soon");
-    if (due.length) owed.set(day, { amount: due.reduce((a, x) => a + x.amount, 0), late: due.some((x) => x.state === "late") });
+    if (due.length) owed.set(day, { amount: due.reduce((a, x) => a + x.amount, 0), late: due.some((x) => x.state === "late"), about: due.some((x) => x.charge?.sub.varies) });
   }
   for (const day of [...owed.keys()].sort((a, b) => Number(owed.get(b)!.late) - Number(owed.get(a)!.late) || a - b)) {
     if (!owed.has(day)) continue;
@@ -95,7 +95,7 @@ function Line(props: DaysProps) {
             {(list || day === now || day === 1 || day === count) && (
               <span className={cn("absolute top-9 whitespace-nowrap text-xs leading-4", day === now ? "font-medium text-ink" : "text-ink-3")}>{day === now ? today : day}</span>
             )}
-            {due && <span className={cn("tabular absolute top-[3.25rem] whitespace-nowrap text-xs font-medium leading-4", due.late ? "text-gold-bright" : "text-ink-2")}>{f.amount(due.amount)}</span>}
+            {due && <span className={cn("tabular absolute top-[3.25rem] whitespace-nowrap text-xs font-medium leading-4", due.late ? "text-gold-bright" : "text-ink-2")}>{due.about && "~"}{f.amount(due.amount)}</span>}
           </div>
         );
       })}
@@ -234,7 +234,7 @@ function DayCard({ ds, item, looks, onDone }: { ds: Dataset; item: DayItem; look
             {kind} · {f.dateShort(item.date)}
           </p>
         </div>
-        <p className="tabular shrink-0 text-base font-semibold tracking-tight text-ink">{f.amount(item.amount)}</p>
+        <p className="tabular shrink-0 text-base font-semibold tracking-tight text-ink">{!charge?.paid && charge?.sub.varies && "~"}{f.amount(item.amount)}</p>
       </div>
       <p className="mt-2.5 text-[12.5px] leading-relaxed text-ink-2">
         {note}
@@ -256,7 +256,7 @@ function DayCard({ ds, item, looks, onDone }: { ds: Dataset; item: DayItem; look
             t("common.undo")
           ) : (
             <>
-              <Check className="h-4 w-4" /> {late ? t("budget.rec.logAmount", { amount: f.amount(item.amount) }) : t("budget.rec.logEarly")}
+              <Check className="h-4 w-4" /> {!late ? t("budget.rec.logEarly") : charge.sub.varies ? t("budget.rec.log") : t("budget.rec.logAmount", { amount: f.amount(item.amount) })}
             </>
           )}
         </Button>

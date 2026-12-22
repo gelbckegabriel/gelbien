@@ -201,7 +201,7 @@ describe("summarizeMonth", () => {
 describe("expectedPace", () => {
   const rent = {
     id: "rent", name: "Rent", category: "Housing", amount: 1650, cycle: "monthly" as const, billingDay: 1, payment: "Debit", status: "active" as const,
-    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "bill" as const, subcategory: "", merchant: "",
+    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "bill" as const, subcategory: "", merchant: "", varies: false,
   };
   const phone = { ...rent, id: "phone", name: "Phone", category: "Utilities", amount: 60, billingDay: 20 };
   const budget = { Housing: 1700, Groceries: 400, Utilities: 60 };
@@ -258,10 +258,10 @@ describe("trend, year matrix, subscriptions and runway", () => {
     expect(monthlyCost({ amount: 120, cycle: "annual" })).toBe(10);
     expect(monthlyCost({ amount: 30, cycle: "quarterly" })).toBe(10);
     const totals = subscriptionTotals([
-      { id: "a", name: "A", category: "", amount: 10, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "" },
-      { id: "b", name: "B", category: "", amount: 120, cycle: "annual", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
-      { id: "c", name: "C", category: "", amount: 15, cycle: "monthly", billingDay: 1, payment: "", status: "trial", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
-      { id: "d", name: "D", category: "", amount: 99, cycle: "monthly", billingDay: 1, payment: "", status: "cancelled", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "" },
+      { id: "a", name: "A", category: "", amount: 10, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "", varies: false },
+      { id: "b", name: "B", category: "", amount: 120, cycle: "annual", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
+      { id: "c", name: "C", category: "", amount: 15, cycle: "monthly", billingDay: 1, payment: "", status: "trial", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
+      { id: "d", name: "D", category: "", amount: 99, cycle: "monthly", billingDay: 1, payment: "", status: "cancelled", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
     ]);
     expect(totals.activeMonthly).toBe(20);
     expect(totals).toMatchObject({ billsMonthly: 10, subscriptionsMonthly: 10, subscriptionCount: 1 });
@@ -474,7 +474,7 @@ describe("reducer", () => {
       ["Outros", "Aluguel"],
     ]);
     const withBill = applyMutationToDataset(
-      { ...ds, subscriptions: [{ id: "s", name: "Aluguel", category: "Moradia", amount: 1, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "Aluguel", merchant: "" }] },
+      { ...ds, subscriptions: [{ id: "s", name: "Aluguel", category: "Moradia", amount: 1, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "Aluguel", merchant: "", varies: false }] },
       { op: "saveCategories", categories: ds.categories, renames: [{ from: "Moradia", to: "Housing" }], subRenames: [{ category: "Moradia", from: "Aluguel", to: "Rent" }] },
     );
     expect(withBill.subscriptions.map((s) => [s.category, s.subcategory])).toEqual([["Housing", "Rent"]]);
@@ -484,7 +484,7 @@ describe("reducer", () => {
     const base = dataset([tx({ date: "2026-09-01", amount: 1, category: "A", payment: "Crédito" }), tx({ date: "2026-09-02", amount: 1, category: "A", payment: "Pix" })]);
     const ds = {
       ...base,
-      subscriptions: [{ id: "s", name: "Netflix", category: "A", amount: 1, cycle: "monthly" as const, billingDay: 1, payment: "Crédito", status: "active" as const, trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "" }],
+      subscriptions: [{ id: "s", name: "Netflix", category: "A", amount: 1, cycle: "monthly" as const, billingDay: 1, payment: "Crédito", status: "active" as const, trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "", varies: false }],
     };
     const settings = { ...ds.settings, paymentMethods: ["Credit", "Pix"] };
     const next = applyMutationToDataset(ds, { op: "saveSettings", settings, paymentRenames: [{ from: "Crédito", to: "Credit" }] });
@@ -609,7 +609,7 @@ describe("month review", () => {
 describe("monthForecast", () => {
   const sub = {
     id: "netflix", name: "Netflix", category: "Subscriptions", amount: 18.99, cycle: "monthly" as const, billingDay: 15, payment: "Credit", status: "active" as const,
-    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "",
+    trialEnd: "", priority: "important" as const, notes: "", nextCharge: "", kind: "subscription" as const, subcategory: "", merchant: "", varies: false,
   };
   // $10 of day-to-day spending every day of August and September: a usual day of exactly $10
   const everyDay = (month: string, days: number) => Array.from({ length: days }, (_, i) => tx({ date: `${month}-${String(i + 1).padStart(2, "0")}`, amount: 10, category: "Groceries" }));

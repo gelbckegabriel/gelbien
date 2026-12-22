@@ -22,8 +22,8 @@ export function reasonForCode(code: string, t: TFn): string | null {
 
 /** A short, translated explanation of why a request failed and what the user can do about it. */
 export function errorReason(err: unknown, t: TFn): string {
-  // fetch() itself rejects with a TypeError when the request never reached the server
-  if (err instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) return t("err.why.network");
+  // fetch() itself rejects with a TypeError when the request never reached the server (or a TimeoutError when we stopped waiting)
+  if (err instanceof TypeError || (err as Error)?.name === "TimeoutError" || (typeof navigator !== "undefined" && !navigator.onLine)) return t("err.why.network");
   if (!(err instanceof ApiError)) return t("err.why.unknown", { detail: (err as Error)?.message ?? String(err) });
   if (err.status === 401) return t("err.session");
   const key = err.code ? BY_CODE[err.code] : undefined;

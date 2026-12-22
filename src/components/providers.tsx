@@ -6,6 +6,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { MotionConfig } from "motion/react";
 import { useState } from "react";
 import { Toaster } from "sonner";
+import { outbox } from "@/lib/data/sources";
 import { restoreCache } from "@/lib/data/upgrade";
 
 const WEEK = 1000 * 60 * 60 * 24 * 7;
@@ -28,7 +29,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       key: CACHE_KEY,
       throttleTime: 1000,
       // a copy that can't be read is dropped (and the sheet re-fetched), never shown half-broken
-      deserialize: restoreCache,
+      deserialize: (cached) => restoreCache(cached, outbox.over),
     }),
   );
 
@@ -45,12 +46,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
           // Cache the Google-backed data (for instant start-up); demo data already lives in localStorage.
           // A cached "signed out" answer must never be trusted after an OAuth round-trip, so only
           // a signed-in session is persisted.
-          // Don't cache queued writes: a restored one has no mutationFn in the new session (they're
-          // defined by the components that call useMutate), so it could only fail — and while it
-          // sits first in the "sheet-writes" queue, later saves wait behind it.
+          // Not the writes: the outbox keeps the ones still to be sent (outbox.ts)
           shouldDehydrateMutation: () => false,
+          // Also when the last refresh failed, as every one does without a signal: what was read before that is
+          // still what the app opens with. (By default a failed query is left out, and the next launch starts blank.)
           shouldDehydrateQuery: (q) =>
-            q.state.status === "success" &&
+            q.state.data !== undefined &&
             ((q.queryKey[0] === "session" && !!(q.state.data as { user?: unknown } | undefined)?.user) ||
               (q.queryKey[0] === "dataset" && q.queryKey[1] === "google")),
         },

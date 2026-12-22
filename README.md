@@ -5,6 +5,8 @@ A personal-finance web app that grew out of a spreadsheet: log expenses in secon
 - **Your data lives in your own Google Drive** — the app creates one Google Sheet per user and uses it as the database.
 - **One deployment** — a single Next.js app (UI + API routes). No Firebase, no separate database.
 - **Fast** — data is cached in the browser, edits are optimistic, the sheet syncs in the background.
+- **Works without a signal** — it opens offline, and what you save there is kept on the device and sent to the sheet when the signal is back.
+- **Opens itself when you pay** — a phone automation (Apple Pay, a bank text, an NFC sticker…) can open the expense form already filled in; **Guide → Automations** has the steps and what does and doesn't work.
 - **Portuguese, English and French** — switch in Profile; the choice syncs across devices.
 - **Dark & gold**, mobile-first, animated, installable as an app on your phone (PWA manifest).
 
@@ -13,12 +15,14 @@ A personal-finance web app that grew out of a spreadsheet: log expenses in secon
 | Page | What it does |
 | --- | --- |
 | **Dashboard** | Spent vs. budget ring, per-day allowance, 8 KPIs (saved, daily average, superfluous %, runway…), insights (free rule-based ones + optional AI), spending-pace chart, category donut, budget bars, daily heat-calendar, 12-month income vs. spending, money-flow Sankey, priority split, payment methods, top 10 expenses, savings projection, weekday pattern, and the year-at-a-glance matrix (the old *Resumo Anual*). Every chart has a table view. |
-| **Budget** | Net & gross income (effective tax rate), a limit per category with live progress, planned savings, "this month only" vs "every month", suggest-from-history, copy last month, and subscriptions/recurring charges (the old *Assinaturas*). |
+| **Budget** | Net & gross income (effective tax rate), a limit per category with live progress, planned savings, "this month only" vs "every month", suggest-from-history, copy last month, and subscriptions/recurring charges (the old *Assinaturas*). Bills that are never the same ask how much they were when you log them, and a price that went up is pointed out. |
 | **Goals** | Savings goals (a car, a down payment, a trip) with progress, the month you'll reach them, whether you're on track for the deadline and what you'd need per month. Turn a goal's ticket over to simulate: the monthly contribution (with what gets you there on time, or what cutting superfluous spending would add) and a one-time deposit, against the plan you have. Also: your accounts, net worth over time and the monthly check-in. |
 | **Expenses** | Grouped by day, search, filters (month/all time, category, priority, payment), sort, CSV export. Tap any row to edit. |
 | **Chat** | Ask questions about your money; answers are streamed and grounded in your own data. |
 | **Categories** | Rename (renames every expense/budget that uses it), recolor, pick icons, reorder, hide, edit subcategories and payment methods. |
 | **Profile** | Language, currency, reserve & savings goal, warning threshold, AI provider + key, Google Sheet link, sync, `.xlsx` import, JSON/CSV backup & restore, cache. |
+
+`/add#amount=12.50&merchant=Tim%20Hortons` opens the expense form with that filled in (also `card`, `date`, `text` and `in=1`). It never saves by itself, and what's after the `#` isn't sent to the server.
 
 The **+** button (bottom bar on phones, sidebar/corner on desktop, or press **N**) adds an expense from anywhere. You can also **paste or drop a receipt image/PDF anywhere in the app** to start a new expense from it.
 
@@ -86,7 +90,7 @@ Any Node host works (`npm run build && npm start`).
 ## How it works
 
 ```
-Browser ──(React Query cache, optimistic updates)──▶ /api/data ──▶ Google Sheets API ──▶ your "Gelbien — <name>" sheet
+Browser ──(React Query cache, optimistic updates, outbox)──▶ /api/data ──▶ Google Sheets API ──▶ your "Gelbien — <name>" sheet
    │                                                  /api/receipts ──▶ Drive "Gelbien Receipts" folder
    └──(your own key, direct)──▶ Anthropic / Gemini
 ```

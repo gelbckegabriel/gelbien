@@ -243,6 +243,24 @@ async function deleteTransactionRows(at: string, id: string, ids: string[]) {
 }
 
 /**
+ * Adds these expenses in one request. One that already has a row is written over it instead: a save whose
+ * answer got lost on the way back is sent again (see outbox.ts), and mustn't add everything twice.
+ */
+async function addTransactionRows(at: string, id: string, txs: Transaction[]) {
+  const tab = TABS.transactions;
+  const res = await gfetch<{ values?: Row[] }>(at, `${SHEETS}/${id}/values/${encodeURIComponent(`${tab.title}!A2:A`)}`);
+  const rows = new Map((res.values ?? []).map((r, i) => [String(r[0] ?? ""), i + 2]));
+  const lastCol = colLetter(tab.headers.length);
+  await writeValues(at, id, txs.filter((t) => rows.has(t.id)).map((t) => ({ range: `${tab.title}!A${rows.get(t.id)}:${lastCol}${rows.get(t.id)}`, values: [transactionToRow(t)] })));
+  const added = txs.filter((t) => !rows.has(t.id));
+  if (!added.length) return;
+  await gfetch(at, `${SHEETS}/${id}/values/${encodeURIComponent(`${tab.title}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    method: "POST",
+    body: JSON.stringify({ values: added.map(transactionToRow) }),
+  });
+}
+
+/**
  * Rewrites the parts of split purchase `group`: updates parts that already have a row, deletes
  * the ones left out, appends the new ones. One read, then at most three writes.
  */
@@ -359,11 +377,7 @@ export async function applyMutation(at: string, id: string, m: Mutation): Promis
     case "deleteTransaction":
       return deleteRow(at, id, "transactions", m.id);
     case "addTransactions":
-      await gfetch(at, `${SHEETS}/${id}/values/${encodeURIComponent(`${TABS.transactions.title}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-        method: "POST",
-        body: JSON.stringify({ values: m.txs.map(transactionToRow) }),
-      });
-      return;
+      return addTransactionRows(at, id, m.txs);
     case "deleteTransactions":
       return deleteTransactionRows(at, id, m.ids);
     case "saveTransactionGroup":

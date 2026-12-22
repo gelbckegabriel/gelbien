@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { errorReason, reasonForCode } from "@/lib/data/errors";
 import { useMode } from "@/lib/data/hooks";
-import { ApiError, signOut } from "@/lib/data/sources";
+import { ApiError, outbox, signOut } from "@/lib/data/sources";
 import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
@@ -26,14 +26,19 @@ export function clearCachedData() {
   }
 }
 
-/** Sign out and forget this browser's copy — works even when the data or the server can't be reached. */
+/** Sign out and forget this browser's copy — works even when the data or the server can't be reached. Asks first if that loses changes. */
 export function useSignOut() {
-  const { mode } = useMode();
+  const { mode, session } = useMode();
+  const { t } = useI18n();
   const qc = useQueryClient();
   const router = useRouter();
   const setDemo = useUi((s) => s.setDemo);
   return async () => {
+    const user = session?.user?.sub;
+    const waiting = user ? outbox.pending(user).length : 0;
+    if (waiting && !window.confirm(t(waiting === 1 ? "sync.signOutOne" : "sync.signOut", { n: waiting }))) return;
     if (mode === "google") await signOut().catch(() => undefined);
+    if (user) outbox.forget(user);
     setDemo(false);
     clearCachedData();
     qc.clear();

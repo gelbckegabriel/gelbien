@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { clearCachedData, useSignOut } from "@/components/shell/load-error";
+import { useSyncText } from "@/components/shell/outbox-sync";
 import { PageGate } from "@/components/shell/page-gate";
 import { GuardedLink } from "@/components/shell/unsaved";
 import { Avatar } from "@/components/shell/user-chip";
@@ -335,8 +336,9 @@ function AiCard() {
 function DataCard() {
   const ds = useDataset().data as Dataset;
   const { isFetching } = useDataset();
+  const sync = useSyncText();
   const { mode } = useMode();
-  const { t, f, locale } = useI18n();
+  const { t, locale } = useI18n();
   const mutate = useMutate();
   const refresh = useRefresh();
   const [pending, setPending] = useState<ImportResult | null>(null);
@@ -410,7 +412,7 @@ function DataCard() {
               <FileSpreadsheet className="h-8 w-8 shrink-0 text-good" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-ink">{t("prof.data.sheet")}</p>
-                <p className="text-xs text-ink-3">{t("prof.data.lastSync", { time: f.relative(ds.meta.syncedAt) })}</p>
+                <p className={cn("text-xs", sync.held ? "text-gold" : "text-ink-3")}>{sync.text}</p>
               </div>
               <Button size="icon-sm" variant="ghost" onClick={() => refresh()} aria-label={t("prof.data.sync")}>
                 <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin text-gold")} />

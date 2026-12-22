@@ -23,7 +23,7 @@ export const RECORD: Records = {
   incomes: { month: "default", gross: 0, net: 0, note: "" },
   subscriptions: {
     id: "", name: "", category: "", amount: 0, cycle: "monthly", billingDay: null, payment: "", status: "active", trialEnd: "", priority: "important",
-    notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "",
+    notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "", varies: false,
   },
   accounts: { id: "", name: "", institution: "", type: "other", color: "#6b6a72", archived: false, notes: "", depreciation: 0 },
   balances: { accountId: "", date: "", balance: 0 },
@@ -67,11 +67,17 @@ export function upgradeDataset(stored: Dataset): Dataset {
   return out;
 }
 
-/** This browser's cached copy of the sheet (see providers.tsx), saved by whichever version ran last, brought up to this one's shape. */
-export function restoreCache(cached: string): PersistedClient {
+/**
+ * This browser's cached copy of the sheet (see providers.tsx), saved by whichever version ran last, brought up
+ * to this one's shape. `over` puts the changes still waiting to be sent on top: the copy is saved a moment
+ * after a change, so an app closed right away has them only in the outbox.
+ */
+export function restoreCache(cached: string, over: (ds: Dataset, user: string) => Dataset = (ds) => ds): PersistedClient {
   const client = JSON.parse(cached) as PersistedClient;
   for (const q of client.clientState.queries) {
-    if (q.queryKey[0] === "dataset" && q.state.data) q.state.data = upgradeDataset(q.state.data as Dataset);
+    // a refresh that failed last time says nothing about this one
+    if (q.state.status === "error") q.state = { ...q.state, status: "success", error: null, fetchFailureCount: 0, fetchFailureReason: null };
+    if (q.queryKey[0] === "dataset" && q.state.data) q.state.data = over(upgradeDataset(q.state.data as Dataset), String(q.queryKey[2]));
   }
   return client;
 }

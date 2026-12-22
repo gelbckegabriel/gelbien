@@ -1,15 +1,16 @@
 "use client";
 
-import { CalendarClock, CalendarRange, Check, X } from "lucide-react";
+import { CalendarClock, CalendarRange, Check, TrendingUp, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
-import { addDays, billTransaction, chargeKey, dueBills, upcomingBills, type BillCharge, type LoggedCharge } from "@/lib/bills";
+import { addDays, billTransaction, chargeKey, dueBills, priceRises, upcomingBills, type BillCharge, type LoggedCharge } from "@/lib/bills";
 import { useMutate } from "@/lib/data/hooks";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type Formatters } from "@/lib/i18n";
 import { commitments } from "@/lib/plans";
 import type { Dataset, Mutation } from "@/lib/types";
+import { useUi } from "@/lib/ui-store";
 import { cn, round2, todayISO } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
@@ -52,12 +53,15 @@ const useSkipped = create<{ keys: ReadonlySet<string>; skip: (key: string) => vo
 /** Charges skipped on this device */
 export const useSkippedBills = () => useSkipped((s) => s.keys);
 
-/** Logs charges as paid in one write (not one queued save per bill), with an undo. `paidOn`: paid ahead of the charge (see billTransaction). */
-export function usePayBills(ds: Dataset) {
+/**
+ * Logs charges as paid in one write (not one queued save per bill), with an undo. `paidOn`: paid ahead of the
+ * charge (see billTransaction); `amounts`, by chargeKey: what the ones that change came to.
+ */
+export function useLogBills(ds: Dataset) {
   const { t, f } = useI18n();
   const mutate = useMutate();
-  return (charges: BillCharge[], paidOn?: string) => {
-    const txs = charges.map((c) => billTransaction(c, ds, undefined, paidOn));
+  return (charges: BillCharge[], paidOn?: string, amounts?: ReadonlyMap<string, number>) => {
+    const txs = charges.map((c) => billTransaction(c, ds, undefined, paidOn, amounts?.get(chargeKey(c))));
     mutate.mutate(txs.length > 1 ? { op: "addTransactions", txs } : { op: "addTransaction", tx: txs[0] });
     const total = f.money(round2(txs.reduce((a, x) => a + x.amount, 0)));
     toast.success(txs.length > 1 ? t("bills.paidMany", { count: txs.length }) : t("bills.paidOne", { name: charges[0].sub.name }), {
@@ -67,6 +71,16 @@ export function usePayBills(ds: Dataset) {
     });
   };
 }
+
+/** What every "log it" does: logs right away, or asks first when one of them has another amount every time. */
+export function usePayBills(ds: Dataset) {
+  const log = useLogBills(ds);
+  const ask = useUi((s) => s.askBillAmounts);
+  return (charges: BillCharge[], paidOn?: string) => (charges.some((c) => c.sub.varies) ? ask(charges, paidOn) : log(charges, paidOn));
+}
+
+/** What a charge was, or what it should be: "~" for one that changes */
+export const chargeAmount = (f: Pick<Formatters, "money">, sub: BillCharge["sub"], paid?: { amount: number }) => (paid ? f.money(paid.amount) : `${sub.varies ? "~" : ""}${f.money(sub.amount)}`);
 
 /** Takes a logged charge back: deletes the expense that paid it, after a confirm, with an undo. */
 export function useUnpayBill(ds: Dataset) {
@@ -162,8 +176,8 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
                 <CategoryIcon icon={cat?.icon ?? "Repeat"} color={cat?.color ?? "#6f7fe0"} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-ink">{c.sub.name}</span>
-                  <span className="block truncate text-xs text-ink-3">
-                    {when(c.date)} · <span className="tabular">{f.money(c.sub.amount)}</span>
+                  <span className="block text-xs leading-snug text-ink-3 lg:truncate">
+                    {when(c.date)} · <span className="tabular">{chargeAmount(f, c.sub)}</span>
                     {/* what "Paid" logs it under */}
                     {c.sub.subcategory && ` · ${c.sub.subcategory}`}
                   </span>
@@ -201,6 +215,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
   const unscheduled = ds.subscriptions.filter((s) => s.status === "active" && !(s.cycle === "monthly" && s.billingDay) && !s.nextCharge).length;
   const visible = showAll ? items : items.slice(0, 5);
   const plansMonthly = ds.plans.length ? commitments(ds, today).thisMonth : 0;
+  const rises = useMemo(() => priceRises(ds, today).filter((r) => r.stale), [ds, today]);
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -230,13 +245,23 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
                     </span>
                   )}
                 </span>
-                <span className={cn("tabular shrink-0 text-sm font-medium", c.paid ? "text-ink-3" : "text-ink")}>{f.money(c.paid?.amount ?? c.sub.amount)}</span>
+                <span className={cn("tabular shrink-0 text-sm font-medium", c.paid ? "text-ink-3" : "text-ink")}>{chargeAmount(f, c.sub, c.paid)}</span>
                 <BillCheck ds={ds} charge={c} />
               </li>
             );
           })}
         </ul>
       )}
+      {/* until the new price is saved, on the Budget page */}
+      {rises.map(({ sub, from, to, yearly }) => (
+        <GuardedLink key={sub.id} href="/budget?side=month" className="group mt-3 flex items-center gap-2 rounded-xl border border-warn/25 bg-warn-soft/60 px-3 py-2 text-xs text-ink-3 outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
+          <TrendingUp className="h-3.5 w-3.5 shrink-0 text-warn" />
+          <span className="min-w-0 flex-1 leading-snug">
+            <span className="font-medium text-warn">{t("bills.wentUp", { name: sub.name, to: f.money(to) })}</span> · {t("bills.wentUpBy", { from: f.money(from), yearly: f.money(yearly) })}
+          </span>
+          <span className="transition-colors group-hover:text-ink">→</span>
+        </GuardedLink>
+      ))}
       {/* installments and loans, in a line: the Budget page's Commitments card has the rest */}
       {plansMonthly > 0 && (
         <GuardedLink href="/budget?side=month#plans" className="mt-3 flex items-center gap-2 rounded-xl border border-line/70 px-3 py-2 text-xs text-ink-3 transition-colors hover:text-ink">

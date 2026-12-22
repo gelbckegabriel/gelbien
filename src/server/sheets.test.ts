@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildDemoDataset } from "@/lib/demo";
 import { TAB_KEYS, TABS } from "@/lib/sheet-schema";
 import { GoogleApiError, googleErrorCode } from "./google";
-import { explainRefusal, readDataset } from "./sheets";
+import { applyMutation, explainRefusal, readDataset } from "./sheets";
 
 vi.mock("server-only", () => ({}));
 
@@ -66,5 +67,28 @@ describe("readDataset", () => {
     expect(warning).toBe("storage");
     expect(data.transactions).toEqual([]);
     expect(calls.some((u) => decodeURIComponent(u).includes("!A2:"))).toBe(true);
+  });
+});
+
+describe("applyMutation", () => {
+  it("doesn't add expenses twice when a save is sent again", async () => {
+    const [a, b] = buildDemoDataset("en", "2026-12-21").transactions;
+    const bodies: [string, { data?: { range: string }[]; values?: unknown[][] }][] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.body) bodies.push([decodeURIComponent(url), JSON.parse(String(init.body))]);
+        const u = decodeURIComponent(url);
+        if (u.includes("?fields=sheets.properties.title")) return json({ sheets: TAB_KEYS.map((k) => ({ properties: { title: TABS[k].title } })) });
+        if (u.includes("!A1:")) return json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers] })) });
+        // the first of the two is there already, in row 3
+        return json(u.includes("!A2:A") ? { values: [["other"], [a.id]] } : {});
+      }),
+    );
+    await applyMutation("at", "resend", { op: "addTransactions", txs: [a, b] });
+    const written = bodies.find(([u]) => u.includes("values:batchUpdate"))?.[1];
+    const added = bodies.find(([u]) => u.includes(":append"))?.[1];
+    expect(written?.data?.map((d) => d.range)).toEqual([expect.stringMatching(/!A3:[A-Z]+3$/)]);
+    expect(added?.values?.map((r) => r[0])).toEqual([b.id]);
   });
 });

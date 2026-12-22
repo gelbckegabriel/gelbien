@@ -48,7 +48,7 @@ export const TABS = {
   subscriptions: {
     title: "Subscriptions",
     // J held a "worth it?" rating, replaced by the priority (P); a sheet from before still has it, read once for the priority
-    headers: ["id", "name", "category", "amount", "cycle", "billingDay", "payment", "status", "trialEnd", "(unused)", "notes", "nextCharge", "kind", "subcategory", "merchant", "priority"],
+    headers: ["id", "name", "category", "amount", "cycle", "billingDay", "payment", "status", "trialEnd", "(unused)", "notes", "nextCharge", "kind", "subcategory", "merchant", "priority", "varies"],
   },
   settings: { title: "Settings", headers: ["key", "value"] },
   accounts: { title: "Accounts", headers: ["id", "name", "institution", "type", "color", "archived", "notes", "depreciation"] },
@@ -202,12 +202,13 @@ export function rowToSubscription(r: Row): LegacySubscription | null {
     kind: oneOf<SubKind>(r[12], SUB_KINDS, guessKind(str(r[2]))),
     subcategory: str(r[13]),
     merchant: str(r[14]),
+    varies: bool(r[16]),
     ...(PRIORITIES.includes(str(r[15]).toLowerCase() as Priority) ? { priority: str(r[15]).toLowerCase() as Priority } : { worthIt: str(r[9]).toLowerCase() }),
   };
 }
 
 export const subscriptionToRow = (s: Subscription): Row => [
-  s.id, s.name, s.category, s.amount, s.cycle, s.billingDay ?? "", s.payment, s.status, s.trialEnd, "", s.notes, s.nextCharge, s.kind, s.subcategory, s.merchant, s.priority,
+  s.id, s.name, s.category, s.amount, s.cycle, s.billingDay ?? "", s.payment, s.status, s.trialEnd, "", s.notes, s.nextCharge, s.kind, s.subcategory, s.merchant, s.priority, s.varies,
 ];
 
 export function rowToAccount(r: Row): Account | null {

@@ -48,7 +48,7 @@ describe("guessKind", () => {
 describe("withPriorities", () => {
   const base: LegacySubscription = {
     id: "s1", name: "Netflix", category: "Subscriptions", amount: 18.99, cycle: "monthly", billingDay: 18, payment: "Visa", status: "active",
-    trialEnd: "", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "",
+    trialEnd: "", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false,
   };
 
   it("gives a recurring payment saved before priorities what its newest payment was logged as", () => {

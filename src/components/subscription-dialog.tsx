@@ -1,9 +1,9 @@
 "use client";
 
-import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, Trash2 } from "lucide-react";
+import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, Trash2, TrendingUpDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { withCycle, yearAhead, type YearAhead } from "@/lib/bills";
+import { billPayments, withCycle, yearAhead, type YearAhead } from "@/lib/bills";
 import { BRAND } from "@/lib/brand";
 import { useDataset, useMutate, useSaving } from "@/lib/data/hooks";
 import { knownMerchants } from "@/lib/finance";
@@ -74,6 +74,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
         kind: "bill",
         subcategory: "",
         merchant: "",
+        varies: false,
       },
   );
   const merchants = useMemo(() => knownMerchants(ds.transactions).slice(0, 200), [ds.transactions]);
@@ -86,6 +87,10 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
   const isSub = s.kind === "subscription";
   const currentCat = ds.categories.find((c) => c.name === s.category);
   const ahead = yearAhead({ ...s, amount: value }, ds.transactions, today);
+
+  // what it has come to so far, for one that changes: a year of it, so winter doesn't count for more
+  const past = useMemo(() => (editing ? billPayments(editing, ds.transactions).slice(0, 12) : []), [editing, ds.transactions]);
+  const average = past.length > 1 ? round2(past.reduce((a, x) => a + x.amount, 0) / past.length) : null;
 
   const setKind = (kind: SubKind) =>
     set({
@@ -127,6 +132,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
   };
   const extras: Extra[] = [
     { key: "note", label: t("form.x.note"), icon: <StickyNote strokeWidth={1.8} />, on: noting || !!s.notes.trim(), onToggle: () => setNoting((n) => !n) },
+    { key: "varies", label: t("rec.varies"), hint: t("rec.variesHint"), icon: <TrendingUpDown strokeWidth={1.8} />, on: s.varies, onToggle: () => set({ varies: !s.varies }) },
     ...(isSub ? [{ key: "trial", label: t("status.trial"), icon: <Gift strokeWidth={1.8} />, on: s.status === "trial", onToggle: () => setStatus("trial") }] : []),
     { key: "paused", label: t("status.paused"), hint: t("rec.pausedHint"), icon: <Pause strokeWidth={1.8} />, on: s.status === "paused", onToggle: () => setStatus("paused") },
     ...(editing ? [{ key: "cancelled", label: t("status.cancelled"), hint: t("rec.pausedHint"), icon: <Ban strokeWidth={1.8} />, on: s.status === "cancelled", onToggle: () => setStatus("cancelled") }] : []),
@@ -237,6 +243,22 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
             <>
               <Detail wide={wide} show={noting} title={t("budget.subs.notes")}>
                 <Textarea value={s.notes} aria-label={t("budget.subs.notes")} placeholder={t("form.notesPh")} onChange={(e) => set({ notes: e.target.value })} maxLength={500} />
+              </Detail>
+              <Detail wide={wide} show={s.varies}>
+                <p className="text-sm leading-relaxed text-ink-3">
+                  {t("rec.variesHint")}
+                  {average !== null && (
+                    <>
+                      {" "}
+                      <span className="text-ink-2">{t("rec.average", { n: past.length, amount: f.money(average) })}</span>{" "}
+                      {average !== value && (
+                        <button type="button" onClick={() => setAmount(String(average))} className="rounded-md font-medium text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
+                          {t("rec.useAverage")}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </p>
               </Detail>
               <Detail wide={wide} show={isSub && s.status === "trial"}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2">

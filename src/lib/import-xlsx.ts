@@ -278,6 +278,7 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
           kind: guessKind(text(row[c.category])),
           subcategory: "",
           merchant: "",
+          varies: false,
         });
       });
     }

@@ -2,7 +2,8 @@
 
 import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
-import { useDataset, useMode, useRefresh } from "@/lib/data/hooks";
+import { useDataset, useMode, useRefresh, useSession } from "@/lib/data/hooks";
+import { useI18n } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-media";
 import { LogoMark } from "../logo";
 import { Skeleton } from "../ui/misc";
@@ -30,10 +31,14 @@ export function useGate() {
 }
 
 function Splash() {
+  const { t } = useI18n();
+  const { isPaused, isError } = useSession();
   return (
     <div className="fixed inset-0 grid place-items-center">
       <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4 }}>
-        <LogoMark className="h-14 w-14 animate-pulse" />
+        <LogoMark className="mx-auto h-14 w-14 animate-pulse" />
+        {/* offline, with no copy kept here to open (signed out, or not opened in a while) */}
+        {(isPaused || isError) && <p className="mt-5 max-w-64 text-center text-sm text-ink-3">{t("sync.needSignal")}</p>}
       </motion.div>
     </div>
   );

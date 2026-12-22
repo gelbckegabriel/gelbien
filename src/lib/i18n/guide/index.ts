@@ -7,7 +7,7 @@
  */
 import type { Locale } from "../../types";
 
-export const GUIDE_SECTIONS = ["start", "add", "dashboard", "expenses", "budget", "recurring", "goals", "chat", "categories", "profile", "concepts", "faq"] as const;
+export const GUIDE_SECTIONS = ["start", "add", "dashboard", "expenses", "budget", "recurring", "goals", "chat", "categories", "profile", "automations", "concepts", "faq"] as const;
 export type GuideSectionId = (typeof GUIDE_SECTIONS)[number];
 
 export interface GuideSection {
@@ -17,6 +17,10 @@ export interface GuideSection {
   intro: string[];
   /** How-tos, in the order you'd do them */
   steps?: { title: string; body: string }[];
+  /** Shows the address (and text) that automations open the ticket with, to copy (entry-link.ts) */
+  link?: boolean;
+  /** What can be done and what can't, honestly */
+  works?: { level: "yes" | "partly" | "no"; title: string; body: string }[];
   tips?: string[];
   /** Glossary entries (Key ideas) */
   terms?: { term: string; body: string }[];

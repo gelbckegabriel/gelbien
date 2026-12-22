@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, CloudCheck, FileUp, MessageCircle, RefreshCw } from "lucide-react";
+import { CircleHelp, CloudCheck, CloudOff, FileUp, MessageCircle, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { useIntroDelay } from "@/lib/motion";
 import type { Locale } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
+import { BillAmountsDialog } from "../dashboard/bill-amounts";
 import { ExpenseDialog } from "../expense-dialog";
 import { Logo, LogoMark } from "../logo";
 import { MonthReviewSheet } from "../month-review";
@@ -20,26 +21,30 @@ import { SubscriptionDialog } from "../subscription-dialog";
 import { buttonClasses } from "../ui/button";
 import { WelcomeTour } from "../welcome-tour";
 import { MonthPicker } from "./month-picker";
+import { KeptLink, keepLink } from "./entry-link";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
 import { LoadError, WriteBlocked } from "./load-error";
+import { OfflineCopy } from "./offline-copy";
+import { OutboxSync, useSyncText, WaitingLine } from "./outbox-sync";
 import { useGate } from "./page-gate";
 import { GuardedLink, UnsavedDialog } from "./unsaved";
 import { AccountMenu, guideHref } from "./user-chip";
 
 function SyncIndicator() {
-  const { isFetching, data } = useDataset();
+  const { isFetching } = useDataset();
   const refresh = useRefresh();
-  const { t, f } = useI18n();
+  const { t } = useI18n();
+  const { text, held } = useSyncText();
   const { mode } = useMode();
   if (mode !== "google") return null;
   return (
     <button
       onClick={() => refresh()}
-      title={data ? t("prof.data.lastSync", { time: f.relative(data.meta.syncedAt) }) : undefined}
+      title={text}
       className="grid h-9 w-9 place-items-center rounded-xl text-ink-3 transition hover:bg-white/5 hover:text-ink"
       aria-label={t("prof.data.sync")}
     >
-      {isFetching ? <RefreshCw className="h-4 w-4 animate-spin text-gold" /> : <CloudCheck className="h-4 w-4" />}
+      {isFetching ? <RefreshCw className="h-4 w-4 animate-spin text-gold" /> : held ? <CloudOff className="h-4 w-4 text-gold" /> : <CloudCheck className="h-4 w-4" />}
     </button>
   );
 }
@@ -248,13 +253,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { shell, toLogin, standalone } = useGate();
 
   useEffect(() => {
-    if (toLogin) router.replace("/login");
+    if (!toLogin) return;
+    keepLink();
+    router.replace("/login");
   }, [toLogin, router]);
 
   useEffect(() => {
     const err = ds.error as { status?: number } | null;
     // the server has dropped the expired session cookie by now
-    if (err?.status === 401) router.replace("/login?error=expired");
+    if (err?.status !== 401) return;
+    keepLink();
+    router.replace("/login?error=expired");
   }, [ds.error, router]);
 
   if (shell === "public") return <PublicShell>{children}</PublicShell>;
@@ -272,6 +281,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="relative z-10 lg:pl-64">
         {inApp && <TopBar />}
         <main className={cn("mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6 lg:px-8 lg:pb-16")}>
+          {ready && <WaitingLine />}
           {ready && ds.data?.meta.warning && <WriteBlocked code={ds.data.meta.warning} />}
           {inApp && !ready && standalone && ds.isError && <LoadError error={ds.error} onRetry={() => refresh()} className="mb-4 max-w-none" />}
           {/* always here, in the same place: remounting the page would start a new load, which hides the
@@ -283,6 +293,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <>
           <BottomNav />
           <RouteWarmup />
+          <OfflineCopy />
+          <OutboxSync />
         </>
       )}
       {ready && (
@@ -292,7 +304,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <PrefsSync />
           <GlobalReceiptCapture />
           <ExpenseDialog />
+          <KeptLink />
           <SubscriptionDialog />
+          <BillAmountsDialog />
           <MonthReviewSheet />
           <UnsavedDialog />
           <WelcomeTour />

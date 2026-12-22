@@ -1,20 +1,19 @@
 "use client";
 
+import { create } from "zustand";
 import { buildDemoDataset, DEMO_VERSION } from "../demo";
 import { todayISO } from "../utils";
 import type { Dataset, Locale, Mutation, SessionInfo } from "../types";
+import { ApiError } from "./api-error";
+import { createOutbox, type Held, type Sent } from "./outbox";
 import { applyMutationToDataset } from "./reducer";
 import { upgradeDataset } from "./upgrade";
+import { usePrefs } from "../i18n";
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public code?: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
+
+/** Long enough for a slow save, short enough that a form isn't left hanging where there's hardly a signal */
+const SEND_MS = 20_000;
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -32,20 +31,51 @@ export async function signOut(): Promise<void> {
 
 export interface DataSource {
   load(): Promise<Dataset>;
-  apply(m: Mutation): Promise<{ syncedAt: string }>;
+  /** One change by the user: its mutations in order (see useMutate's follow-ups) */
+  apply(ms: Mutation[]): Promise<Sent>;
 }
 
-export function googleSource(locale: Locale): DataSource {
+/** Writes one change to the sheet of `user`: refused (409) if someone else has signed in here since it was made. */
+export async function sendToSheet(m: Mutation, user: string, locale: Locale): Promise<{ syncedAt: string }> {
+  const res = await json<{ syncedAt?: string }>(
+    await fetch(`/api/data?locale=${locale}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-gelbien": "1", "x-gelbien-user": user },
+      body: JSON.stringify(m),
+      signal: AbortSignal.timeout(SEND_MS),
+    }),
+  );
+  // a network's own page answering in the server's place: it hasn't been saved
+  if (!res.syncedAt) throw new TypeError("not the server");
+  return { syncedAt: res.syncedAt };
+}
+
+interface OutboxState {
+  /** changes waiting for a chance to be sent; 0 while everything goes straight through */
+  held: number;
+  /** what the last try ran into */
+  why: unknown;
+}
+
+export const useOutbox = create<OutboxState>()(() => ({ held: 0, why: null }));
+
+/** What the shell does when changes that waited have gone, or can't (see OutboxSync) */
+export const outboxEvents: { sent?: (count: number) => void; refused?: (held: Held, error: unknown) => void } = {};
+
+export const outbox = createOutbox({
+  storage: () => (typeof window === "undefined" ? null : window.localStorage),
+  send: (m, user) => sendToSheet(m, user, usePrefs.getState().locale),
+  alone: async <T,>(fn: () => Promise<T>): Promise<T> => (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("gelbien.outbox", fn) : fn()),
+  onHeld: (held, why) => useOutbox.setState(held === 0 ? { held, why: null } : why === undefined ? { held } : { held, why }),
+  onSent: (count) => outboxEvents.sent?.(count),
+  onRefused: (held, error) => outboxEvents.refused?.(held, error),
+});
+
+/** The user's sheet. Changes go through the outbox, which keeps what can't be sent yet. */
+export function googleSource(locale: Locale, user: string): DataSource {
   return {
-    load: async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store" }))),
-    apply: async (m) =>
-      json<{ syncedAt: string }>(
-        await fetch(`/api/data?locale=${locale}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-gelbien": "1" },
-          body: JSON.stringify(m),
-        }),
-      ),
+    load: () => outbox.load(user, async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store" })))),
+    apply: (ms) => outbox.push(user, ms),
   };
 }
 
@@ -107,10 +137,10 @@ export function demoSource(locale: Locale): DataSource {
       writeDemo(d.data, d.edited, d.builtOn);
       return d.data;
     },
-    apply: async (m) => {
+    apply: async (ms) => {
       const syncedAt = new Date().toISOString();
       const d = current();
-      const next = applyMutationToDataset(d.data, m);
+      const next = ms.reduce(applyMutationToDataset, d.data);
       memoryDemo = { ...d, edited: true, data: { ...next, meta: { ...next.meta, syncedAt } } };
       writeDemo(memoryDemo.data, true, memoryDemo.builtOn);
       return { syncedAt };

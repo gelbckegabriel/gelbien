@@ -9,6 +9,7 @@ import type { Dataset, Mutation, PrepayMode, SessionInfo } from "../types";
 import { useUi } from "../ui-store";
 import { errorReason } from "./errors";
 import { applyMutationToDataset } from "./reducer";
+import type { Sent } from "./outbox";
 import { ApiError, demoSource, fetchSession, googleSource } from "./sources";
 
 export type AppMode = "loading" | "google" | "demo" | "signedOut";
@@ -42,7 +43,8 @@ function useSource() {
   const locale = usePrefs((s) => s.locale);
   return useMemo(() => {
     const key = ["dataset", mode, session?.user?.sub ?? "local"] as const;
-    const source = mode === "google" ? googleSource(locale) : mode === "demo" ? demoSource(locale) : null;
+    const user = session?.user?.sub;
+    const source = mode === "google" && user ? googleSource(locale, user) : mode === "demo" ? demoSource(locale) : null;
     return { key, source, mode };
   }, [mode, session?.user?.sub, locale]);
 }
@@ -84,28 +86,16 @@ const followUps = new WeakMap<Vars, Mutation[]>();
 /** how removed extra payments affected their loan, so an undo puts them back as they were */
 const removedModes = new Map<string, PrepayMode>();
 
-let writes: Promise<unknown> = Promise.resolve();
-/** Runs `fn` after every write queued before it has settled (succeeded or failed). */
-function inOrder<T>(fn: () => Promise<T>): Promise<T> {
-  const run = writes.then(fn, fn);
-  writes = run.catch(() => undefined);
-  return run;
-}
-
 export function useMutate() {
   const qc = useQueryClient();
   const { key, source, mode } = useSource();
   const { t } = useI18n();
-  const { mutate, mutateAsync } = useMutation<{ syncedAt: string }, Error, Vars, { prev?: Dataset }>({
-    // Writes go one at a time, in order, so row lookups in the sheet never race each other. Our own queue
-    // rather than a mutation scope: a scoped write waiting its turn only resumes while the page has focus,
-    // so a second write (an extra payment's expense after the loan) sat at "Saving…" in a background tab.
-    mutationFn: (vars) =>
-      inOrder(async () => {
-        let res = await source!.apply(vars.m);
-        for (const f of followUps.get(vars) ?? []) res = await source!.apply(f);
-        return res;
-      }),
+  const { mutate, mutateAsync } = useMutation<Sent, Error, Vars, { prev?: Dataset }>({
+    // Writes go one at a time, in order, so row lookups in the sheet never race each other: the outbox
+    // sees to that, and keeps the ones that can't be sent (no signal) until they can.
+    mutationFn: (vars) => source!.apply([vars.m, ...(followUps.get(vars) ?? [])]),
+    // offline too: by default they'd be held back in memory, and lost when the app is closed
+    networkMode: "always",
     onMutate: async (vars) => {
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<Dataset>(key);
@@ -126,11 +116,6 @@ export function useMutate() {
     onError: (err, { onFailure, kept }, ctx) => {
       const action = onFailure?.() ?? undefined;
       if (ctx?.prev) qc.setQueryData(key, ctx.prev);
-      if (err instanceof ApiError && err.status === 401) {
-        toast.error(t("err.session"));
-        qc.invalidateQueries({ queryKey: ["session"] });
-        return;
-      }
       const reason = errorReason(err, t);
       // The optimistic "Saved" / "Undo" toasts are now wrong — replace them with the explanation.
       toast.dismiss();
@@ -142,13 +127,14 @@ export function useMutate() {
         action,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: ({ syncedAt }) => {
       toast.dismiss("save-error"); // a retry went through
-      qc.setQueryData<Dataset>(key, (ds) => (ds ? { ...ds, meta: { ...ds.meta, syncedAt: res.syncedAt } } : ds));
+      if (syncedAt) qc.setQueryData<Dataset>(key, (ds) => (ds ? { ...ds, meta: { ...ds.meta, syncedAt } } : ds));
     },
-    onSettled: () => {
-      // Once the queue drains, re-read the sheet so we match any edits made in Google Sheets.
-      if (mode === "google" && qc.isMutating({ mutationKey: undefined }) <= 1) {
+    onSettled: (res) => {
+      // Once the queue drains, re-read the sheet so we match any edits made in Google Sheets. (One that has
+      // to wait: OutboxSync does, once it's gone.)
+      if (mode === "google" && !res?.kept && qc.isMutating({ mutationKey: undefined }) <= 1) {
         qc.invalidateQueries({ queryKey: key });
       }
     },
@@ -165,7 +151,8 @@ export function useMutate() {
 }
 
 /**
- * For dialogs that stay open until the sheet confirms the write. `run` resolves true once saved;
+ * For dialogs that stay open until the sheet confirms the write. `run` resolves true once saved (or, with
+ * no signal, once it's kept here to be sent later);
  * on failure it resolves false and the dialog keeps the user's input (the error toast says why).
  */
 export function useSaving() {

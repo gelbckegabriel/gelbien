@@ -56,6 +56,7 @@ const subscriptionFields = z.object({
   kind: z.enum(SUB_KINDS).optional(),
   subcategory: text(160).default(""),
   merchant: text(160).default(""),
+  varies: z.boolean().default(false),
 });
 
 export const subscriptionSchema = subscriptionFields

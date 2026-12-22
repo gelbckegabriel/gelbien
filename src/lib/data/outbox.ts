@@ -1,0 +1,209 @@
+/**
+ * Changes on their way to the sheet. Each one is written down in this browser before it's sent and crossed
+ * out once the server has confirmed it, so nothing typed without a signal is lost: not when the app is
+ * closed, not when the login has expired. They go one at a time, in the order they were made.
+ *
+ * What was refused (as opposed to not reaching anyone) goes back to the form that sent it, as long as it's
+ * still there to take it (see useMutate). Everything here works on plain data, so it's unit-tested.
+ */
+import type { Dataset, Mutation } from "../types";
+import { uid } from "../utils";
+import { applyMutationToDataset } from "./reducer";
+import { ApiError } from "./api-error";
+
+export const OUTBOX_KEY = "gelbien.outbox";
+
+/** One change as the user made it: a mutation and the ones that go along with it (see useMutate's follow-ups) */
+export interface Held {
+  id: string;
+  /** whose sheet it's for (the Google account's id): never sent with someone else signed in */
+  user: string;
+  ms: Mutation[];
+}
+
+export interface Sent {
+  syncedAt?: string;
+  /** couldn't be sent now: kept in this browser, and sent as soon as it can be */
+  kept?: boolean;
+}
+
+interface Deps {
+  storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  send: (m: Mutation, user: string) => Promise<{ syncedAt: string }>;
+  /** runs one at a time across this browser's tabs: they share the list */
+  alone: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** how many are waiting after a try that failed (0: none), and why it did, when that's news */
+  onHeld: (count: number, why?: unknown) => void;
+  /** the ones that were waiting have all gone */
+  onSent: (count: number) => void;
+  /** the server will never take this one, and the form it came from is gone */
+  onRefused: (held: Held, error: unknown) => void;
+}
+
+/** Nobody answered, the login needs renewing, or Google is busy: worth sending again later. */
+export function canWait(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status === 401 || err.status === 409 || err.status === 429 || err.status >= 502;
+}
+
+export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }: Deps) {
+  /** forms in this tab still waiting to hear about theirs */
+  const waiting = new Map<string, { resolve: (s: Sent) => void; reject: (e: unknown) => void }>();
+  let running: Promise<void> | null = null;
+  let again = false;
+  /** how many had to wait since the list was last empty; 0 while everything goes straight through */
+  let late = 0;
+  /** writes the server confirmed, so a load that overlapped one knows (see load) */
+  let confirmed = 0;
+
+  const read = (): Held[] => {
+    try {
+      const list = JSON.parse(storage()?.getItem(OUTBOX_KEY) ?? "[]") as unknown;
+      return Array.isArray(list) ? (list as Held[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  /** false when the browser has no room (or won't store anything) */
+  const write = (list: Held[]): boolean => {
+    try {
+      const s = storage();
+      if (!s) return false;
+      if (list.length) s.setItem(OUTBOX_KEY, JSON.stringify(list));
+      else s.removeItem(OUTBOX_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const pending = (user: string) => read().filter((h) => h.user === user);
+  const settle = (id: string) => {
+    const w = waiting.get(id);
+    waiting.delete(id);
+    return w;
+  };
+
+  /** Sends the oldest change (or the next part of it). */
+  async function step(user: string): Promise<"more" | "done" | "stopped"> {
+    const list = pending(user);
+    // sent from another tab
+    for (const id of [...waiting.keys()]) if (!list.some((h) => h.id === id)) settle(id)?.resolve({});
+    const head = list[0];
+    if (!head) return "done";
+    try {
+      const res = await send(head.ms[0], user);
+      confirmed++;
+      const rest = head.ms.slice(1);
+      write(read().flatMap((h) => (h.id !== head.id ? [h] : rest.length ? [{ ...h, ms: rest }] : [])));
+      if (!rest.length) settle(head.id)?.resolve(res);
+      if (late) onHeld(pending(user).length);
+      return "more";
+    } catch (err) {
+      const form = waiting.get(head.id);
+      // One nobody is waiting for is only given up when it could never be accepted; a full Drive, say, can be fixed.
+      const refused = form ? !canWait(err) : err instanceof ApiError && err.status === 400;
+      if (refused) {
+        write(read().filter((h) => h.id !== head.id));
+        settle(head.id);
+        if (form) form.reject(err);
+        else onRefused(head, err);
+        return "more";
+      }
+      late = Math.max(late, list.length);
+      onHeld(list.length, err);
+      for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
+      return "stopped";
+    }
+  }
+
+  /** Sends what's waiting, oldest first, until it's all gone or one can't go. */
+  function flush(user: string): Promise<void> {
+    if (running) {
+      again = true;
+      return running;
+    }
+    const run = async () => {
+      try {
+        do {
+          again = false;
+          let result = await alone(() => step(user));
+          while (result === "more") result = await alone(() => step(user));
+          if (result === "done" && late) {
+            const count = late;
+            late = 0;
+            onSent(count);
+          }
+        } while (again);
+      } catch {
+        // the browser wouldn't let us take our turn: they're written down, for the next time
+        for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
+      } finally {
+        running = null;
+      }
+    };
+    running = run();
+    return running;
+  }
+
+  /**
+   * Hands over a change. Resolves once it's in the sheet, or once it's clear it has to wait (`kept`);
+   * rejects when it was refused, or when it could neither be sent nor written down.
+   */
+  async function push(user: string, ms: Mutation[]): Promise<Sent> {
+    const entry: Held = { id: uid("w"), user, ms };
+    // restoring a whole backup is too big to write down, and not something to do later, unasked
+    if (ms.some((m) => m.op === "replaceAll") || !write([...read(), entry])) {
+      await flush(user);
+      // after everything made before it, or not at all
+      if (pending(user).length) throw new TypeError("offline");
+      let res: Sent = {};
+      for (const m of ms) res = await send(m, user);
+      confirmed++;
+      return res;
+    }
+    if (late) {
+      // already known not to be getting through: no point in keeping the form waiting to find out again
+      const count = pending(user).length;
+      late = Math.max(late, count);
+      onHeld(count);
+      void flush(user);
+      return { kept: true };
+    }
+    const sent = new Promise<Sent>((resolve, reject) => waiting.set(entry.id, { resolve, reject }));
+    void flush(user);
+    return sent;
+  }
+
+  /** `ds` with what's still waiting on top: what the user sees never goes back to before their change. */
+  const over = (ds: Dataset, user: string) => pending(user).reduce((d, h) => h.ms.reduce(applyMutationToDataset, d), ds);
+
+  /** The sheet, as it will be. Read again when a change was confirmed meanwhile: the copy may be from before it. */
+  async function load(user: string, read: () => Promise<Dataset>): Promise<Dataset> {
+    for (let tries = 0; ; tries++) {
+      const before = confirmed;
+      const ds = await read();
+      if (confirmed === before || tries === 2) return over(ds, user);
+    }
+  }
+
+  return {
+    push,
+    flush,
+    pending,
+    over,
+    load,
+    /** What was left from the last time the app was open; it counts as late until it's sent */
+    start(user: string) {
+      late = pending(user).length;
+      onHeld(late);
+      return late ? flush(user) : Promise.resolve();
+    },
+    /** Signing out: this browser forgets what it was keeping */
+    forget(user: string) {
+      write(read().filter((h) => h.user !== user));
+      late = 0;
+      onHeld(0);
+    },
+  };
+}
+
+export type Outbox = ReturnType<typeof createOutbox>;

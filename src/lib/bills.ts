@@ -166,12 +166,56 @@ export function monthCharges(ds: BillsData, month: string): Map<string, LoggedCh
   return out;
 }
 
+/** What was paid for a bill so far, newest first. A part of a split purchase isn't the bill's whole amount, so those are left out. */
+export function billPayments(sub: Subscription, transactions: Transaction[]): Transaction[] {
+  return transactions
+    .filter((t) => t.amount > 0 && !t.group && (t.billId === sub.id || (!t.billId && looksLikeBill(t, sub))))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+export interface PriceRise {
+  sub: Subscription;
+  from: number;
+  to: number;
+  /** the first payment at the new price */
+  since: string;
+  /** what the difference comes to in a year */
+  yearly: number;
+  /** the list still has the old price */
+  stale: boolean;
+}
+
+const CYCLES_A_YEAR = (cycle: Cycle) => (cycle === "weekly" ? 52 : 12 / CYCLE_MONTHS[cycle]);
+
 /**
- * The expense to log when a bill is marked paid — copying how the last one was logged, if any.
+ * Bills and subscriptions that cost more than they used to, going by what was paid for them lately. Only when
+ * it had a steady price to go up from: one whose amount changes every time isn't getting dearer.
+ */
+export function priceRises(ds: Pick<Dataset, "subscriptions" | "transactions">, today = todayISO(), days = 60): PriceRise[] {
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  return ds.subscriptions.flatMap((sub) => {
+    if (sub.status !== "active" || sub.varies) return [];
+    const paid = billPayments(sub, ds.transactions).filter((t) => t.date <= today);
+    const to = paid[0]?.amount ?? 0;
+    // how many of the last ones were at this price; the one before had the old one
+    let n = 1;
+    while (n < paid.length && same(paid[n].amount, to)) n++;
+    const old = paid[n]?.amount ?? sub.amount;
+    const steady = same(old, sub.amount) || (!!paid[n + 1] && same(paid[n + 1].amount, old));
+    const since = paid[n - 1]?.date ?? "";
+    // under a percent is rounding or an exchange rate; past double, it's another plan or two charges in one
+    if (!paid.length || !steady || since < addDays(today, -days) || to <= old * 1.01 || to > old * 2) return [];
+    return [{ sub, from: old, to, since, yearly: round2((to - old) * CYCLES_A_YEAR(sub.cycle)), stale: same(sub.amount, old) }];
+  });
+}
+
+/**
+ * The expense to log when a bill is marked paid — copying how the last one was logged, if any. `amount` is
+ * what it was this time, for one that changes.
  * `paidOn` is for a charge paid ahead of time: the expense is dated that day when it still counts
  * for this charge (see paidBy), otherwise on the charge date.
  */
-export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" | "settings">, now = new Date().toISOString(), paidOn?: string): Transaction {
+export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" | "settings">, now = new Date().toISOString(), paidOn?: string, amount = c.sub.amount): Transaction {
   const { sub } = c;
   const last = ds.transactions.find((t) => t.billId === sub.id || (!t.billId && looksLikeBill(t, sub)));
   const early = paidOn && paidOn < c.date && paidBy(sub, c.date, [{ date: paidOn, billId: sub.id, category: "", merchant: "", description: "" }]) ? paidOn : undefined;
@@ -181,7 +225,7 @@ export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" 
     category: sub.category,
     subcategory: sub.subcategory || last?.subcategory || "",
     description: sub.name,
-    amount: round2(sub.amount),
+    amount: round2(amount),
     payment: sub.payment || last?.payment || ds.settings.paymentMethods[0] || "",
     type: last?.type ?? "fixed",
     // the bill's own priority; a loan's payment as the last one was logged
@@ -220,6 +264,7 @@ export function billFromTransaction(
     priority: tx.priority,
     notes: "",
     kind: guessKind(tx.category),
+    varies: false,
   };
   // longer cycles step from a known charge date: this expense's, moved on to the next one still to come
   if (cycle !== "monthly") sub.nextCharge = billDates(sub, addDays(today, 1), addDays(today, 400))[0] ?? tx.date;

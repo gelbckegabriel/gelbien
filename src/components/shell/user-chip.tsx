@@ -10,6 +10,7 @@ import { EASE_OUT, GLOW, ICON, ROW, STILL } from "@/lib/motion";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Burst } from "../ui/burst";
+import { useSyncText } from "./outbox-sync";
 import { GuardedLink } from "./unsaved";
 
 // The guide section for each page — the ? button and the account menu open the guide there
@@ -97,8 +98,9 @@ const FADE: Variants = { hidden: { opacity: 0 }, show: { opacity: 1, transition:
  */
 export function AccountMenu() {
   const { mode, session } = useMode();
-  const { t, f } = useI18n();
-  const { isFetching, data } = useDataset();
+  const { t } = useI18n();
+  const { isFetching } = useDataset();
+  const sync = useSyncText();
   const refresh = useRefresh();
   const pathname = usePathname();
   const reduce = useReducedMotion();
@@ -202,7 +204,7 @@ export function AccountMenu() {
                         </motion.span>
                         <span className="min-w-0 flex-1">
                           <span className="block">{t("prof.data.sync")}</span>
-                          {data && <span className="block text-xs text-ink-3">{t("prof.data.lastSync", { time: f.relative(data.meta.syncedAt) })}</span>}
+                          {sync.text && <span className={cn("block text-xs", sync.held ? "text-gold" : "text-ink-3")}>{sync.text}</span>}
                         </span>
                       </DropdownMenu.Item>
                     </motion.div>

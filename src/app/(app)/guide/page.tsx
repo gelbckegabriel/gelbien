@@ -3,11 +3,13 @@
 import {
   ArrowUp,
   BookOpen,
+  Check,
   CircleHelp,
   LayoutDashboard,
   Lightbulb,
   ListOrdered,
   MessageCircle,
+  Minus,
   PiggyBank,
   PlayCircle,
   Plus,
@@ -16,8 +18,11 @@ import {
   Tags,
   Target,
   UserRound,
+  X,
+  Zap,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { AutomationLink } from "@/components/automation-link";
 import { PageGate } from "@/components/shell/page-gate";
 import { GuardedLink } from "@/components/shell/unsaved";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -41,8 +46,16 @@ const SECTION: Record<GuideSectionId, { icon: typeof Sparkles; href?: string; pa
   chat: { icon: MessageCircle, href: "/chat", page: "nav.chat" },
   categories: { icon: Tags, href: "/config", page: "nav.config" },
   profile: { icon: UserRound, href: "/profile", page: "nav.profile" },
+  automations: { icon: Zap },
   concepts: { icon: BookOpen },
   faq: { icon: CircleHelp },
+};
+
+// whether an automation can be done (GuideSection.works)
+const LEVEL = {
+  yes: { icon: Check, cls: "border-good/25 bg-good-soft text-good" },
+  partly: { icon: Minus, cls: "border-warn/25 bg-warn-soft text-warn" },
+  no: { icon: X, cls: "border-line bg-white/[0.04] text-ink-3" },
 };
 
 /** Text with **bold** labels, as written in the guide files */
@@ -192,6 +205,8 @@ function Guide() {
                       </div>
                     )}
 
+                    {s.link && <AutomationLink />}
+
                     {s.steps && (
                       <>
                         <h3 className="mb-3 mt-6 text-[11px] font-medium uppercase tracking-wide text-ink-3">{t("guide.steps")}</h3>
@@ -208,6 +223,31 @@ function Guide() {
                             </li>
                           ))}
                         </ol>
+                      </>
+                    )}
+
+                    {s.works && (
+                      <>
+                        <h3 className="mb-3 mt-7 text-[11px] font-medium uppercase tracking-wide text-ink-3">{t("guide.works")}</h3>
+                        <ul className="gap-x-8 sm:columns-2">
+                          {s.works.map((w) => {
+                            const { icon: Mark, cls } = LEVEL[w.level];
+                            return (
+                              <li key={w.title} className="flex break-inside-avoid gap-3 pb-5">
+                                <span className={cn("mt-px grid h-6 w-6 shrink-0 place-items-center rounded-full border", cls)}>
+                                  <Mark className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden />
+                                  <span className="sr-only">{t(`guide.works.${w.level}`)}</span>
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-ink">{w.title}</p>
+                                  <p className="mt-1 text-sm leading-relaxed text-ink-2">
+                                    <Rich text={w.body} />
+                                  </p>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
                       </>
                     )}
 

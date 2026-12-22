@@ -2,6 +2,8 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { BillCharge } from "./bills";
+import type { EntryPrefill } from "./entry-link";
 import type { MoneyIn, Subscription, Transaction } from "./types";
 import { currentMonth } from "./utils";
 
@@ -20,6 +22,8 @@ interface ExpenseDialogState {
   draftIn: MoneyIn | null;
   /** a new entry that starts on "Money in" */
   startIn: boolean;
+  /** what a link knew about a new entry (entry-link.ts) */
+  prefill: EntryPrefill | null;
   /** bump to re-initialize the form when reopened */
   nonce: number;
 }
@@ -38,11 +42,16 @@ interface UiState {
     editingIn?: MoneyIn | null;
     draftIn?: MoneyIn | null;
     startIn?: boolean;
+    prefill?: EntryPrefill | null;
   }) => void;
   closeExpense: () => void;
   subscription: { open: boolean; editing: Subscription | null; nonce: number };
   openSubscription: (editing?: Subscription | null) => void;
   closeSubscription: () => void;
+  /** Bills about to be logged, some with an amount to ask for first (usePayBills) */
+  billAmounts: { open: boolean; charges: BillCharge[]; paidOn?: string; nonce: number };
+  askBillAmounts: (charges: BillCharge[], paidOn?: string) => void;
+  closeBillAmounts: () => void;
   /** Month-end review sheet */
   review: { open: boolean; month: string };
   openReview: (month: string) => void;
@@ -67,7 +76,7 @@ export const useUi = create<UiState>()(
       setMonth: (month) => set({ month }),
       demo: false,
       setDemo: (demo) => set({ demo }),
-      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, editingIn: null, draftIn: null, startIn: false, nonce: 0 },
+      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, editingIn: null, draftIn: null, startIn: false, prefill: null, nonce: 0 },
       openExpense: (opts) =>
         set((s) => ({
           expense: {
@@ -79,13 +88,17 @@ export const useUi = create<UiState>()(
             editingIn: opts?.editingIn ?? null,
             draftIn: opts?.draftIn ?? null,
             startIn: opts?.startIn ?? false,
+            prefill: opts?.prefill ?? null,
             nonce: s.expense.nonce + 1,
           },
         })),
-      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null, draftIn: null } })),
+      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null, draftIn: null, prefill: null } })),
       subscription: { open: false, editing: null, nonce: 0 },
       openSubscription: (editing) => set((s) => ({ subscription: { open: true, editing: editing ?? null, nonce: s.subscription.nonce + 1 } })),
       closeSubscription: () => set((s) => ({ subscription: { ...s.subscription, open: false } })),
+      billAmounts: { open: false, charges: [], nonce: 0 },
+      askBillAmounts: (charges, paidOn) => set((s) => ({ billAmounts: { open: true, charges, paidOn, nonce: s.billAmounts.nonce + 1 } })),
+      closeBillAmounts: () => set((s) => ({ billAmounts: { ...s.billAmounts, open: false } })),
       review: { open: false, month: currentMonth() },
       openReview: (month) => set({ review: { open: true, month } }),
       closeReview: () => set((s) => ({ review: { ...s.review, open: false } })),

@@ -72,4 +72,17 @@ describe("restoreCache", () => {
     expect((dataset as Dataset).subscriptions[0]).toMatchObject({ merchant: "", kind: "subscription" });
     expect(other).toEqual(session);
   });
+  it("opens with what was read before a refresh that failed (no signal)", () => {
+    const state = { data: FIRST_RELEASE, status: "error", error: {}, fetchFailureCount: 2, fetchFailureReason: {} };
+    const [q] = restoreCache(JSON.stringify({ clientState: { queries: [{ queryKey: ["dataset", "google", "user-1"], state }] } })).clientState.queries;
+    expect(q.state).toMatchObject({ status: "success", error: null, fetchFailureCount: 0 });
+    expect((q.state.data as Dataset).transactions).toHaveLength(1);
+  });
+
+  it("puts the changes still waiting to be sent on top of the copy", () => {
+    const cached = JSON.stringify({ clientState: { queries: [{ queryKey: ["dataset", "google", "user-1"], state: { data: FIRST_RELEASE } }] } });
+    const over = (ds: Dataset, user: string) => ({ ...ds, transactions: user === "user-1" ? [] : ds.transactions });
+    const [q] = restoreCache(cached, over).clientState.queries;
+    expect((q.state.data as Dataset).transactions).toEqual([]);
+  });
 });

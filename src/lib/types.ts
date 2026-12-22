@@ -129,6 +129,8 @@ export interface Subscription {
   subcategory: string;
   /** Who charges it (landlord, utility, app store) — logged with each charge marked paid; "" when not set */
   merchant: string;
+  /** Another amount every time (electricity, water): asked for when a charge is logged; `amount` is what it usually is */
+  varies: boolean;
 }
 
 export interface PaymentStyle {
