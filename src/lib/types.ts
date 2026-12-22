@@ -60,6 +60,8 @@ export interface Transaction {
   group: string;
   /** The subscription / recurring bill this expense pays; "" otherwise */
   billId: string;
+  /** What the amount was added up from, when it was (a part of a split): each price as typed, a discount below zero */
+  prices: number[];
 }
 
 /** What money that came in was: shown as its icon, and kept for the record */

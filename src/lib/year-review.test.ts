@@ -21,6 +21,7 @@ function tx(date: string, amount: number, category: string, extra: Partial<Trans
     createdAt: "",
     updatedAt: "",
     group: "",
+    prices: [],
     billId: "",
     ...extra,
   };

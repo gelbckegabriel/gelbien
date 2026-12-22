@@ -19,7 +19,7 @@ describe("sheet schema", () => {
     expect(colLetter(1)).toBe("A");
     expect(colLetter(15)).toBe("O");
     expect(colLetter(27)).toBe("AA");
-    expect(dataRange("transactions")).toBe("Transactions!A2:Q");
+    expect(dataRange("transactions")).toBe("Transactions!A2:R");
   });
 
   it("round-trips a whole dataset through sheet rows", () => {
@@ -29,7 +29,7 @@ describe("sheet schema", () => {
           id: "t1", date: "2026-09-20", category: "Groceries", subcategory: "Bakery", description: "=SUM(A1)", amount: 12.5,
           payment: "Debit", type: "variable", priority: "essential", merchant: "Cobs", recurring: false, notes: "",
           receiptUrl: "", createdAt: "2026-09-20T10:00:00.000Z", updatedAt: "2026-09-20T10:00:00.000Z",
-          group: "g1", billId: "s1",
+          group: "g1", billId: "s1", prices: [5.5, 11, -4],
         },
       ],
       categories: defaultCategories("en"),

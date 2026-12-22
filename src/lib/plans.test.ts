@@ -34,6 +34,7 @@ const plan = (patch: Partial<Plan>): Plan => ({
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const interest = (p: Plan, currency = "") => sum(planSchedule(p, currency).map((s) => s.interest));
 const base: Omit<Transaction, "id" | "date" | "amount" | "description" | "billId" | "group"> = {
+  prices: [],
   category: "Shopping", subcategory: "", payment: "Credit", type: "variable", priority: "important", merchant: "Apple", recurring: false,
   notes: "", receiptUrl: "", createdAt: "", updatedAt: "",
 };

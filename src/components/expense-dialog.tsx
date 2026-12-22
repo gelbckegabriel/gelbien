@@ -14,7 +14,7 @@ import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { prepareReceipt, receiptFromTransfer, type PreparedReceipt } from "@/lib/files";
 import type { EntryPrefill } from "@/lib/entry-link";
 import { useI18n } from "@/lib/i18n";
-import { newItem, newPart, overTotal, partTotal, sumOfParts, withoutPart, withRest, type SplitPart, type SplitTotal } from "@/lib/split";
+import { keptPrices, newPart, overTotal, partTotal, placePrice, pricesOf, sumOfParts, withoutPart, withPrices, withRest, type PriceAt, type SplitPart, type SplitTotal } from "@/lib/split";
 import { CYCLES, PRIORITIES, type Cycle, type Dataset, type ExpenseType, type MoneyIn, type Mutation, type Priority, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
@@ -29,6 +29,7 @@ import { useEntryLayout } from "./entry/layout";
 import { AllPicksButton, PickRow, PickStrip, useSettled, type PickItem, type StripHandle } from "./entry/picker";
 import { AddReceipt, ReceiptCard, type ReceiptNote } from "./entry/receipt";
 import { SplitParts } from "./entry/split-parts";
+import type { PriceTo } from "./entry/till";
 import { NO_TINT, SaveButton, Ticket } from "./entry/ticket";
 import { EntrySwitch } from "./entry-switch";
 import { CategoryIcon } from "./icons";
@@ -206,7 +207,7 @@ function ExpenseForm({
   });
   const [split, setSplit] = useState<SplitPart[] | null>(() =>
     groupTxs && groupTxs.length > 1
-      ? groupTxs.map((t) => newPart(t.category, t.subcategory, [newItem(String(Math.abs(t.amount)), t.description)], t.id))
+      ? groupTxs.map((t) => newPart(t.category, t.subcategory, pricesOf(t), t.description, t.id))
       : null,
   );
   // the part the categories above belong to, and the purchase's total while it's known (one part takes the rest)
@@ -503,12 +504,17 @@ function ExpenseForm({
   }, [receipt]);
 
   // ---- split ----
-  const write = (n: number) => n.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+  // what an expense that was once part of a split was added up from, while its amount is still what it was
+  const loadedPrices = (amount: number) => {
+    const before = draft ?? editing;
+    return before && round2(Math.abs(before.amount)) === round2(amount) ? pricesOf(before) : amount ? [round2(amount)] : [];
+  };
   const startSplit = () => {
-    const first = newPart(form.category, form.subcategory, [newItem(form.amount, form.description)], editing?.id ?? draft?.id);
+    const amount = parseAmount(form.amount);
+    const first = newPart(form.category, form.subcategory, loadedPrices(amount), form.description, editing?.id ?? draft?.id);
     const second = newPart();
     // the total stays what it was: the first part takes what the others leave of it
-    setWhole(parseAmount(form.amount) > 0 ? { key: first.key, text: form.amount } : null);
+    setWhole(amount > 0 && first.prices.length < 2 ? { key: first.key, text: form.amount } : null);
     setSplit([first, second]);
     setActivePart(form.category ? second.key : first.key);
     setErrors({});
@@ -518,39 +524,53 @@ function ExpenseForm({
     if (!parts) return;
     const first = parts.find((p) => p.category) ?? parts[0];
     const total = sumOfParts(parts);
-    set({ amount: whole ? whole.text : total ? String(total) : "", category: first.category, subcategory: first.subcategory, description: first.items[0].name || form.description });
+    set({ amount: whole ? whole.text : total ? String(total) : "", category: first.category, subcategory: first.subcategory, description: first.what || form.description });
     setSplit(null);
     setWhole(null);
     setMissingCategory(new Set());
     setErrors({});
   };
-  const changePart = (key: string, patch: Partial<SplitPart>) => {
-    // a list of things adds up on its own, so it can't take the rest
-    const total = whole?.key === key && (patch.items?.length ?? 1) > 1 ? null : whole;
-    setWhole(total);
-    setSplit((parts) => parts && withRest(parts.map((p) => (p.key === key ? { ...p, ...patch } : p)), total, write));
+  const changePart = (key: string, patch: Partial<Omit<SplitPart, "prices">>) => {
+    setSplit((parts) => parts && parts.map((p) => (p.key === key ? { ...p, ...patch } : p)));
     if (patch.category) {
       setMissingCategory((m) => new Set([...m].filter((k) => k !== key)));
       setErrors((e) => ({ ...e, category: undefined }));
     }
   };
-  const changePartAmount = (key: string, item: string, amount: string) => {
-    // typed into the one that took the rest: from here on the total is what they add up to
-    const total = whole?.key === key ? null : whole;
-    setWhole(total);
-    setSplit((parts) => parts && withRest(parts.map((p) => (p.key === key ? { ...p, items: p.items.map((x) => (x.key === item ? { ...x, amount } : x)) } : p)), total, write));
+  const applySplit = (next: { parts: SplitPart[]; total: SplitTotal | null }) => {
+    setSplit(next.parts);
+    setWhole(next.total);
     setErrors((e) => ({ ...e, amount: undefined }));
   };
-  const totalTaker = whole?.key ?? split?.find((p) => p.items.length === 1)?.key;
+  const changePrices = (key: string, prices: number[]) => split && applySplit(withPrices({ parts: split, total: whole }, key, prices));
+  // from the till: into a part, or a category the split doesn't have yet
+  const place = (to: PriceTo, n: number, changing: PriceAt | null) => {
+    if (!split || !part) return;
+    let parts = split;
+    let key = "part" in to ? to.part : "";
+    if ("category" in to) {
+      const { category } = to;
+      // a part still waiting for a category takes it, the one that's on first
+      const there = split.find((p) => p.category === category) ?? (part.category ? split.find((p) => !p.category) : part);
+      const target = there ?? newPart(category);
+      key = target.key;
+      parts = there ? split.map((p) => (p === there ? { ...p, category } : p)) : [...split, target];
+      setMissingCategory((m) => new Set([...m].filter((k) => k !== key)));
+      setErrors((e) => ({ ...e, category: undefined }));
+    }
+    applySplit(placePrice({ parts, total: whole }, key, n, changing));
+    activate(key);
+  };
+  const totalTaker = whole?.key ?? split?.find((p) => p.prices.length < 2)?.key;
   const changeTotal = (text: string) => {
     if (!totalTaker) return;
     const total = { key: totalTaker, text };
     setWhole(total);
-    setSplit((parts) => parts && withRest(parts, total, write));
+    setSplit((parts) => parts && withRest(parts, total));
   };
   const removePart = (key: string) => {
     if (!split) return;
-    const next = withoutPart(split, whole, key, write);
+    const next = withoutPart(split, whole, key);
     if (next.parts.length < 2) return mergeSplit(next.parts);
     setWhole(next.total);
     setSplit(next.parts);
@@ -640,6 +660,13 @@ function ExpenseForm({
       nextErrors.amount = t("split.over", { amount: f.money(over) });
       setErrors(nextErrors);
     }
+    // more discounts than prices: left out like a part without an amount, the total saved wouldn't be the one shown
+    const below = split?.find((p) => partTotal(p) < 0);
+    if (below) {
+      nextErrors.amount = t("split.below", { name: below.category || t("split.category", { n: split!.indexOf(below) + 1 }) });
+      setErrors(nextErrors);
+      setActivePart(below.key);
+    }
     if (Object.keys(nextErrors).length || missing.size) {
       if (nextErrors.amount && !split) amountRef.current?.focus();
       if (missing.size) setActivePart([...missing][0]);
@@ -681,6 +708,7 @@ function ExpenseForm({
       updatedAt: now,
       group: "",
       billId: "",
+      prices: keptPrices(loadedPrices(value)),
     };
     if (canInstall && inst.on) {
       // the plan, and one expense per month ("Laptop · 3/12"), each in its own month's budget
@@ -725,8 +753,9 @@ function ExpenseForm({
           id: p.txId ?? uid("t"),
           category: p.category,
           subcategory: p.subcategory,
-          description: p.items.map((i) => i.name.trim()).filter(Boolean).join(", ") || base.merchant,
+          description: p.what.trim() || base.merchant,
           amount: round2(sign * partTotal(p)),
+          prices: keptPrices(p.prices),
           group: parts.length > 1 ? groupId : "",
         }))
       : [base];
@@ -1038,14 +1067,17 @@ function ExpenseForm({
               part && (
                 <SplitParts
                   wide={wide}
+                  phone={swipe}
                   parts={split}
                   active={part.key}
                   rest={whole?.key ?? null}
                   looks={looks}
+                  items={items}
                   missing={missingCategory}
                   onActive={activate}
                   onChange={changePart}
-                  onAmount={changePartAmount}
+                  onPrices={changePrices}
+                  onPlace={place}
                   onRemove={removePart}
                   onAdd={addPart}
                   onMerge={() => mergeSplit()}

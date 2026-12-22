@@ -238,6 +238,7 @@ export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" 
     createdAt: now,
     updatedAt: now,
     group: "",
+    prices: [],
     billId: sub.id,
   };
 }

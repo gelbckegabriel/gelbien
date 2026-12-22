@@ -57,6 +57,7 @@ const tx = (patch: Partial<Transaction>): Transaction => ({
   createdAt: "",
   updatedAt: "",
   group: "",
+  prices: [],
   billId: "p",
   ...patch,
 });

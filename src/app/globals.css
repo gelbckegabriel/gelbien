@@ -7,6 +7,8 @@
  */
 /* a window with little height (a small laptop): big popups tighten up to fit */
 @custom-variant short (@media (max-height: 780px));
+/* a small phone with the browser's bars: the till keeps the total in view over it */
+@custom-variant tiny (@media (max-height: 600px));
 
 @theme {
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;

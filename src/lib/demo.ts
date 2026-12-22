@@ -142,6 +142,7 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
       updatedAt: stamp,
       group: "",
       billId: "",
+      prices: [],
     };
   };
 
@@ -177,16 +178,16 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
     const date = `${addMonths(nowMonth, o.offset)}-${pad(o.day)}`;
     if (date <= today) txs.push(make(o, date, o.min));
   }
-  // One purchase split across two categories
+  // One purchase split across two categories, each added up from the receipt
   const splitDay = new Date(`${today}T12:00:00`);
   splitDay.setDate(splitDay.getDate() - 3);
-  const costco = (tpl: Omit<Tpl, "min" | "max">, amount: number): Transaction => ({
-    ...make({ ...tpl, min: amount, max: amount }, todayISO(splitDay), amount),
-    group: "demo_split",
-  });
+  const costco = (tpl: Omit<Tpl, "min" | "max">, prices: number[]): Transaction => {
+    const amount = round2(prices.reduce((a, n) => a + n, 0));
+    return { ...make({ ...tpl, min: amount, max: amount }, todayISO(splitDay), amount), group: "demo_split", prices };
+  };
   txs.push(
-    costco({ c: 2, s: 0, m: "Costco", d: ["Frutas, laticínios", "Produce, dairy", "Fruits, produits laitiers"], pr: "essential" }, 86.4),
-    costco({ c: 7, s: 0, m: "Costco", d: ["Papel toalha, detergente", "Paper towels, detergent", "Essuie-tout, détergent"], pr: "important" }, 42.9),
+    costco({ c: 2, s: 0, m: "Costco", d: ["Frutas, laticínios", "Produce, dairy", "Fruits, produits laitiers"], pr: "essential" }, [31.46, 22.99, 12.49, 9.49, 9.97]),
+    costco({ c: 7, s: 0, m: "Costco", d: ["Papel toalha, detergente", "Paper towels, detergent", "Essuie-tout, détergent"], pr: "important" }, [22.99, 23.91, -4]),
   );
   txs.sort((a, b) => (a.date < b.date ? 1 : -1));
 

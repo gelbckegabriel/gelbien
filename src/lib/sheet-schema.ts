@@ -39,7 +39,7 @@ export const TABS = {
   transactions: {
     title: "Transactions",
     // New columns only ever go at the end: ensureTabs adds their headers to older sheets.
-    headers: ["id", "date", "category", "subcategory", "description", "amount", "payment", "type", "priority", "merchant", "recurring", "notes", "receipt", "createdAt", "updatedAt", "group", "bill"],
+    headers: ["id", "date", "category", "subcategory", "description", "amount", "payment", "type", "priority", "merchant", "recurring", "notes", "receipt", "createdAt", "updatedAt", "group", "bill", "prices"],
   },
   categories: { title: "Categories", headers: ["name", "color", "icon", "order", "archived"] },
   subcategories: { title: "Subcategories", headers: ["category", "name"] },
@@ -125,13 +125,15 @@ export function rowToTransaction(r: Row): Transaction | null {
     updatedAt: str(r[14]),
     group: str(r[15]),
     billId: str(r[16]),
+    // stored as "5.89|9.49|-4", like accountIds
+    prices: str(r[17]).split("|").map((x) => parseAmount(x)).filter((n) => n !== 0),
   };
 }
 
 export function transactionToRow(t: Transaction): Row {
   return [
     t.id, t.date, t.category, t.subcategory, t.description, t.amount, t.payment, t.type, t.priority,
-    t.merchant, t.recurring, t.notes, t.receiptUrl, t.createdAt, t.updatedAt, t.group, t.billId,
+    t.merchant, t.recurring, t.notes, t.receiptUrl, t.createdAt, t.updatedAt, t.group, t.billId, t.prices.join("|"),
   ];
 }
 

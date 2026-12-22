@@ -31,13 +31,18 @@ export interface PickerProps {
 /** The colour the ticket takes from what's picked; EntryForm sets it, the strip moves it while it's swiped. */
 const TINT = "--entry-tint";
 
-export function Disc({ item, on, className }: { item: PickItem; /** filled with its colour; the strip fills it itself as it passes the middle */ on?: boolean; className?: string }) {
+/** Its category's icon; plain shapes while nothing's picked */
+export function PickIcon({ item, className }: { item: PickItem; className?: string }) {
   const Icon = item.value === "" ? Shapes : (ICONS[item.icon] ?? Package);
+  return <Icon className={className} />;
+}
+
+export function Disc({ item, on, className }: { item: PickItem; /** filled with its colour; the strip fills it itself as it passes the middle */ on?: boolean; className?: string }) {
   return (
     <span className={cn("relative grid place-items-center overflow-hidden rounded-full border border-white/[0.12] bg-[#1d1d22]", className)} style={{ color: item.color }}>
-      <Icon className="h-[44%] w-[44%]" />
+      <PickIcon item={item} className="h-[44%] w-[44%]" />
       <span data-fill className="absolute inset-0 grid place-items-center transition-opacity duration-200" style={{ background: item.color, color: inkOn(item.color), opacity: on === undefined ? undefined : on ? 1 : 0 }}>
-        <Icon className="h-[44%] w-[44%]" />
+        <PickIcon item={item} className="h-[44%] w-[44%]" />
       </span>
     </span>
   );

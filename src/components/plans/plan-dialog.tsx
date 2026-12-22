@@ -311,6 +311,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           createdAt: stamp,
           updatedAt: stamp,
           group: "",
+          prices: [],
           billId: link,
         };
         writes.push(mutate.save({ op: "addTransaction", tx }));

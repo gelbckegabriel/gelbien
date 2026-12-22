@@ -189,6 +189,7 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
           createdAt: stamp,
           updatedAt: stamp,
           group: "",
+          prices: [],
           billId: "",
         });
       });

@@ -26,6 +26,8 @@ export const transactionSchema = z.object({
   // defaults: backups made before splits / bills existed still restore
   group: text(64).default(""),
   billId: text(64).default(""),
+  // and before a category's prices were kept
+  prices: z.array(money).max(500).default([]),
 });
 
 export const categorySchema = z.object({

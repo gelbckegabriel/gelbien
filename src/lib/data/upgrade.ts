@@ -16,7 +16,7 @@ type Records = { [K in Collection]: Dataset[K][number] };
 export const RECORD: Records = {
   transactions: {
     id: "", date: "", category: "", subcategory: "", description: "", amount: 0, payment: "", type: "variable", priority: "important",
-    merchant: "", recurring: false, notes: "", receiptUrl: "", createdAt: "", updatedAt: "", group: "", billId: "",
+    merchant: "", recurring: false, notes: "", receiptUrl: "", createdAt: "", updatedAt: "", group: "", billId: "", prices: [],
   },
   categories: { name: "", color: "#6b6a72", icon: "Package", order: 0, subcategories: [], archived: false },
   budgets: { month: "default", category: "", amount: 0 },

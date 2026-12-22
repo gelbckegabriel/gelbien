@@ -49,6 +49,7 @@ function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" 
     createdAt: "",
     updatedAt: "",
     group: "",
+    prices: [],
     billId: "",
     ...partial,
   };

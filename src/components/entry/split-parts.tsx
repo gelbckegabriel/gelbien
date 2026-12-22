@@ -2,83 +2,113 @@
 
 import { Plus, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { newItem, partTotal, type SplitItem, type SplitPart } from "@/lib/split";
+import { cutPrices, partTotal, putPrice, type PriceAt, type SplitPart } from "@/lib/split";
 import type { Category } from "@/lib/types";
 import { cn, parseAmount } from "@/lib/utils";
 import { Collapse, Fold } from "../ui/collapse";
-import { Disc } from "./picker";
+import { Disc, type PickItem } from "./picker";
 import { NO_TINT } from "./ticket";
+import { Price, Till, type PriceTo } from "./till";
 
 /**
  * A purchase split across categories: one line each, what it was and how much of the total. The line
  * that's on is the one the categories and subcategories above belong to, so a part is picked the same way
  * as any expense. One part can take whatever the others leave (`rest`).
+ *
+ * An amount can be added up from the receipt's prices. On phones it opens the till, with the prices in it;
+ * with room for them (and a keyboard) they're typed right in the line and always in view under it.
  */
 export function SplitParts({
   wide,
+  phone,
   parts,
   active,
   rest,
   looks,
+  items,
   missing,
   onActive,
   onChange,
-  onAmount,
+  onPrices,
+  onPlace,
   onRemove,
   onAdd,
   onMerge,
 }: {
   wide: boolean;
+  /** amounts are typed on the till */
+  phone: boolean;
   parts: SplitPart[];
   active: string;
   /** the part that takes the rest of the total */
   rest: string | null;
   looks: Map<string, Category>;
+  /** what the till offers for a category that isn't in the split yet */
+  items: PickItem[];
   /** with an amount but no category, after trying to save */
   missing: Set<string>;
   onActive: (key: string) => void;
-  onChange: (key: string, patch: Partial<SplitPart>) => void;
-  onAmount: (part: string, item: string, amount: string) => void;
+  onChange: (key: string, patch: Partial<Omit<SplitPart, "prices">>) => void;
+  onPrices: (key: string, prices: number[]) => void;
+  onPlace: (to: PriceTo, n: number, changing: PriceAt | null) => void;
   onRemove: (key: string) => void;
   onAdd: () => void;
   onMerge: () => void;
 }) {
   const { t } = useI18n();
+  const [till, setTill] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
   const pad = wide ? "px-[34px]" : "px-[18px]";
-  const colorOf = (p: SplitPart) => looks.get(p.category)?.color ?? NO_TINT;
+  const itemOf = (p: SplitPart): PickItem => {
+    const look = looks.get(p.category);
+    return { value: p.category, name: p.category || t("form.requiredCategory"), icon: look?.icon ?? "", color: look?.color ?? NO_TINT };
+  };
 
   return (
     <div role="group" aria-label={t("split.title")} className="text-left">
       {/* how the total divides, in their colours */}
-      <div aria-hidden className={cn("flex h-1.5 gap-[3px]", pad)}>
-        {parts.map((p) => (
-          <span key={p.key} className={cn("h-full rounded-full transition-opacity", p.key !== active && "opacity-60")} style={{ background: colorOf(p), flexGrow: partTotal(p), flexBasis: partTotal(p) ? 6 : 0 }} />
-        ))}
-        {parts.every((p) => !partTotal(p)) && <span className="h-full flex-1 rounded-full bg-white/10" />}
+      <div ref={bar} aria-hidden className={cn("flex h-1.5 gap-[3px]", pad)}>
+        {parts.map((p) => {
+          const share = Math.max(0, partTotal(p));
+          return <span key={p.key} className={cn("h-full rounded-full transition-opacity", p.key !== active && "opacity-60")} style={{ background: itemOf(p).color, flexGrow: share, flexBasis: share ? 6 : 0 }} />;
+        })}
+        {parts.every((p) => partTotal(p) <= 0) && <span className="h-full flex-1 rounded-full bg-white/10" />}
       </div>
       {/* a part added unfolds, one taken away folds up */}
       <div role="list" className="mt-3 border-t border-white/[0.12]">
         <AnimatePresence initial={false}>
-          {parts.map((p, i) => (
-            <Fold key={p.key} role="listitem">
-              <PartRow
-                wide={wide}
-                pad={pad}
-                part={p}
-                index={i}
-                look={looks.get(p.category)}
-                on={p.key === active}
-                rest={p.key === rest}
-                bad={missing.has(p.key)}
-                onActive={() => onActive(p.key)}
-                onChange={(patch) => onChange(p.key, patch)}
-                onAmount={(item, amount) => onAmount(p.key, item, amount)}
-                onRemove={() => onRemove(p.key)}
-              />
-            </Fold>
-          ))}
+          {parts.map((p, i) => {
+            const line = {
+              wide,
+              pad,
+              part: p,
+              index: i,
+              item: itemOf(p),
+              on: p.key === active,
+              rest: p.key === rest,
+              bad: missing.has(p.key),
+              onActive: () => onActive(p.key),
+              onChange: (patch: Partial<Omit<SplitPart, "prices">>) => onChange(p.key, patch),
+              onRemove: () => onRemove(p.key),
+            };
+            return (
+              <Fold key={p.key} role="listitem">
+                {phone ? (
+                  <PhoneLine
+                    {...line}
+                    onTill={() => {
+                      onActive(p.key);
+                      setTill(true);
+                    }}
+                  />
+                ) : (
+                  <TypedLine {...line} onPrices={(prices) => onPrices(p.key, prices)} />
+                )}
+              </Fold>
+            );
+          })}
         </AnimatePresence>
       </div>
       <div className={cn("flex items-center justify-between gap-3 py-2 text-[13px]", pad)}>
@@ -89,146 +119,223 @@ export function SplitParts({
           {t("split.merge")}
         </button>
       </div>
+      {phone && <Till open={till} onOpenChange={setTill} parts={parts} active={active} rest={rest} items={items} itemOf={itemOf} onActive={onActive} onPlace={onPlace} above={bar} />}
     </div>
   );
 }
 
-function PartRow({
-  wide,
-  pad,
-  part,
-  index,
-  look,
-  on,
-  rest,
-  bad,
-  onActive,
-  onChange,
-  onAmount,
-  onRemove,
-}: {
+interface LineProps {
   wide: boolean;
   pad: string;
   part: SplitPart;
   index: number;
-  look?: Category;
+  item: PickItem;
   on: boolean;
   rest: boolean;
   bad: boolean;
   onActive: () => void;
-  onChange: (patch: Partial<SplitPart>) => void;
-  onAmount: (item: string, amount: string) => void;
+  onChange: (patch: Partial<Omit<SplitPart, "prices">>) => void;
   onRemove: () => void;
-}) {
-  const { t, f } = useI18n();
-  const name = part.category || t("form.requiredCategory");
-  const color = look?.color ?? NO_TINT;
-  const listed = part.items.length > 1;
-  const setItem = (item: SplitItem, patch: Partial<SplitItem>) => onChange({ items: part.items.map((x) => (x.key === item.key ? { ...x, ...patch } : x)) });
-  const addItem = () => onChange({ items: [...part.items, newItem()] });
+}
 
-  const what = (item: SplitItem) => (
-    <input
-      value={item.name}
-      onChange={(e) => setItem(item, { name: e.target.value })}
-      onFocus={onActive}
-      placeholder={t("split.itemPh")}
-      aria-label={t("form.what")}
-      autoComplete="off"
-      maxLength={80}
-      className="h-9 w-full min-w-0 border-b border-white/[0.12] bg-transparent text-base text-ink caret-gold outline-none transition-colors placeholder:text-ink-3/60 focus:border-gold sm:text-[15px]"
-    />
-  );
-  const amount = (item: SplitItem, className?: string) => (
-    <PartAmount value={item.amount} onChange={(v) => onAmount(item.key, v)} onFocus={onActive} label={`${name}, ${t("form.amount")}`} className={className} />
-  );
-
+/** What every part's line has: its category, then its amount (`children`), and what opens under it */
+function Line({ pad, item, index, on, rest, bad, onActive, onRemove, note, under, children }: Omit<LineProps, "wide" | "part" | "onChange"> & { /** under the name, after "takes the rest" */ note: string; under: React.ReactNode; children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <div className={cn("relative border-b border-white/[0.12] transition-colors duration-200", on ? "bg-white/[0.045]" : "hover:bg-white/[0.02]")}>
       {/* the one that's on, in its category's colour like the ticket's edge */}
-      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] origin-center transition-[scale,opacity] duration-300", !on && "scale-y-0 opacity-0")} style={{ background: color }} />
+      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] origin-center transition-[scale,opacity] duration-300", !on && "scale-y-0 opacity-0")} style={{ background: item.color }} />
       <div className={cn("flex items-center gap-3 py-2.5", pad)}>
-        <button type="button" onClick={onActive} aria-pressed={on} aria-label={`${t("split.category", { n: index + 1 })}: ${name}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
-          <Disc item={{ value: part.category, name, icon: look?.icon ?? "", color }} on={on && !!part.category} className="h-9 w-9 shrink-0 max-[359px]:hidden" />
+        <button type="button" onClick={onActive} aria-pressed={on} aria-label={`${t("split.category", { n: index + 1 })}: ${item.name}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
+          <Disc item={item} on={on && !!item.value} className="h-9 w-9 shrink-0 max-[359px]:hidden" />
           <span className="min-w-0">
-            <span className={cn("line-clamp-2 text-[15px] font-medium leading-tight", bad ? "text-bad" : part.category ? "text-ink" : "text-ink-3")}>{name}</span>
+            <span className={cn("line-clamp-2 text-[15px] font-medium leading-tight", bad ? "text-bad" : item.value ? "text-ink" : "text-ink-3")}>{item.name}</span>
             <span className="mt-0.5 block truncate text-xs text-ink-3">
               {rest && <span className="text-gold">{t("split.rest")}</span>}
-              {rest && part.subcategory && " · "}
-              {part.subcategory || (listed && t("split.items", { n: part.items.length }))}
+              {rest && note && " · "}
+              {note}
             </span>
           </span>
         </button>
-        {wide && !listed && (
-          <>
-            <span className="w-[30%] shrink-0">{what(part.items[0])}</span>
-            <AddItem onClick={addItem} short />
-          </>
-        )}
-        {listed ? <span className="w-[6.75rem] shrink-0 pr-2.5 text-right text-base font-semibold tabular-nums text-ink">{f.money(partTotal(part))}</span> : amount(part.items[0])}
+        {children}
         <button type="button" onClick={onRemove} aria-label={t("split.removePart")} className="-mx-2 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 outline-none transition-colors hover:text-bad focus-visible:ring-2 focus-visible:ring-gold/60">
           <X className="h-4 w-4" />
         </button>
       </div>
-      {/* what was bought: on phones for the part that's on; a list of things for any that has one (one
-          closes as another opens, at the same pace) */}
-      <Collapse show={on && (!wide || listed)} swap>
-        <div className={cn("space-y-1.5 pb-3", pad, wide ? "pl-[82px]" : "pl-[66px] max-[359px]:pl-[18px]")}>
-          {listed
-            ? part.items.map((item) => (
-                <div key={item.key} className="flex items-center gap-3">
-                  {what(item)}
-                  {amount(item, "h-9")}
-                  <button type="button" onClick={() => onChange({ items: part.items.filter((x) => x.key !== item.key) })} aria-label={t("split.removeItem")} className="-mx-2 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:text-bad">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))
-            : what(part.items[0])}
-          <AddItem onClick={addItem} />
-        </div>
-      </Collapse>
+      {under}
     </div>
   );
 }
 
-/** One part's amount: the plain text while it's typed, written in full otherwise */
-function PartAmount({ value, onChange, onFocus, label, className }: { value: string; onChange: (value: string) => void; onFocus: () => void; label: string; className?: string }) {
-  const { f } = useI18n();
-  const [typing, setTyping] = useState(false);
-  const n = parseAmount(value);
-  const written = n ? n.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : value;
+const FIELD = "flex h-10 w-[6.75rem] shrink-0 items-center gap-1 rounded-[10px] bg-white/[0.06] px-2.5 sm:w-[7.25rem]";
+
+/** Phones: the amount opens the till, where the prices it's made of are */
+function PhoneLine({ part, onChange, onTill, ...line }: LineProps & { onTill: () => void }) {
+  const { t, f } = useI18n();
+  const total = partTotal(part);
+  const count = part.prices.length > 1 ? t("split.items", { n: part.prices.length }) : "";
   return (
-    <label className={cn("flex h-10 w-[6.75rem] shrink-0 cursor-text items-center gap-1 rounded-[10px] bg-white/[0.06] px-2.5 transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-gold)] sm:w-[7.25rem]", className)}>
-      <span className="text-sm text-ink-3">{f.currencySymbol}</span>
-      <input
-        value={typing ? value : written}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d.,\-]/g, ""))}
-        onFocus={(e) => {
-          const el = e.currentTarget;
-          setTyping(true);
-          onFocus();
-          // typed over, not after
-          requestAnimationFrame(() => el.select());
-        }}
-        onBlur={() => setTyping(false)}
-        inputMode="decimal"
-        autoComplete="off"
-        placeholder={(0).toLocaleString(f.intl, { minimumFractionDigits: 2 })}
-        aria-label={label}
-        className="w-full min-w-0 bg-transparent text-right text-base font-semibold tabular-nums text-ink caret-gold outline-none placeholder:font-normal placeholder:text-ink-3/60"
-      />
-    </label>
+    <Line
+      {...line}
+      note={[count, part.subcategory].filter(Boolean).join(" · ")}
+      under={
+        // what was bought, for the part that's on (one closes as another opens, at the same pace)
+        <Collapse show={line.on} swap>
+          <div className="pb-3 pl-[66px] pr-[18px] max-[359px]:pl-[18px]">
+            <What part={part} onChange={onChange} onActive={line.onActive} />
+          </div>
+        </Collapse>
+      }
+    >
+      <button type="button" onClick={onTill} aria-label={`${t("split.till", { name: line.item.name })}: ${f.money(total)}`} className={cn(FIELD, "outline-none transition-[background-color,scale] active:scale-[0.97] active:bg-white/10 focus-visible:ring-2 focus-visible:ring-gold/60")}>
+        <span className="text-sm text-ink-3">{f.currencySymbol}</span>
+        <span className={cn("min-w-0 flex-1 truncate text-right text-base tabular-nums", total ? "font-semibold text-ink" : "text-ink-3/60")}>{written(total, f.intl)}</span>
+      </button>
+    </Line>
   );
 }
 
-/** More than one thing in the same category: each with its amount, added up */
-function AddItem({ onClick, short }: { onClick: () => void; /** only its sign */ short?: boolean }) {
-  const { t } = useI18n();
+/** A price in the field: the others around it, and its place among them */
+interface Typing {
+  others: number[];
+  at: number;
+  text: string;
+}
+
+/**
+ * With a keyboard: the amount is typed in its field, and + or Enter starts another price that's added to it.
+ * The prices stay in view under the line; click one to change it, empty it to take it off. Everything counts
+ * as it's typed, so there's nothing to confirm.
+ */
+function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices: (prices: number[]) => void }) {
+  const { t, f } = useI18n();
+  const { prices } = part;
+  const field = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState<Typing | null>(null);
+  // which price the field opens on, when it isn't up to where it was clicked
+  const next = useRef<number | null>(null);
+
+  const start = (at: number) => {
+    // what the rest came to can be typed over, but it isn't a price to add to
+    const others = line.rest ? [] : prices.filter((_, i) => i !== at);
+    setTyping({ others, at: Math.min(at, others.length), text: at in prices ? prices[at].toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : "" });
+    // typed over, not after
+    requestAnimationFrame(() => field.current?.select());
+  };
+  const go = (at: number) => {
+    if (document.activeElement === field.current) return start(at);
+    next.current = at;
+    field.current?.focus();
+  };
+  const type = (text: string) => {
+    if (!typing) return;
+    let { others, at } = typing;
+    const cut = cutPrices(text.replace(/[^\d.,+\-]/g, ""));
+    const last = cut.pop()!;
+    for (const price of cut) {
+      others = putPrice(others, at, parseAmount(price));
+      at = others.length;
+    }
+    setTyping({ others, at, text: last });
+    onPrices(putPrice(others, at, parseAmount(last)));
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      type(`${typing?.text ?? ""}+`);
+    } else if (e.key === "Tab" && !e.shiftKey) {
+      // down the amounts, one category after another
+      const fields = [...(e.currentTarget.closest('[role="list"]')?.querySelectorAll<HTMLInputElement>("[data-amount]") ?? [])];
+      const below = fields[fields.indexOf(e.currentTarget) + 1];
+      if (!below) return;
+      e.preventDefault();
+      below.focus();
+    }
+  };
+
+  const total = partTotal(part);
+  const live = typing && parseAmount(typing.text) ? typing.at : -1;
+  const pl = line.wide ? "pl-[82px]" : "pl-[66px]";
+  const what = <What part={part} onChange={onChange} onActive={line.onActive} />;
   return (
-    <button type="button" onClick={onClick} aria-label={t("split.addItem")} title={short ? t("split.addItem") : undefined} className={cn("rounded-lg text-[13px] text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60", short ? "grid h-9 w-8 shrink-0 place-items-center" : "-ml-2 inline-flex h-8 items-center gap-1 px-2")}>
-      <Plus className="h-3.5 w-3.5" />
-      {!short && t("split.addItem")}
-    </button>
+    <Line
+      {...line}
+      note={part.subcategory}
+      under={
+        <>
+          {/* what adds up to it, for every part. The sum is in the field above, until something's typed there. */}
+          <Collapse show={prices.length > 1 || (!!typing && typing.others.length > 0)}>
+            <div className={cn("flex items-start justify-between gap-4 pb-3", pl, line.wide ? "pr-[72px]" : "pr-[56px]")}>
+              <div role="group" aria-label={t("split.prices", { name: line.item.name })} className="flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-1.5">
+                {prices.map((n, i) => (
+                  <Price key={i} n={n} first={i === 0} text={written(Math.abs(n), f.intl)} changing={i === live} label={t("split.changePrice", { amount: f.money(n) })} onClick={() => i !== live && go(i)} />
+                ))}
+              </div>
+              {typing && <span className="shrink-0 whitespace-nowrap text-sm font-semibold leading-7 tabular-nums text-ink">= {f.money(total)}</span>}
+            </div>
+          </Collapse>
+          {!line.wide && (
+            <Collapse show={line.on} swap>
+              <div className={cn("pb-3", pl, "pr-[18px]")}>{what}</div>
+            </Collapse>
+          )}
+        </>
+      }
+    >
+      {line.wide && <span className="w-[30%] shrink-0">{what}</span>}
+      <button
+        type="button"
+        // the field keeps the keyboard
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (typing ? type(`${typing.text}+`) : go(prices.length))}
+        aria-label={t("split.addPrice")}
+        title={t("split.addPrice")}
+        className="-mr-1 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60"
+      >
+        <Plus className="h-4 w-4" />
+      </button>
+      <label className={cn(FIELD, "cursor-text transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-gold)]")}>
+        <span className="text-sm text-ink-3">{f.currencySymbol}</span>
+        <input
+          ref={field}
+          data-amount
+          value={typing ? typing.text : total ? written(total, f.intl) : ""}
+          onChange={(e) => type(e.target.value)}
+          onKeyDown={onKeyDown}
+          onFocus={() => {
+            // one amount is typed over; a sum gets another price
+            start(next.current ?? (prices.length > 1 ? prices.length : 0));
+            next.current = null;
+            line.onActive();
+          }}
+          onBlur={() => setTyping(null)}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder={written(0, f.intl)}
+          aria-label={`${line.item.name}, ${t("form.amount")}`}
+          className="w-full min-w-0 bg-transparent text-right text-base font-semibold tabular-nums text-ink caret-gold outline-none placeholder:font-normal placeholder:text-ink-3/60"
+        />
+      </label>
+    </Line>
   );
 }
+
+/** What was bought, in words */
+function What({ part, onChange, onActive }: { part: SplitPart; onChange: LineProps["onChange"]; onActive: () => void }) {
+  const { t } = useI18n();
+  return (
+    <input
+      value={part.what}
+      onChange={(e) => onChange({ what: e.target.value })}
+      onFocus={onActive}
+      placeholder={t("split.whatPh")}
+      aria-label={t("form.what")}
+      autoComplete="off"
+      maxLength={200}
+      className="h-9 w-full min-w-0 border-b border-white/[0.12] bg-transparent text-base text-ink caret-gold outline-none transition-colors placeholder:text-ink-3/60 focus:border-gold sm:text-[15px]"
+    />
+  );
+}
+
+/** 86.4 → "86.40", without the currency (it's beside it) */
+const written = (n: number, intl: string) => n.toLocaleString(intl, { minimumFractionDigits: 2, maximumFractionDigits: 2 });

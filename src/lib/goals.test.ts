@@ -232,7 +232,7 @@ describe("accounts", () => {
 describe("savingsPlan", () => {
   const spend = (date: string, amount: number): Transaction => ({
     id: date, date, category: "Groceries", subcategory: "", description: "", amount, payment: "", type: "variable", priority: "important",
-    merchant: "", recurring: false, notes: "", receiptUrl: "", createdAt: "", updatedAt: "", group: "", billId: "",
+    merchant: "", recurring: false, notes: "", receiptUrl: "", createdAt: "", updatedAt: "", group: "", billId: "", prices: [],
   });
   const ds = (extra: Partial<Dataset>): Dataset => ({
     transactions: [], categories: defaultCategories("en"), budgets: [], incomes: [], subscriptions: [], accounts: [], balances: [],

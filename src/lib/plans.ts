@@ -455,7 +455,7 @@ export function installmentsOf(p: Pick<Plan, "id">, transactions: Transaction[])
  * The expenses for a purchase split into installments: one per month from the plan's first date, each
  * labelled "3/12" and linked to the plan by `billId`. `base` is the expense as typed (category, priority…).
  */
-export function installmentTransactions(p: Plan, base: Omit<Transaction, "id" | "date" | "amount" | "description" | "billId" | "group">, newId: () => string): Transaction[] {
+export function installmentTransactions(p: Plan, base: Omit<Transaction, "id" | "date" | "amount" | "description" | "billId" | "group" | "prices">, newId: () => string): Transaction[] {
   const schedule = planSchedule(p);
   return schedule.map((pay) => ({
     ...base,
@@ -464,6 +464,7 @@ export function installmentTransactions(p: Plan, base: Omit<Transaction, "id" | 
     amount: pay.amount,
     description: `${p.name} · ${pay.seq}/${schedule.length}`,
     group: "",
+    prices: [],
     billId: p.id,
   }));
 }
