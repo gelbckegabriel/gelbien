@@ -93,6 +93,12 @@ export function effectiveBudget(budgets: BudgetLine[], month: string): { lines: 
   return { lines, isOverride: override.length > 0 };
 }
 
+/** A month's whole plan: its limits, with installments and loans on top. 0 without limits (no plan to keep to). */
+function planTotal(lines: Record<string, number>, commitments: number): number {
+  const limits = Object.values(lines).reduce((a, b) => a + b, 0);
+  return limits > 0 ? round2(limits + commitments) : 0;
+}
+
 export function effectiveIncome(incomes: IncomeLine[], month: string): IncomeLine {
   return (
     incomes.find((i) => i.month === month) ??
@@ -264,8 +270,7 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
   const sorted = [...txs].sort((a, b) => b.amount - a.amount);
   // installments and loans are a line of their own, on top of the categories' limits
   const commitments = commitmentsIn(ds, month);
-  const limits = Object.values(budgetLines).reduce((a, b) => a + b, 0);
-  const budgetTotal = limits > 0 ? round2(limits + commitments.planned) : 0;
+  const budgetTotal = planTotal(budgetLines, commitments.planned);
   const income = effectiveIncome(ds.incomes, month);
   const extra = round2(sum(moneyInFor(ds.moneyIn, month), (m) => m.amount));
   const received = round2(income.net + extra);
@@ -460,6 +465,48 @@ export function yearMatrix(ds: Dataset, year: number) {
     monthlyAverage: activeMonths ? round2(yearTotal / activeMonths) : 0,
     max: Math.max(0, ...rows.flatMap((r) => r.values)),
   };
+}
+
+export interface BudgetStreak {
+  /** finished months in a row that stayed within their plan, up to the month shown (or the last one finished) */
+  count: number;
+  /** how many of the last `window` months did, out of the ones that can be judged */
+  kept: number;
+  judged: number;
+}
+
+/**
+ * Months in a row within budget. A month counts once it's over, judged like everywhere else: all that was
+ * spent against its whole plan. One without a plan or anything logged can't be judged, and ends the streak;
+ * neither can a first month started after its first week, which would pass with half its spending missing.
+ */
+export function budgetStreak(ds: Pick<Dataset, "transactions" | "budgets" | "plans" | "settings">, month: string, today = todayISO(), window = 12): BudgetStreak {
+  const spent = new Map<string, number>();
+  let first = "";
+  for (const t of ds.transactions) {
+    const m = monthOf(t.date);
+    spent.set(m, (spent.get(m) ?? 0) + t.amount);
+    if (!first || t.date < first) first = t.date;
+  }
+  const from = first && Number(first.slice(8, 10)) > 7 ? addMonths(monthOf(first), 1) : monthOf(first);
+  const within = (m: string): boolean | null => {
+    if (!first || m < from || !spent.has(m)) return null;
+    const plan = planTotal(effectiveBudget(ds.budgets, m).lines, commitmentsIn(ds, m).planned);
+    return plan > 0 ? round2(spent.get(m)!) <= plan : null;
+  };
+  const finished = addMonths(monthOf(today), -1);
+  const out: BudgetStreak = { count: 0, kept: 0, judged: 0 };
+  let running = true;
+  for (let m = month < finished ? month : finished, i = 0; i < window || running; m = addMonths(m, -1), i++) {
+    const ok = within(m);
+    running = running && ok === true;
+    if (running) out.count++;
+    if (i < window && ok !== null) {
+      out.judged++;
+      if (ok) out.kept++;
+    }
+  }
+  return out;
 }
 
 /** Average monthly spend and saving over the last `n` complete months that have data. */

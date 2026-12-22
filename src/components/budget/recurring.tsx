@@ -14,7 +14,7 @@ import { CategoryIcon } from "../icons";
 import { PlanDialog } from "../plans/plan-dialog";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
-import { Card, CardHeader } from "../ui/card";
+import { Card, Section } from "../ui/card";
 import { Badge } from "../ui/misc";
 import { Days } from "./days";
 import { Ink, stripes } from "./ink";
@@ -44,33 +44,34 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
   const totals = dayTotals(items);
 
   return (
-    <Card className="px-4 sm:px-6">
-      <CardHeader
-        className="flex-nowrap"
-        title={t("budget.rec.title")}
-        subtitle={items.length > 0 ? t(totals.due > 0 ? "budget.rec.totals" : "budget.rec.allPaid", { paid: f.amount(totals.paid), due: f.amount(totals.due) }) : t("budget.subs.subtitle")}
-        action={
-          // phones: short, so it stays beside the title
-          <Button size="sm" variant="outline" onClick={() => openSub()} aria-label={t("budget.subs.add")}>
-            <Plus className="h-4 w-4" /> <span className="sm:hidden">{t("budget.rec.add")}</span>
-            <span className="max-sm:hidden">{t("budget.subs.add")}</span>
-          </Button>
-        }
-      />
-      {items.length > 0 && <Days ds={ds} month={month} items={items} looks={looks} lit={lit} onLight={onLight} />}
-      {groups.length === 0 ? (
-        <p className="flex items-center gap-3 py-3 text-sm text-ink-3">
-          <Repeat className="h-5 w-5 shrink-0 text-gold" /> {t("budget.subs.empty")}
-        </p>
-      ) : (
-        <div className={cn("mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-3", groups.length > 1 && "lg:grid-cols-2")}>
-          {groups.map((g) => (
-            <Group key={g.kind} ds={ds} group={g} looks={looks} lit={lit} onLight={onLight} />
-          ))}
-        </div>
-      )}
-      <CommitmentsPart ds={ds} c={c} looks={looks} items={items} lit={lit} onLight={onLight} />
-    </Card>
+    <Section
+      title={t("budget.rec.title")}
+      note={items.length > 0 ? t(totals.due > 0 ? "budget.rec.totals" : "budget.rec.allPaid", { paid: f.amount(totals.paid), due: f.amount(totals.due) }) : t("budget.subs.subtitle")}
+      keepNote
+      aside={
+        // phones: short, so it stays beside the title
+        <Button size="sm" variant="outline" onClick={() => openSub()} aria-label={t("budget.subs.add")}>
+          <Plus className="h-4 w-4" /> <span className="sm:hidden">{t("budget.rec.add")}</span>
+          <span className="max-sm:hidden">{t("budget.subs.add")}</span>
+        </Button>
+      }
+    >
+      <Card className="px-4 sm:px-6">
+        {items.length > 0 && <Days ds={ds} month={month} items={items} looks={looks} lit={lit} onLight={onLight} />}
+        {groups.length === 0 ? (
+          <p className="flex items-center gap-3 py-3 text-sm text-ink-3">
+            <Repeat className="h-5 w-5 shrink-0 text-gold" /> {t("budget.subs.empty")}
+          </p>
+        ) : (
+          <div className={cn("mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-3", groups.length > 1 && "lg:grid-cols-2")}>
+            {groups.map((g) => (
+              <Group key={g.kind} ds={ds} group={g} looks={looks} lit={lit} onLight={onLight} />
+            ))}
+          </div>
+        )}
+        <CommitmentsPart ds={ds} c={c} looks={looks} items={items} lit={lit} onLight={onLight} />
+      </Card>
+    </Section>
   );
 }
 

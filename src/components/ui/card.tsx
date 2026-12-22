@@ -49,6 +49,35 @@ export function RiseSection(props: React.ComponentProps<"section">) {
   return <section ref={ref} {...props} />;
 }
 
+/**
+ * A part of a page: its title, a few words about it, and a hairline running to the edge, with room above.
+ * `aside` (a button, a legend) ends the line. Phones leave the note out, unless it says something the part
+ * doesn't (`keepNote`): then it goes under the title, with `aside` at its end.
+ */
+export function Section({
+  title,
+  note,
+  keepNote,
+  aside,
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<"section">, "title"> & { title: string; note?: React.ReactNode; keepNote?: boolean; aside?: React.ReactNode }) {
+  return (
+    <section className={cn("mt-10 first:mt-0 sm:mt-12", className)} {...props}>
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
+        <h2 className="shrink-0 text-base font-semibold tracking-tight text-ink sm:text-[17px]">{title}</h2>
+        {note && <p className={cn("min-w-0 text-[13px] text-ink-3 sm:shrink sm:truncate", keepNote ? "max-sm:order-2 max-sm:flex-1" : "hidden sm:block")}>{note}</p>}
+        <span aria-hidden className="h-px min-w-6 flex-1 bg-gradient-to-r from-white/[0.14] to-transparent" />
+        {/* phones: the note and what goes with it take a line of their own, whatever fits beside the title in each language */}
+        {(keepNote || aside) && <span aria-hidden className="w-full max-sm:order-1 sm:hidden" />}
+        {aside && <div className="shrink-0 max-sm:order-3 max-sm:ml-auto">{aside}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function CardHeader({
   title,
   subtitle,

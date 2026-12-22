@@ -60,12 +60,11 @@ export function PlanTicket(p: PlanTicketProps) {
     <RiseSection className="lg:flex" style={{ ["--entry-tint" as string]: LILAC }}>
       <div className="ticket-edge min-w-0 flex-1 rounded-t-[22px] bg-ticket px-3 pb-2 pt-4 sm:px-5 lg:rounded-l-[22px] lg:rounded-tr-none lg:pb-5">
         <div className="mb-3.5 flex flex-wrap items-center gap-x-2 gap-y-2.5 px-1">
-          <h2 className="mr-auto text-lg font-semibold tracking-tight text-ink">{t("budget.plan.title")}</h2>
           <Segmented
             size="sm"
             value={p.order}
             onChange={p.setOrder}
-            className="max-sm:order-last max-sm:w-full"
+            className="mr-auto max-sm:order-last max-sm:w-full"
             options={[
               { value: "spent" as const, label: t("budget.plan.order.spent") },
               { value: "category" as const, label: t("budget.plan.order.category") },

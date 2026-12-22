@@ -4,6 +4,7 @@ import { buildDemoDataset } from "./demo";
 import { netWorth } from "./goals";
 import {
   budgetStatus,
+  budgetStreak,
   effectiveBudget,
   effectiveIncome,
   foldCategories,
@@ -701,5 +702,52 @@ describe("topMerchants", () => {
     ]);
     // nothing earlier to compare with: nothing is "new"
     expect(topMerchants(dataset(ds.transactions.filter((t) => t.date >= "2026-10-01")), "2026-10").every((m) => !m.isNew)).toBe(true);
+  });
+});
+
+describe("budgetStreak", () => {
+  const budgets = [{ month: "default", category: "Groceries", amount: 500 }];
+  const spend = (months: Record<string, number>, day = "02") => Object.entries(months).map(([m, amount]) => tx({ date: `${m}-${day}`, amount, category: "Groceries" }));
+
+  it("counts finished months in a row within budget, and how many of the last twelve were", () => {
+    const ds = dataset(spend({ "2026-06": 400, "2026-07": 500, "2026-08": 500.01, "2026-09": 300, "2026-10": 500, "2026-11": 20, "2026-12": 900 }), { budgets });
+    // December isn't over: going past its budget hasn't ended anything yet
+    expect(budgetStreak(ds, "2026-12", "2026-12-21")).toEqual({ count: 3, kept: 5, judged: 6 });
+    // a month further on shows the same; one already over ends at itself
+    expect(budgetStreak(ds, "2027-03", "2026-12-21").count).toBe(3);
+    expect(budgetStreak(ds, "2026-07", "2026-12-21")).toEqual({ count: 2, kept: 2, judged: 2 });
+    expect(budgetStreak(ds, "2026-08", "2026-12-21")).toEqual({ count: 0, kept: 2, judged: 3 });
+    // and once December is over, it does
+    expect(budgetStreak(ds, "2026-12", "2027-01-02").count).toBe(0);
+  });
+
+  it("goes back further than the twelve months it sums up", () => {
+    const months = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`${i < 3 ? 2025 : 2026}-${String(i < 3 ? i + 10 : i - 2).padStart(2, "0")}`, 100]));
+    expect(budgetStreak(dataset(spend(months), { budgets }), "2027-01", "2027-01-10")).toEqual({ count: 15, kept: 12, judged: 12 });
+  });
+
+  it("stops at a month with no plan or nothing logged", () => {
+    const only = [{ month: "2026-10", category: "Groceries", amount: 500 }, { month: "2026-11", category: "Groceries", amount: 500 }];
+    expect(budgetStreak(dataset(spend({ "2026-09": 100, "2026-10": 100, "2026-11": 100 }), { budgets: only }), "2026-12", "2026-12-21")).toEqual({ count: 2, kept: 2, judged: 2 });
+    expect(budgetStreak(dataset(spend({ "2026-09": 100, "2026-11": 100 }), { budgets }), "2026-12", "2026-12-21")).toEqual({ count: 1, kept: 2, judged: 2 });
+  });
+
+  it("leaves out a first month that started part-way through", () => {
+    expect(budgetStreak(dataset(spend({ "2026-11": 100 }, "20"), { budgets }), "2026-12", "2026-12-21")).toEqual({ count: 0, kept: 0, judged: 0 });
+    expect(budgetStreak(dataset(spend({ "2026-11": 100 }, "07"), { budgets }), "2026-12", "2026-12-21").count).toBe(1);
+  });
+
+  it("has nothing to say without expenses", () => {
+    expect(budgetStreak(dataset([], { budgets }), "2026-12", "2026-12-21")).toEqual({ count: 0, kept: 0, judged: 0 });
+  });
+
+  it("agrees with the month's own total and plan, commitments included", () => {
+    const ds = buildDemoDataset("en", "2026-12-21");
+    const months = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`);
+    const kept = months.map((m) => summarizeMonth(ds, m, "2026-12-21")).map((s) => s.total <= s.budgetTotal);
+    const streak = budgetStreak(ds, "2026-12", "2026-12-21");
+    expect(streak.judged).toBe(11);
+    expect(streak.kept).toBe(kept.filter(Boolean).length);
+    expect(streak.count).toBe(kept.length - 1 - kept.lastIndexOf(false));
   });
 });

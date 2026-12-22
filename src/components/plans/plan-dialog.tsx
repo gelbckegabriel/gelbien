@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { BRAND } from "@/lib/brand";
 import { useMutate, useSaving } from "@/lib/data/hooks";
 import { CATEGORY_COLORS } from "@/lib/defaults";
-import { rankSubcategories } from "@/lib/entry";
 import { summarizeMonth } from "@/lib/finance";
 import { estimatedValue } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
@@ -159,7 +158,6 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   // with only the payment known there's no price to cap it at: the down payment is as typed
   const downValue = NO_DOWN.includes(kind) ? 0 : knowPayment ? parseAmount(down) : Math.min(parseAmount(down), priceValue);
   const currentCat = ds.categories.find((c) => c.name === category);
-  const ranked = useMemo(() => (currentCat ? rankSubcategories(ds.transactions, currentCat) : []), [ds.transactions, currentCat]);
   // with no name typed it's called what it is
   const fallback = isInst ? subcategory || category : t(`plans.kind.${kind}`);
 
@@ -768,7 +766,6 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
             isInst ? undefined : (
               <CategoryPill
                 categories={shown}
-                transactions={ds.transactions}
                 category={category}
                 subcategory={subcategory}
                 phone={swipe}
@@ -812,7 +809,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
               {isInst && <PillSelect value={String(parts)} onChange={(v) => setParts(Number(v))} label={t("plans.f.installments")} options={PART_COUNTS.map((n) => ({ value: String(n), label: t("plans.inParts", { n }) }))} className={wide ? "mb-1.5" : undefined} />}
             </div>
           }
-          chips={isInst ? <SubcategoryChips key={category} ranked={ranked} value={subcategory} onChange={setSubcategory} className={cn(!wide && "justify-center")} /> : undefined}
+          chips={isInst ? <SubcategoryChips key={category} names={currentCat?.subcategories} value={subcategory} onChange={setSubcategory} className={cn(!wide && "justify-center")} /> : undefined}
           notes={
             <Collapse show={missing}>
               <p className="pt-2.5 text-xs text-bad">{t("form.requiredAmount")}</p>

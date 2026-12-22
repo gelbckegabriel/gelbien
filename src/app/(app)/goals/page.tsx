@@ -2,7 +2,7 @@
 
 import { Calculator, ClipboardCheck, Plus, Target } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { AccountDialog } from "@/components/goals/account-dialog";
 import { AddMoneyDialog, CheckInDialog } from "@/components/goals/dialogs";
@@ -13,7 +13,7 @@ import { RoadCard } from "@/components/goals/road";
 import { PlanDialog } from "@/components/plans/plan-dialog";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
-import { Card, FillGrid, PageHeader, Stagger } from "@/components/ui/card";
+import { Card, FillGrid, PageHeader, Section, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { EmptyState } from "@/components/ui/misc";
 import { useDataset } from "@/lib/data/hooks";
@@ -164,19 +164,5 @@ function Goals() {
       {/* a loan tried out: a new commitment, turned over */}
       <PlanDialog key={`l${nonce}`} ds={ds} plan={null} simulate open={dialog?.kind === "loan"} onClose={close} />
     </div>
-  );
-}
-
-/** A part of the page: its title, a few words, and a hairline running to the edge, with room above it */
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="mt-10 first:mt-0 sm:mt-12">
-      <div className="mb-4 flex items-center gap-3">
-        <h2 className="shrink-0 text-base font-semibold tracking-tight text-ink sm:text-[17px]">{title}</h2>
-        {note && <p className="hidden min-w-0 shrink truncate text-[13px] text-ink-3 sm:block">{note}</p>}
-        <span aria-hidden className="h-px min-w-6 flex-1 bg-gradient-to-r from-white/[0.14] to-transparent" />
-      </div>
-      {children}
-    </section>
   );
 }

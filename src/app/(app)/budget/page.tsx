@@ -10,7 +10,7 @@ import { Recurring } from "@/components/budget/recurring";
 import { useSkippedBills } from "@/components/dashboard/bills";
 import { CoinSwitch, LILAC } from "@/components/entry-switch";
 import { PageGate } from "@/components/shell/page-gate";
-import { Stagger } from "@/components/ui/card";
+import { Section, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { SaveBar } from "@/components/ui/save-bar";
 import { committedBills } from "@/lib/bills";
@@ -173,35 +173,37 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
     return (
       // its own cascade each time the coin turns
       <Stagger key="plan">
-        <PlanTicket
-          ds={ds}
-          month={month}
-          draft={draft}
-          setDraft={setDraft}
-          categories={ordered}
-          spentBy={spentBy}
-          billsBy={billsBy}
-          committedBy={committedBy}
-          covered={cover.covered}
-          usual={usual}
-          planned={planned}
-          commitments={summary.commitments.planned}
-          order={order}
-          setOrder={setOrder}
-          custom={isOverride || hasIncomeOverride}
-          dirty={dirty}
-          onUseDefault={() => {
-            mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
-            toast.success(t("budget.saved"));
-          }}
-          onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(usual[c.name] ?? 0)])) }))}
-          onCopy={() => {
-            const prev = draftFor(ds, addMonths(month, -1));
-            setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));
-          }}
-          onSave={saveAndTurn}
-          onReset={reset}
-        />
+        <Section title={t("budget.plan.title")} note={t("budget.plan.note")}>
+          <PlanTicket
+            ds={ds}
+            month={month}
+            draft={draft}
+            setDraft={setDraft}
+            categories={ordered}
+            spentBy={spentBy}
+            billsBy={billsBy}
+            committedBy={committedBy}
+            covered={cover.covered}
+            usual={usual}
+            planned={planned}
+            commitments={summary.commitments.planned}
+            order={order}
+            setOrder={setOrder}
+            custom={isOverride || hasIncomeOverride}
+            dirty={dirty}
+            onUseDefault={() => {
+              mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
+              toast.success(t("budget.saved"));
+            }}
+            onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(usual[c.name] ?? 0)])) }))}
+            onCopy={() => {
+              const prev = draftFor(ds, addMonths(month, -1));
+              setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));
+            }}
+            onSave={saveAndTurn}
+            onReset={reset}
+          />
+        </Section>
         <SaveBar
           show={dirty && !wide}
           label={
@@ -233,7 +235,7 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
   });
   const hasPlan = rows.look.length + rows.fine.length > 0;
   return (
-    <Stagger key="month" className="space-y-4">
+    <Stagger key="month">
       <MonthHead
         s={summary}
         planned={planned}
@@ -256,7 +258,7 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
         onPlan={() => onSide("plan")}
       />
       {/* under the month: drawn once the page is up (see Deferred) */}
-      <div id="recurring" className="scroll-mt-20 pt-2">
+      <div id="recurring" className="mt-10 scroll-mt-20 sm:mt-12">
         <Deferred estimate={760}>
           <Recurring ds={ds} month={month} />
         </Deferred>

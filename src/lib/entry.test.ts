@@ -1,22 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fitInLines, inkOn, linesFor, rankSubcategories, refundCandidates, withPicked } from "./entry";
+import { fitInLines, inkOn, linesFor, refundCandidates, withPicked } from "./entry";
 import type { Transaction } from "./types";
-
-const tx = (category: string, subcategory: string) => ({ category, subcategory }) as Transaction;
-const eating = { name: "Eating out", subcategories: ["Restaurant", "Fast food", "Coffee", "Bar", "Lunch", "Tips"] };
 
 describe("inkOn", () => {
   it("writes in black on light colours and white on the rest", () => {
     expect([inkOn("#d9b45f"), inkOn("#36c47c"), inkOn("#7ff5e0")]).toEqual(["#131316", "#131316", "#131316"]);
     expect([inkOn("#d95926"), inkOn("#3987e5"), inkOn("#57544e")]).toEqual(["#ffffff", "#ffffff", "#ffffff"]);
-  });
-});
-
-describe("rankSubcategories", () => {
-  it("puts the ones used most first and keeps the rest in their order", () => {
-    const txs = [tx("Eating out", "Bar"), tx("Eating out", "Coffee"), tx("Eating out", "Bar"), tx("Groceries", "Tips"), tx("Eating out", "")];
-    expect(rankSubcategories(txs, eating)).toEqual(["Bar", "Coffee", "Restaurant", "Fast food", "Lunch", "Tips"]);
-    expect(rankSubcategories([], eating)).toEqual(eating.subcategories);
   });
 });
 

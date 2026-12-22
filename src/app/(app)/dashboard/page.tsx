@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarRange, Flame, Gauge, PiggyBank, Receipt, Repeat, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
+import { CalendarCheck, CalendarRange, Flame, Gauge, PiggyBank, Receipt, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { CalendarHeatmap } from "@/components/charts/calendar-heatmap";
@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { Delta, EmptyState } from "@/components/ui/misc";
-import { effectiveBudget, expectedPace, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, subscriptionTotals, summarizeMonth, yearMatrix } from "@/lib/finance";
+import { budgetStreak, effectiveBudget, expectedPace, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, summarizeMonth, yearMatrix } from "@/lib/finance";
 import { committedBills } from "@/lib/bills";
 import { commitments } from "@/lib/plans";
 import { accountsReserve } from "@/lib/goals";
@@ -58,7 +58,7 @@ function Dashboard() {
   const wide = useMediaQuery("(min-width: 768px)");
 
   // the month's numbers, worked out once per change of data or month — not on every render
-  const { s, prev, subs, year, reserve, run, runPlanned, bills, forecast, planToday, hasPlans } = useMemo(() => {
+  const { s, prev, streak, year, reserve, run, runPlanned, bills, forecast, planToday, hasPlans } = useMemo(() => {
     const s = summarizeMonth(ds, month);
     const today = todayISO();
     // the reserve is what's across the accounts (Goals), not a number typed in by hand — at the end of
@@ -69,7 +69,7 @@ function Dashboard() {
     return {
       s,
       prev: summarizeMonth(ds, addMonths(month, -1)),
-      subs: subscriptionTotals(ds.subscriptions),
+      streak: budgetStreak(ds, month, today),
       year: yearMatrix(ds, Number(month.slice(0, 4))),
       reserve,
       // months of the budget (and a margin) it would cover if the income stopped
@@ -163,11 +163,23 @@ function Dashboard() {
               detail={{ label: t("dash.kpi.largest"), value: s.largest ? f.amount(s.largest.amount) : "—" }}
             />
             <StatTile
-              label={t("dash.kpi.recurring")}
-              value={subs.activeMonthly}
-              format={f.amount}
-              icon={<Repeat className="h-4 w-4" />}
-              detail={{ label: t("dash.kpi.subscriptions"), value: f.amount(subs.subscriptionsMonthly) }}
+              label={t("dash.kpi.streak")}
+              value={streak.count}
+              format={(n) => (!streak.judged ? "—" : Math.round(n) === 1 ? t("dash.kpi.streakOne") : t("dash.kpi.runwayValue", { n: String(Math.round(n)) }))}
+              tone={streak.count > 0 ? "good" : undefined}
+              icon={<CalendarCheck className="h-4 w-4" />}
+              detail={{
+                label: t("dash.kpi.streakPast"),
+                value: streak.judged ? (
+                  t("dash.kpi.streakKept", { n: streak.kept, total: streak.judged })
+                ) : s.budgetTotal > 0 ? (
+                  t("dash.kpi.streakNew")
+                ) : (
+                  <Link href="/budget?side=plan" className="text-gold hover:underline">
+                    {t("dash.setBudget")}
+                  </Link>
+                ),
+              }}
             />
             <StatTile
               label={t("dash.kpi.yearTotal", { year: month.slice(0, 4) })}

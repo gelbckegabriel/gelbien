@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { cn, round2 } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { RiseSection } from "../ui/card";
+import { RiseSection, Section } from "../ui/card";
 import { FactIcon } from "../ui/fact-line";
 import { AnimatedNumber, Badge, fitFont } from "../ui/misc";
 import { Ink, tightStripes } from "./ink";
@@ -156,87 +156,83 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
     });
 
   return (
-    <RiseSection className="relative isolate overflow-hidden rounded-[1.375rem] bg-surface @container">
-      <div className="relative overflow-hidden">
-        {compare && <Ink color="var(--color-good)" billColor="var(--color-gold)" limit={planned} spent={spent} bills={bills} line={4} />}
-        <div className="relative px-5 pb-5 pt-5 @[44rem]:px-6">
-          {mark !== null && (
-            <span title={t("budget.vs.todayMarker")} className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-linear-to-b from-transparent via-ink/60 to-ink" style={{ left: `${mark}%` }}>
-              {/* beside the line, on the side with room */}
-              <span className={cn("absolute bottom-4 whitespace-nowrap text-xs text-ink-2", mark > 82 ? "right-2.5" : mark > 68 ? "right-2.5 @[44rem]:left-2.5 @[44rem]:right-auto" : "left-2.5")}>
-                {t("budget.vs.today")}
+    <Section title={t("budget.vs.title")} note={subtitle} keepNote>
+      <RiseSection className="relative isolate overflow-hidden rounded-[1.375rem] bg-surface @container">
+        <div className="relative overflow-hidden">
+          {compare && <Ink color="var(--color-good)" billColor="var(--color-gold)" limit={planned} spent={spent} bills={bills} line={4} />}
+          <div className="relative px-5 pb-5 pt-5 @[44rem]:px-6">
+            {mark !== null && (
+              <span title={t("budget.vs.todayMarker")} className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-linear-to-b from-transparent via-ink/60 to-ink" style={{ left: `${mark}%` }}>
+                {/* beside the line, on the side with room */}
+                <span className={cn("absolute bottom-4 whitespace-nowrap text-xs text-ink-2", mark > 82 ? "right-2.5" : mark > 68 ? "right-2.5 @[44rem]:left-2.5 @[44rem]:right-auto" : "left-2.5")}>
+                  {t("budget.vs.today")}
+                </span>
               </span>
-            </span>
-          )}
-          <div className="relative flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold tracking-tight text-ink">{t("budget.vs.title")}</h2>
-              <p className="mt-0.5 text-[13px] text-ink-2">{subtitle}</p>
-            </div>
+            )}
             {status && (
-              <Badge tone={status.tone} className="max-sm:-mr-1.5">
+              <Badge tone={status.tone} className="absolute right-3.5 top-4 @[44rem]:right-6 @[44rem]:top-5">
                 {status.text}
               </Badge>
             )}
+            <div className="relative max-w-[72%] @container @[44rem]:max-w-[60%]">
+              <p className="text-sm font-medium text-ink-2">{headline.label}</p>
+              <AnimatedNumber
+                smallCents
+                value={headline.value}
+                format={f.amount}
+                style={{ fontSize: fitFont(f.amount(headline.value), "3rem") }}
+                className={cn("mt-0.5 block whitespace-nowrap font-semibold leading-[1.1] tracking-tight", compare && left < 0 ? "text-bad" : "text-ink")}
+              />
+              {compare && <p className="mt-1 text-[13px] text-ink-2">{t("budget.vs.ofPlanned", { amount: f.amount(planned) })}</p>}
+              {!(planned > 0) && (
+                <div className="mt-2 space-y-3">
+                  <p className="text-[13px] text-ink-3">{t("budget.vs.noPlan", { month })}</p>
+                  <Button size="sm" variant="primary" onClick={onPlan}>
+                    {t("budget.side.make")}
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
-          <div className="relative mt-3 max-w-[72%] @container @[44rem]:max-w-[60%]">
-            <p className="text-sm font-medium text-ink-2">{headline.label}</p>
-            <AnimatedNumber
-              smallCents
-              value={headline.value}
-              format={f.amount}
-              style={{ fontSize: fitFont(f.amount(headline.value), "3rem") }}
-              className={cn("mt-0.5 block whitespace-nowrap font-semibold leading-[1.1] tracking-tight", compare && left < 0 ? "text-bad" : "text-ink")}
-            />
-            {compare && <p className="mt-1 text-[13px] text-ink-2">{t("budget.vs.ofPlanned", { amount: f.amount(planned) })}</p>}
-            {!(planned > 0) && (
-              <div className="mt-2 space-y-3">
-                <p className="text-[13px] text-ink-3">{t("budget.vs.noPlan", { month })}</p>
-                <Button size="sm" variant="primary" onClick={onPlan}>
-                  {t("budget.side.make")}
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
 
-        {facts.length > 0 && (
-          // the colour goes on under them, fainter; nothing of the stripes or the line, so they stay easy to read
-          <ul
-            className="relative mb-1 grid border-t border-white/10 px-5 [&>li+li]:border-t [&>li+li]:border-white/10 @[44rem]:auto-cols-fr @[44rem]:grid-flow-col @[44rem]:px-0 @[44rem]:[&>li+li]:border-l @[44rem]:[&>li+li]:border-t-0"
-            style={{ background: compare ? `linear-gradient(90deg, #111114c2 ${at(Math.min(spent, planned))}%, var(--color-surface) 0)` : "var(--color-surface)" }}
-          >
-            {facts.map((x) => (
-              // phones: a line each; wider: side by side, the amount under its name
-              <li
-                key={x.key}
-                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2.5 @[44rem]:grid-cols-[auto_minmax(0,1fr)] @[44rem]:content-start @[44rem]:items-start @[44rem]:px-4 @[44rem]:py-3.5 @[44rem]:first:pl-6"
-              >
-                <span className="row-span-2 @[44rem]:row-span-3 @[44rem]:pt-0.5">{x.icon}</span>
-                <span className="text-[13px] leading-snug text-ink @[44rem]:text-ink-2">{x.label}</span>
-                <span
-                  className={cn(
-                    "tabular row-span-2 whitespace-nowrap text-sm font-medium @[44rem]:order-none @[44rem]:row-span-1 @[44rem]:text-[15px] @[60rem]:text-[17px] @[44rem]:font-semibold @[44rem]:leading-snug @[44rem]:tracking-tight @[44rem]:col-start-2",
-                    x.tone ?? "text-ink",
-                  )}
+          {facts.length > 0 && (
+            // the colour goes on under them, fainter; nothing of the stripes or the line, so they stay easy to read
+            <ul
+              className="relative mb-1 grid border-t border-white/10 px-5 [&>li+li]:border-t [&>li+li]:border-white/10 @[44rem]:auto-cols-fr @[44rem]:grid-flow-col @[44rem]:px-0 @[44rem]:[&>li+li]:border-l @[44rem]:[&>li+li]:border-t-0"
+              style={{ background: compare ? `linear-gradient(90deg, #111114c2 ${at(Math.min(spent, planned))}%, var(--color-surface) 0)` : "var(--color-surface)" }}
+            >
+              {facts.map((x) => (
+                // phones: a line each; wider: side by side, the amount under its name
+                <li
+                  key={x.key}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2.5 @[44rem]:grid-cols-[auto_minmax(0,1fr)] @[44rem]:content-start @[44rem]:items-start @[44rem]:px-4 @[44rem]:py-3.5 @[44rem]:first:pl-6"
                 >
-                  {x.value}
-                </span>
-                {x.note && <span className="col-start-2 text-xs leading-snug text-ink-2">{x.note}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {/* the card's edge, over the colours */}
-      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[1.375rem] border border-line" />
-      {s.isPast && s.count > 0 && (
-        <div className="relative px-5 py-3 @[44rem]:px-6">
-          <button onClick={() => openReview(s.month)} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-gold hover:underline">
-            <ClipboardCheck className="h-4 w-4" /> {t("review.openFull")}
-          </button>
+                  <span className="row-span-2 @[44rem]:row-span-3 @[44rem]:pt-0.5">{x.icon}</span>
+                  <span className="text-[13px] leading-snug text-ink @[44rem]:text-ink-2">{x.label}</span>
+                  <span
+                    className={cn(
+                      "tabular row-span-2 whitespace-nowrap text-sm font-medium @[44rem]:order-none @[44rem]:row-span-1 @[44rem]:text-[15px] @[60rem]:text-[17px] @[44rem]:font-semibold @[44rem]:leading-snug @[44rem]:tracking-tight @[44rem]:col-start-2",
+                      x.tone ?? "text-ink",
+                    )}
+                  >
+                    {x.value}
+                  </span>
+                  {x.note && <span className="col-start-2 text-xs leading-snug text-ink-2">{x.note}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
-    </RiseSection>
+        {/* the card's edge, over the colours */}
+        <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[1.375rem] border border-line" />
+        {s.isPast && s.count > 0 && (
+          <div className="relative px-5 py-3 @[44rem]:px-6">
+            <button onClick={() => openReview(s.month)} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-gold hover:underline">
+              <ClipboardCheck className="h-4 w-4" /> {t("review.openFull")}
+            </button>
+          </div>
+        )}
+      </RiseSection>
+    </Section>
   );
 }

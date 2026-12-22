@@ -11,19 +11,6 @@ export function inkOn(color: string): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.38 ? BRAND.ink : "#ffffff";
 }
 
-/**
- * A category's subcategories, the ones used most first (the rest in their own order): the form shows a few
- * and keeps the others one tap away.
- */
-export function rankSubcategories(transactions: Transaction[], category: { name: string; subcategories: string[] }): string[] {
-  const used = new Map<string, number>();
-  for (const t of transactions) if (t.category === category.name && t.subcategory) used.set(t.subcategory, (used.get(t.subcategory) ?? 0) + 1);
-  return category.subcategories
-    .map((name, i) => ({ name, i, n: used.get(name) ?? 0 }))
-    .sort((a, b) => b.n - a.n || a.i - b.i)
-    .map((s) => s.name);
-}
-
 /** The first `few`, with the picked one always among them (in the last place, if it wouldn't be). */
 export function withPicked<T>(list: T[], few: number, picked: T | undefined): T[] {
   const shown = list.slice(0, few);

@@ -10,7 +10,6 @@ import { errorReason } from "@/lib/data/errors";
 import { uploadReceiptFile } from "@/lib/data/sources";
 import { billFromTransaction, looksLikeBill } from "@/lib/bills";
 import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
-import { rankSubcategories } from "@/lib/entry";
 import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { prepareReceipt, receiptFromTransfer, type PreparedReceipt } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
@@ -814,7 +813,6 @@ function ExpenseForm({
     label: t("form.category"),
     invalid: !!errors.category || (!!part && missingCategory.has(part.key)),
   };
-  const ranked = useMemo(() => (currentCat ? rankSubcategories(ds.transactions, currentCat) : []), [ds.transactions, currentCat]);
 
   const extras: Extra[] = [
     // the stub has its own place for it
@@ -1004,7 +1002,7 @@ function ExpenseForm({
             chips={
               <SubcategoryChips
                 key={part ? `${part.key} ${part.category}` : form.category}
-                ranked={ranked}
+                names={currentCat?.subcategories}
                 value={picked.subcategory}
                 onChange={(subcategory) => (part ? changePart(part.key, { subcategory }) : set({ subcategory }))}
                 hint={!split && flag("subcategory")}

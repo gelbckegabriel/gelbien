@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { withCycle, yearAhead, type YearAhead } from "@/lib/bills";
 import { BRAND } from "@/lib/brand";
 import { useDataset, useMutate, useSaving } from "@/lib/data/hooks";
-import { rankSubcategories } from "@/lib/entry";
 import { knownMerchants } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { CYCLES, PRIORITIES, type Cycle, type Dataset, type Priority, type SubKind, type SubStatus, type Subscription } from "@/lib/types";
@@ -86,7 +85,6 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
   const value = round2(parseAmount(amount));
   const isSub = s.kind === "subscription";
   const currentCat = ds.categories.find((c) => c.name === s.category);
-  const ranked = useMemo(() => (currentCat ? rankSubcategories(ds.transactions, currentCat) : []), [ds.transactions, currentCat]);
   const ahead = yearAhead({ ...s, amount: value }, ds.transactions, today);
 
   const setKind = (kind: SubKind) =>
@@ -184,7 +182,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
               <PillSelect value={s.cycle} onChange={(v) => setS((cur) => withCycle(cur, v as Cycle, today))} label={t("budget.subs.cycle")} options={CYCLES.map((c) => ({ value: c, label: t(`rec.every.${c}`) }))} className={wide ? "mb-2" : undefined} />
             </div>
           }
-          chips={<SubcategoryChips key={s.category} ranked={ranked} value={s.subcategory} onChange={(subcategory) => set({ subcategory })} className={cn(!wide && "justify-center")} />}
+          chips={<SubcategoryChips key={s.category} names={currentCat?.subcategories} value={s.subcategory} onChange={(subcategory) => set({ subcategory })} className={cn(!wide && "justify-center")} />}
           notes={
             <Collapse show={missing.amount || missing.name}>
               <div className={cn("space-y-1 text-xs text-bad", wide ? "pt-3" : "pt-2.5")}>

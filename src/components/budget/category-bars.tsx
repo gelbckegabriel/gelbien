@@ -10,7 +10,7 @@ import { CategoryPeek } from "../category-peek";
 import { CoveredBadge } from "../covered-badge";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
-import { RiseSection } from "../ui/card";
+import { RiseSection, Section } from "../ui/card";
 import { Ink, stripes } from "./ink";
 
 export interface CategoryBarsProps {
@@ -35,49 +35,42 @@ export function CategoryBars(props: CategoryBarsProps) {
   const { t } = useI18n();
   const { rows, past } = props;
   const legend = !past && [...rows.look, ...rows.fine].some((r) => r.bills > 0) && <Legend />;
+  // at the end of the last part there is
+  const noLimit = rows.empty.length > 0 && <NoLimit rows={rows.empty} onPlan={props.onPlan} className="mt-2" />;
   return (
     <>
       {rows.look.length > 0 && (
-        <RiseSection>
-          <Heading title={t("budget.look.title")} note={t("budget.look.note")} aside={legend} />
-          <Bars {...props} list={rows.look} tall />
-        </RiseSection>
+        <Section title={t("budget.look.title")} note={t("budget.look.note")} keepNote aside={legend}>
+          <RiseSection>
+            <Bars {...props} list={rows.look} tall />
+            {rows.fine.length === 0 && rows.open.length === 0 && noLimit}
+          </RiseSection>
+        </Section>
       )}
       {rows.fine.length > 0 && (
-        <RiseSection>
-          <Heading title={t("budget.fine.title")} note={t(past ? "budget.fine.notePast" : "budget.fine.note")} aside={rows.look.length === 0 && legend} />
-          <Bars {...props} list={rows.fine} />
-        </RiseSection>
+        <Section title={t("budget.fine.title")} note={t(past ? "budget.fine.notePast" : "budget.fine.note")} keepNote aside={rows.look.length === 0 && legend}>
+          <RiseSection>
+            <Bars {...props} list={rows.fine} />
+            {rows.open.length === 0 && noLimit}
+          </RiseSection>
+        </Section>
       )}
-      {(rows.open.length > 0 || rows.empty.length > 0) && (
-        <RiseSection className={cn(rows.open.length > 0 ? "" : "!mt-2")}>
-          {rows.open.length > 0 && (
-            <>
-              <Heading title={t("budget.open.title")} />
-              <Bars {...props} list={rows.open} />
-            </>
-          )}
-          {rows.empty.length > 0 && <NoLimit rows={rows.empty} onPlan={props.onPlan} className={rows.open.length > 0 ? "mt-2" : ""} />}
-        </RiseSection>
+      {rows.open.length > 0 && (
+        <Section title={t("budget.open.title")}>
+          <RiseSection>
+            <Bars {...props} list={rows.open} />
+            {noLimit}
+          </RiseSection>
+        </Section>
       )}
     </>
-  );
-}
-
-function Heading({ title, note, aside }: { title: string; note?: string; aside?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5 pb-3 pt-3">
-      <h2 className="text-[17px] font-semibold tracking-tight text-ink">{title}</h2>
-      {note && <p className="text-[13px] text-ink-3 max-sm:w-full">{note}</p>}
-      {aside}
-    </div>
   );
 }
 
 function Legend() {
   const { t } = useI18n();
   return (
-    <p className="flex gap-4 text-[12.5px] text-ink-3 sm:ml-auto">
+    <p className="flex gap-4 text-[12.5px] text-ink-3">
       {[
         { label: t("budget.legend.spent"), background: "var(--color-ink-2)" },
         { label: t("budget.legend.bills"), background: "repeating-linear-gradient(135deg, #bdb8adcc 0 2.5px, #bdb8ad33 2.5px 5px)" },
