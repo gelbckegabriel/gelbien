@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import type { Category, Dataset } from "@/lib/types";
 import { cn, round2 } from "@/lib/utils";
+import { LILAC } from "./entry-switch";
 import { CategoryIcon } from "./icons";
 import { STATUS_TONE } from "./ui/misc";
 
@@ -18,7 +19,7 @@ const TOP = SHADES.length;
 
 /**
  * A category's icon that opens a small card about its month: what each subcategory took, as one bar
- * against the limit, and how far over or under the plan it is.
+ * against the limit, how far over or under the plan it is, and how much of the income it takes.
  */
 export function CategoryPeek({
   ds,
@@ -27,6 +28,7 @@ export function CategoryPeek({
   limit,
   committed,
   covered = 0,
+  income,
   size,
   className,
 }: {
@@ -39,6 +41,8 @@ export function CategoryPeek({
   committed: number;
   /** what the month's money in paid of its overspending (coverOverspending) */
   covered?: number;
+  /** the take-home pay, for the share of it the limit takes (or what was spent, without one); 0 when it isn't set */
+  income: number;
   /** the icon's */
   size?: "sm" | "md";
   className?: string;
@@ -68,7 +72,7 @@ export function CategoryPeek({
         >
           <Popover.Arrow width={14} height={7} className="fill-[#16161b]" />
           {/* only worked out while it's open */}
-          <PeekBody ds={ds} month={month} category={category} limit={limit} committed={committed} covered={covered} />
+          <PeekBody ds={ds} month={month} category={category} limit={limit} committed={committed} covered={covered} income={income} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -82,6 +86,7 @@ function PeekBody({
   limit,
   committed,
   covered,
+  income,
 }: {
   ds: Pick<Dataset, "transactions" | "plans" | "settings">;
   month: string;
@@ -89,6 +94,7 @@ function PeekBody({
   limit: number;
   committed: number;
   covered: number;
+  income: number;
 }) {
   const { t, f } = useI18n();
   const all = subcategorySpend(ds, month, category.name);
@@ -105,6 +111,14 @@ function PeekBody({
   const scale = Math.max(limit, drawn, 0.01);
   const status = budgetStatus(spent, limit, ds.settings.warnAt);
   const color = (i: number, rest?: boolean) => (rest ? REST_COLOR : `${category.color}${SHADES[i] ?? SHADES[TOP - 1]}`);
+
+  // of the income: what the plan gives it, or without a limit what it took
+  const share =
+    income > 0 && limit > 0
+      ? t("budget.peek.shareLimit", { pct: f.share(limit, income) })
+      : income > 0 && spent > 0
+        ? t("budget.peek.shareSpent", { pct: f.share(spent, income) })
+        : null;
 
   return (
     <div className="text-xs">
@@ -152,7 +166,7 @@ function PeekBody({
         </>
       )}
 
-      {(count > 0 || committed > 0 || covered > 0) && (
+      {(count > 0 || share || committed > 0 || covered > 0) && (
         <div className="mt-3 space-y-0.5 border-t border-line/60 pt-2.5 text-[11px] text-ink-3">
           {count > 0 && (
             <p>
@@ -160,6 +174,7 @@ function PeekBody({
               {t(count === 1 ? "budget.peek.countOne" : "budget.peek.count", { count })}
             </p>
           )}
+          {share && <p style={{ color: LILAC }}>{share}</p>}
           {covered > 0 && <p className="text-extra">{t("budget.coveredBy", { amount: f.amount(covered) })}</p>}
           {committed > 0 && <p>{t("budget.peek.committed", { amount: f.amount(committed) })}</p>}
         </div>

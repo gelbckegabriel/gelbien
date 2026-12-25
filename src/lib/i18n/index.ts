@@ -102,6 +102,14 @@ export function makeFormatters(locale: Locale, currency: string) {
     moneyCompact: (n: number) => (Math.abs(n) < 1000 ? amount(n) : compact.format(n)),
     pct: (x: number) => pctFmt.format(Number.isFinite(x) ? x : 0),
     pct1: (x: number) => pct1Fmt.format(Number.isFinite(x) ? x : 0),
+    /** how much of the income an amount takes: 33%, and "<1%" for the little that would round to nothing. "" without an income. */
+    share: (amount: number, income: number) => {
+      if (!(income > 0)) return "";
+      const x = Math.max(0, amount) / income;
+      if (x > 0 && x < 0.01) return `<${pctFmt.format(0.01)}`;
+      // a limit against an income that's still being typed
+      return x > 9.99 ? `>${pctFmt.format(9.99)}` : pctFmt.format(x);
+    },
     num: (n: number) => num.format(n),
     /** an interest or depreciation rate, without the % sign, never rounded to fewer places than typed (up to 3) */
     rate: (n: number) => rateFmt.format(n),

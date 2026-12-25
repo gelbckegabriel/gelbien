@@ -59,10 +59,17 @@ export function Section({
   note,
   keepNote,
   aside,
+  asideBelow,
   className,
   children,
   ...props
-}: Omit<React.ComponentProps<"section">, "title"> & { title: string; note?: React.ReactNode; keepNote?: boolean; aside?: React.ReactNode }) {
+}: Omit<React.ComponentProps<"section">, "title"> & {
+  title: string;
+  note?: React.ReactNode;
+  keepNote?: boolean;
+  aside?: React.ReactNode;
+  /** phones: under the note, for one too wide to sit beside it */ asideBelow?: boolean;
+}) {
   return (
     <section className={cn("mt-10 first:mt-0 sm:mt-12", className)} {...props}>
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
@@ -71,7 +78,7 @@ export function Section({
         <span aria-hidden className="h-px min-w-6 flex-1 bg-gradient-to-r from-white/[0.14] to-transparent" />
         {/* phones: the note and what goes with it take a line of their own, whatever fits beside the title in each language */}
         {(keepNote || aside) && <span aria-hidden className="w-full max-sm:order-1 sm:hidden" />}
-        {aside && <div className="shrink-0 max-sm:order-3 max-sm:ml-auto">{aside}</div>}
+        {aside && <div className={cn("shrink-0 max-sm:order-3", asideBelow ? "max-sm:w-full" : "max-sm:ml-auto")}>{aside}</div>}
       </div>
       {children}
     </section>

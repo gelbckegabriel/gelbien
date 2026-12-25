@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, PiggyBank, Receipt, RotateCcw, Wand2 } from "lucide-react";
+import { useRef } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset } from "@/lib/types";
 import { cn, parseAmount, round2 } from "@/lib/utils";
@@ -56,6 +57,14 @@ export interface PlanTicketProps {
 export function PlanTicket(p: PlanTicketProps) {
   const { t, f } = useI18n();
   const { ds, month, draft, setDraft, dirty } = p;
+  // what each limit takes of it is said beside its name, as either is typed
+  const net = parseAmount(draft.net);
+  const income = useRef<HTMLDivElement>(null);
+  const askIncome = () => {
+    const field = income.current?.querySelector("input");
+    field?.scrollIntoView({ block: "center", behavior: "smooth" });
+    field?.focus({ preventScroll: true });
+  };
   return (
     <RiseSection className="lg:flex" style={{ ["--entry-tint" as string]: LILAC }}>
       <div className="ticket-edge min-w-0 flex-1 rounded-t-[22px] bg-ticket px-3 pb-2 pt-4 sm:px-5 lg:rounded-l-[22px] lg:rounded-tr-none lg:pb-5">
@@ -64,12 +73,25 @@ export function PlanTicket(p: PlanTicketProps) {
             size="sm"
             value={p.order}
             onChange={p.setOrder}
-            className="mr-auto max-sm:order-last max-sm:w-full"
+            className="max-sm:order-last max-sm:w-full"
             options={[
               { value: "spent" as const, label: t("budget.plan.order.spent") },
               { value: "category" as const, label: t("budget.plan.order.category") },
             ]}
           />
+          {/* once for the whole list: what the percentages are of */}
+          <p className="mr-auto flex min-h-[18px] items-center gap-[7px] text-[12.5px] leading-[18px] text-ink-3 max-sm:order-last max-sm:w-full sm:pl-1">
+            {net > 0 ? (
+              <>
+                <span aria-hidden className="h-[9px] w-[9px] shrink-0 rounded-full border-2 border-[var(--entry-tint)]" />
+                {t("budget.plan.share")}
+              </>
+            ) : (
+              <button type="button" onClick={askIncome} className="rounded text-left text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
+                {t("budget.plan.shareAsk")}
+              </button>
+            )}
+          </p>
           <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1">
             <Button size="sm" variant="outline" onClick={p.onSuggest} title={t("budget.suggest")} aria-label={t("budget.suggest")}>
               <Wand2 className="h-3.5 w-3.5" /> {t("budget.suggestShort")}
@@ -92,9 +114,25 @@ export function PlanTicket(p: PlanTicketProps) {
                   <Ink color={c.color} limit={limit} spent={spent} bills={p.billsBy.get(c.name) ?? 0} covered={covered > 0 && covered >= round2(spent - limit)} delay={Math.min(i, 8) * 0.02} />
                 )}
                 <span aria-hidden className="pointer-events-none absolute inset-0 rounded-2xl border border-line" />
-                <CategoryPeek ds={ds} month={month} category={c} limit={limit} committed={p.committedBy.get(c.name) ?? 0} covered={covered} size="sm" />
+                <CategoryPeek ds={ds} month={month} category={c} limit={limit} committed={p.committedBy.get(c.name) ?? 0} covered={covered} income={net} size="sm" />
                 <div className="relative min-w-0 flex-1">
-                  <p className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink">{c.name}</p>
+                  {/* a line more than the name may take, so a long one doesn't push its share out */}
+                  <p className="line-clamp-3 [overflow-wrap:anywhere] text-sm leading-snug text-ink">
+                    {c.name}
+                    {net > 0 && (
+                      <>
+                        {/* a wider space, not a margin: on a line of its own the share starts right under the name */}
+                        <span className="tracking-[3px]"> </span>
+                        {/* room for "<1%" to "99%", so nothing moves as the limit is typed */}
+                        <span
+                          title={t("budget.plan.rate", { pct: f.share(limit, net) })}
+                          className={cn("tabular inline-block min-w-[2.6em] whitespace-nowrap text-[13px]", limit > 0 ? "text-[var(--entry-tint)]" : "text-ink-3")}
+                        >
+                          {f.share(limit, net)}
+                        </span>
+                      </>
+                    )}
+                  </p>
                   {usual > 0 && usual !== limit ? (
                     <button
                       type="button"
@@ -131,7 +169,7 @@ export function PlanTicket(p: PlanTicketProps) {
       <div className="flex flex-col rounded-b-[22px] bg-ticket px-5 pb-5 pt-2 lg:w-[268px] lg:shrink-0 lg:rounded-[0_22px_22px_0] lg:border-t-[3px] lg:border-t-[var(--entry-tint)] lg:pl-3 lg:pt-5">
         {/* stays in view beside a long list of categories */}
         <div className="lg:sticky lg:top-24">
-          <PlanPath {...p} />
+          <PlanPath {...p} income={income} />
           <div className="mt-6 space-y-3">
             <Segmented
               value={draft.scope}
@@ -167,7 +205,7 @@ export function PlanTicket(p: PlanTicketProps) {
 }
 
 /** What comes in, what's planned, what's left: each said once */
-function PlanPath({ draft, setDraft, planned, commitments }: PlanTicketProps) {
+function PlanPath({ draft, setDraft, planned, commitments, income }: PlanTicketProps & { income: React.Ref<HTMLDivElement> }) {
   const { t, f } = useI18n();
   const net = parseAmount(draft.net);
   const gross = parseAmount(draft.gross);
@@ -181,7 +219,7 @@ function PlanPath({ draft, setDraft, planned, commitments }: PlanTicketProps) {
       body: (
         <>
           {/* typed right where it's read, like the numbers under it */}
-          <div className="text-[22px] font-semibold leading-tight tracking-tight text-good">
+          <div ref={income} className="text-[22px] font-semibold leading-tight tracking-tight text-good">
             <PathAmount value={draft.net} onChange={(v) => setDraft((d) => ({ ...d, net: v }))} label={t("dash.kpi.income")} className="-ml-2.5 h-10 bg-good/[0.09] hover:bg-good/[0.15]" />
           </div>
           {/* where it comes from, ruled like a payslip: what's earned, what goes to taxes */}

@@ -8,6 +8,7 @@ import type { Category, Dataset } from "@/lib/types";
 import { cn, round2 } from "@/lib/utils";
 import { CategoryPeek } from "../category-peek";
 import { CoveredBadge } from "../covered-badge";
+import { LILAC } from "../entry-switch";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { RiseSection, Section } from "../ui/card";
@@ -21,6 +22,8 @@ export interface CategoryBarsProps {
   committedBy: ReadonlyMap<string, number>;
   /** what the month's money in was: "Christmas gift" */
   sources: string[];
+  /** the take-home pay: how much of it went to a category so far is said beside its name (the plan says what the limit takes) */
+  income: number;
   /** the month is over: nothing is still to come */
   past: boolean;
   /** to where the limits are set */
@@ -33,14 +36,17 @@ export interface CategoryBarsProps {
  */
 export function CategoryBars(props: CategoryBarsProps) {
   const { t } = useI18n();
-  const { rows, past } = props;
-  const legend = !past && [...rows.look, ...rows.fine].some((r) => r.bills > 0) && <Legend />;
+  const { rows, past, income } = props;
+  // on the first part there is, for all of them
+  const bills = !past && [...rows.look, ...rows.fine].some((r) => r.bills > 0);
+  const share = income > 0;
+  const legend = (bills || share) && <Legend bills={bills} share={share} />;
   // at the end of the last part there is
   const noLimit = rows.empty.length > 0 && <NoLimit rows={rows.empty} onPlan={props.onPlan} className="mt-2" />;
   return (
     <>
       {rows.look.length > 0 && (
-        <Section title={t("budget.look.title")} note={t("budget.look.note")} keepNote aside={legend}>
+        <Section title={t("budget.look.title")} note={t("budget.look.note")} keepNote aside={legend} asideBelow={share}>
           <RiseSection>
             <Bars {...props} list={rows.look} tall />
             {rows.fine.length === 0 && rows.open.length === 0 && noLimit}
@@ -48,7 +54,7 @@ export function CategoryBars(props: CategoryBarsProps) {
         </Section>
       )}
       {rows.fine.length > 0 && (
-        <Section title={t("budget.fine.title")} note={t(past ? "budget.fine.notePast" : "budget.fine.note")} keepNote aside={rows.look.length === 0 && legend}>
+        <Section title={t("budget.fine.title")} note={t(past ? "budget.fine.notePast" : "budget.fine.note")} keepNote aside={rows.look.length === 0 && legend} asideBelow={share}>
           <RiseSection>
             <Bars {...props} list={rows.fine} />
             {rows.open.length === 0 && noLimit}
@@ -56,7 +62,7 @@ export function CategoryBars(props: CategoryBarsProps) {
         </Section>
       )}
       {rows.open.length > 0 && (
-        <Section title={t("budget.open.title")}>
+        <Section title={t("budget.open.title")} aside={rows.look.length + rows.fine.length === 0 && legend} asideBelow={share}>
           <RiseSection>
             <Bars {...props} list={rows.open} />
             {noLimit}
@@ -67,23 +73,30 @@ export function CategoryBars(props: CategoryBarsProps) {
   );
 }
 
-function Legend() {
+function Legend({ bills, share }: { bills: boolean; share: boolean }) {
   const { t } = useI18n();
   return (
-    <p className="flex gap-4 text-[12.5px] text-ink-3">
-      {[
-        { label: t("budget.legend.spent"), background: "var(--color-ink-2)" },
-        { label: t("budget.legend.bills"), background: "repeating-linear-gradient(135deg, #bdb8adcc 0 2.5px, #bdb8ad33 2.5px 5px)" },
-      ].map((x) => (
-        <span key={x.label} className="flex items-center gap-1.5 whitespace-nowrap">
-          <span aria-hidden className="h-[9px] w-3.5 rounded-[3px]" style={{ background: x.background }} /> {x.label}
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-ink-3 sm:gap-x-4">
+      {bills &&
+        [
+          { label: t("budget.legend.spent"), background: "var(--color-ink-2)" },
+          { label: t("budget.legend.bills"), background: "repeating-linear-gradient(135deg, #bdb8adcc 0 2.5px, #bdb8ad33 2.5px 5px)" },
+        ].map((x) => (
+          <span key={x.label} className="flex items-center gap-1.5 whitespace-nowrap">
+            <span aria-hidden className="h-[9px] w-3.5 rounded-[3px]" style={{ background: x.background }} /> {x.label}
+          </span>
+        ))}
+      {/* the ring as over the plan's list, but of what was spent */}
+      {share && (
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden className="h-[9px] w-[9px] rounded-full border-2" style={{ borderColor: LILAC }} /> {t("budget.legend.share")}
         </span>
-      ))}
+      )}
     </p>
   );
 }
 
-function Bars({ ds, month, committedBy, sources, past, list, tall }: CategoryBarsProps & { list: BudgetRow[]; tall?: boolean }) {
+function Bars({ ds, month, committedBy, sources, income, past, list, tall }: CategoryBarsProps & { list: BudgetRow[]; tall?: boolean }) {
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   return (
     // one that needs a look takes the whole width
@@ -97,6 +110,7 @@ function Bars({ ds, month, committedBy, sources, past, list, tall }: CategoryBar
           category={cats.get(row.name) ?? ({ name: row.name, icon: row.icon, color: row.color } as Category)}
           committed={committedBy.get(row.name) ?? 0}
           sources={sources}
+          income={income}
           past={past}
           tall={tall}
           delay={Math.min(i, 8) * 0.03}
@@ -113,6 +127,7 @@ function Bar({
   category,
   committed,
   sources,
+  income,
   past,
   tall,
   delay,
@@ -123,6 +138,7 @@ function Bar({
   category: Category;
   committed: number;
   sources: string[];
+  income: number;
   past: boolean;
   tall?: boolean;
   delay: number;
@@ -160,15 +176,25 @@ function Bar({
       )}
       {/* over the colours: the bar's edge */}
       <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-2xl", limit > 0 ? "border border-line" : "border border-dashed border-line-strong")} />
-      <CategoryPeek ds={ds} month={month} category={category} limit={limit} committed={committed} covered={row.covered} size="sm" />
+      <CategoryPeek ds={ds} month={month} category={category} limit={limit} committed={committed} covered={row.covered} income={income} size="sm" />
       <div className="min-w-0 flex-1">
-        <GuardedLink
-          href={`/expenses?category=${encodeURIComponent(row.name)}`}
-          title={t("budget.plan.viewExpenses", { category: row.name })}
-          className="line-clamp-2 [overflow-wrap:anywhere] text-[14.5px] leading-snug text-ink outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-gold/60"
-        >
-          {row.name}
-        </GuardedLink>
+        <p className="line-clamp-3 [overflow-wrap:anywhere] text-[14.5px] leading-snug text-ink">
+          <GuardedLink
+            href={`/expenses?category=${encodeURIComponent(row.name)}`}
+            title={t("budget.plan.viewExpenses", { category: row.name })}
+            className="outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-gold/60"
+          >
+            {row.name}
+          </GuardedLink>
+          {income > 0 && (
+            <>
+              <span className="tracking-[3px]"> </span>
+              <span className={cn("tabular whitespace-nowrap text-[13px]", row.spent <= 0 && "text-ink-3")} style={row.spent > 0 ? { color: LILAC } : undefined}>
+                {f.share(row.spent, income)}
+              </span>
+            </>
+          )}
+        </p>
         {said &&
           (paid ? (
             <CoveredBadge category={row.name} month={month} spent={row.spent} limit={limit} covered={row.covered} sources={sources}>

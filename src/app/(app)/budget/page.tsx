@@ -254,6 +254,7 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
         rows={hasPlan ? rows : { ...rows, empty: [] }}
         committedBy={committedBy}
         sources={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))}
+        income={net}
         past={summary.isPast}
         onPlan={() => onSide("plan")}
       />

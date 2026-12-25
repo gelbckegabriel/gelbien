@@ -20,6 +20,20 @@ describe("money formats", () => {
     expect(f.moneyCompact(1250)).toBe("$1.3K");
   });
 
+  it("says how much of the income an amount takes", () => {
+    expect(f.share(1000, 3000)).toBe("33%");
+    expect(f.share(1700, 5750)).toBe("30%");
+    expect(f.share(3000, 3000)).toBe("100%");
+    // a little is never said to be nothing, and nothing is
+    expect(f.share(40, 5750)).toBe("<1%");
+    expect(f.share(0, 5750)).toBe("0%");
+    // the income still being typed: "3" on its way to 3000
+    expect(f.share(1700, 3)).toBe(">999%");
+    // no income: nothing to say, rather than a wrong number
+    expect(f.share(1000, 0)).toBe("");
+    expect(makeFormatters("fr", "CAD").share(40, 5750)).toMatch(/^<1\s%$/);
+  });
+
   it("measures an amount with its smaller cents", () => {
     expect(moneyTextWidth("$2,578.76")).toBeCloseTo(0.65 + 4 * 0.6 + 0.2 + (0.2 + 1.2) * 0.7);
     expect(moneyTextWidth("2 578,76 $")).toBeCloseTo(0.6 + 0.25 + 3 * 0.6 + (0.2 + 1.2) * 0.7 + 0.25 + 0.65);
