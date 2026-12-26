@@ -170,6 +170,7 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
               picked={picked}
               onToggle={(filter, value) => setPicked((p) => togglePicked(p, filter, value))}
               categories={list.categories}
+              subcategories={list.subcategories}
               payments={list.payments}
               looks={looks}
               paymentStyles={ds.settings.paymentStyles}

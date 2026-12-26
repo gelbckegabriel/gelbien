@@ -1,12 +1,12 @@
 "use client";
 
-import { Delete, Plus } from "lucide-react";
+import { Delete, Plus, X } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inkOn } from "@/lib/entry";
 import { useI18n } from "@/lib/i18n";
-import { partTotal, typeKey, type PriceAt, type SplitPart } from "@/lib/split";
-import { cn, parseAmount } from "@/lib/utils";
+import { movedTo, partTotal, putPrices, runAt, runsOf, TIMES, typedPrices, typeKey, type PriceAt, type Run, type SplitPart } from "@/lib/split";
+import { cn } from "@/lib/utils";
 import { Drawer } from "../ui/drawer";
 import { PickAll, PickIcon, type PickItem } from "./picker";
 
@@ -15,8 +15,8 @@ export type PriceTo = { part: string } | { category: string };
 
 /**
  * Phones: a till for a split purchase. Type a price and tap the category it belongs to, or + for the one
- * that's lit, going down the receipt in its own order. Tap a price to change it, or then another category to
- * move it there. A price is nowhere until it's put somewhere, so the totals in view always add up.
+ * that's lit, going down the receipt in its own order. × is for several of the same: 10.00 × 2. Tap a price to
+ * change it, or then another category to move it there. A price is nowhere until it's put somewhere, so the totals in view always add up.
  */
 export function Till({
   open,
@@ -41,16 +41,16 @@ export function Till({
   items: PickItem[];
   itemOf: (part: SplitPart) => PickItem;
   onActive: (key: string) => void;
-  /** `n` is 0 when nothing was typed: a price being changed is taken off */
-  onPlace: (to: PriceTo, n: number, changing: PriceAt | null) => void;
+  /** `typed` is empty when nothing was: a price being changed is taken off */
+  onPlace: (to: PriceTo, typed: number[], changing: PriceAt | null) => void;
   /** what has to stay in view over it: the purchase's total */
   above: React.RefObject<HTMLElement | null>;
 }) {
   const { t, f } = useI18n();
   const reduce = useReducedMotion();
   const [typed, setTyped] = useState("");
-  // the price being changed, by its place
-  const [at, setAt] = useState<number | null>(null);
+  // the price being changed: its place, and how many of it
+  const [at, setAt] = useState<Pick<Run, "at" | "times"> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const tape = useRef<HTMLDivElement>(null);
   const now = useRef<HTMLSpanElement>(null);
@@ -64,13 +64,16 @@ export function Till({
   const write = (n: number) => n.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const plain = (n: number) => n.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
+  // a little air around the ×, thin so a long one fits
+  const shown = (text: string) => text.replace("-", "−").replace(TIMES, `\u2009${TIMES}\u2009`);
+
   /** The number goes up into its category, which takes it with a little nod */
   const fly = (key: string) => {
     const from = now.current?.getBoundingClientRect();
     const to = box.current?.querySelector(`[data-tile="${CSS.escape(key)}"] [data-sum]`);
     if (reduce || !from || !to || !ghost.current) return;
     const end = to.getBoundingClientRect();
-    ghost.current.textContent = typed.replace("-", "−");
+    ghost.current.textContent = shown(typed);
     ghost.current.animate(
       [
         { opacity: 1, transform: "none" },
@@ -82,41 +85,42 @@ export function Till({
   };
 
   const put = (to: PriceTo) => {
-    const n = parseAmount(typed);
-    const changing = at === null ? null : { part: lit.key, at };
+    const some = typedPrices(typed);
+    const changing = at && { part: lit.key, ...at };
     const key = "part" in to ? to.part : parts.find((p) => p.category === to.category)?.key;
-    if (n && key) fly(key);
-    if (n || "category" in to || (changing && key === lit.key)) onPlace(to, n, changing);
+    if (some.length && key) fly(key);
+    if (some.length || "category" in to || (changing && key === lit.key)) onPlace(to, some, changing);
     else if (key) onActive(key);
     setTyped("");
     setAt(null);
   };
   const change = (i: number) => {
-    if (i === at) return;
-    // what was being typed isn't lost: it goes where + would put it
-    const n = parseAmount(typed);
-    if (n || at !== null) onPlace({ part: lit.key }, n, at === null ? null : { part: lit.key, at });
-    // one changed to nothing is gone, and the ones after it moved up
-    setAt(at !== null && !n && i > at ? i - 1 : i);
-    setTyped(plain(prices[i]));
+    if (i === at?.at) return;
+    // what was being typed isn't lost: it goes where + would put it, and the ones after it move
+    const some = typedPrices(typed);
+    const next = at ? putPrices(prices.filter((_, k) => k < at.at || k >= at.at + at.times), at.at, some) : [...prices, ...some];
+    if (some.length || at) onPlace({ part: lit.key }, some, at && { part: lit.key, ...at });
+    const run = runAt(next, movedTo(i, some, at));
+    setAt(run ? { at: run.at, times: run.times } : null);
+    setTyped(run ? plain(run.price) + (run.times > 1 ? TIMES + run.times : "") : "");
   };
   const press = (key: string) => {
     if (key === "+") return put({ part: lit.key });
     if (key !== "<" || typed) return setTyped((v) => typeKey(v, key, sep));
     // nothing left to delete: the price being changed goes, or the last one comes back
-    if (at !== null) put({ part: lit.key });
+    if (at) put({ part: lit.key });
     else if (prices.length) change(prices.length - 1);
   };
   const close = () => {
-    if (typed || at !== null) put({ part: lit.key });
+    if (typed || at) put({ part: lit.key });
     onOpenChange(false);
   };
 
   // a keyboard, where there is one
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest("button"))) return;
-    const key = { Enter: "+", "=": "+", Backspace: "<", ".": sep, ",": sep }[e.key] ?? e.key;
-    if (!/^[\d+<-]$/.test(key) && key !== sep) return;
+    const key = { Enter: "+", "=": "+", Backspace: "<", ".": sep, ",": sep, "*": TIMES, x: TIMES, X: TIMES }[e.key] ?? e.key;
+    if (!/^[\d+<×-]$/.test(key) && key !== sep) return;
     e.preventDefault();
     press(key);
   };
@@ -195,15 +199,15 @@ export function Till({
         {/* everything in it so far; its height never changes, so nothing moves under a finger */}
         <div ref={tape} role="group" aria-label={t("split.prices", { name: look.name })} className="mt-2.5 flex h-[62px] flex-wrap content-start items-center gap-x-1 gap-y-1.5 overflow-y-auto overscroll-contain tiny:h-7">
           {prices.length === 0 && <p className="w-full self-center pt-5 text-center text-[13px] text-ink-3 tiny:pt-1">{t("split.tillHint")}</p>}
-          {prices.map((n, i) => (
-            <Price key={i} n={n} first={i === 0} text={write(Math.abs(n))} changing={i === at} label={t("split.changePrice", { amount: f.money(n) })} onClick={() => change(i)} />
+          {runsOf(prices).map((run) => (
+            <Price key={run.at} run={run} write={write} changing={run.at === at?.at} onClick={() => change(run.at)} />
           ))}
         </div>
 
         <div className="relative flex h-[52px] items-center short:h-[46px] justify-between gap-3 px-1">
           <span className="min-w-0 truncate text-[15px] font-medium text-ink-2">{look.name}</span>
           <span ref={now} className={cn("shrink-0 text-4xl font-semibold leading-none tracking-[-0.03em] tabular-nums", typed ? "text-ink" : "text-ink/30")}>
-            {typed.replace("-", "−") || write(0)}
+            {shown(typed) || write(0)}
           </span>
           <span ref={ghost} aria-hidden className="pointer-events-none absolute right-1 z-10 text-4xl font-semibold leading-none tracking-[-0.03em] tabular-nums text-ink opacity-0" />
         </div>
@@ -217,11 +221,14 @@ export function Till({
           <button type="button" onClick={() => press("<")} aria-label={t("common.delete")} className={cn(key, "col-start-4 row-start-1")}>
             <Delete className="h-[22px] w-[22px]" />
           </button>
+          <button type="button" onClick={() => press(TIMES)} aria-label={t("split.times")} title={t("split.times")} className={cn(key, "col-start-4 row-start-2")}>
+            <X className="h-[21px] w-[21px]" />
+          </button>
           <button
             type="button"
             onClick={() => press("+")}
             aria-label={t("split.plus", { name: look.name })}
-            className="col-start-4 row-span-2 row-start-2 grid place-items-center rounded-[13px] outline-none transition-[background-color,scale] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60"
+            className="col-start-4 row-start-3 grid place-items-center rounded-[13px] outline-none transition-[background-color,scale] duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60"
             style={{ background: look.color, color: inkOn(look.color) }}
           >
             <Plus className="h-7 w-7" />
@@ -235,23 +242,26 @@ export function Till({
   );
 }
 
-/** One price of the ones a category adds up: tap it to change it. The sign before it is part of the sum. */
-export function Price({ n, first, text, changing, label, onClick }: { n: number; first: boolean; text: string; /** in the field right now */ changing?: boolean; label: string; onClick: () => void }) {
+/** One price of the ones a category adds up, or several of the same ("10.00 × 2"): tap it to change it. The sign before it is part of the sum. */
+export function Price({ run: { price, at, times }, write, changing, onClick }: { run: Run; /** a number as it's written here, without its sign */ write: (n: number) => string; /** in the field right now */ changing?: boolean; onClick: () => void }) {
+  const { t, f } = useI18n();
+  const many = times > 1 ? ` ${TIMES} ${times}` : "";
   return (
     <span className="inline-flex items-center gap-1 text-sm text-ink-3">
-      {(!first || n < 0) && <span aria-hidden>{n < 0 ? "−" : "+"}</span>}
+      {(at > 0 || price < 0) && <span aria-hidden>{price < 0 ? "−" : "+"}</span>}
       <button
         type="button"
         // what's being typed keeps its place
         onMouseDown={(e) => e.preventDefault()}
         onClick={onClick}
-        aria-label={label}
+        aria-label={t("split.changePrice", { amount: f.money(price) + many })}
         className={cn(
           "h-7 rounded-[9px] px-2 text-sm font-medium tabular-nums outline-none transition-[background-color,color,scale] active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60",
           changing ? "bg-gold-soft text-gold-bright" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.13] hover:text-ink",
         )}
       >
-        {text}
+        {write(Math.abs(price))}
+        {many && <span className={cn("font-semibold", changing ? "text-gold-bright" : "text-gold")}>{many}</span>}
       </button>
     </span>
   );

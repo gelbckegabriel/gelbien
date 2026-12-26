@@ -2,7 +2,7 @@
 
 import { paymentLook } from "@/lib/defaults";
 import type { TFn } from "@/lib/i18n";
-import { PRIORITIES, type PaymentStyle, type Settings } from "@/lib/types";
+import { PRIORITIES, type Priority, type PaymentStyle, type Settings } from "@/lib/types";
 import { PRIORITY_COLORS } from "./charts/kit";
 import { CategoryIcon } from "./icons";
 import { ColorDot } from "./ui/misc";
@@ -24,5 +24,14 @@ export function paymentOptions({ paymentMethods, paymentStyles }: Settings, curr
     fieldIcon: wide ? undefined : <PaymentIcon name={m} styles={paymentStyles} className="h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5" />,
   }));
 }
+
+/** Priorities that differ, in one field: their dots, one over the other */
+export const PriorityDots = ({ priorities }: { priorities: Priority[] }) => (
+  <span aria-hidden className="flex shrink-0 -space-x-[3px]">
+    {priorities.map((p) => (
+      <ColorDot key={p} color={PRIORITY_COLORS[p]} className="h-[9px] w-[9px]" />
+    ))}
+  </span>
+);
 
 export const priorityOptions = (t: TFn): Option[] => PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`), icon: <ColorDot color={PRIORITY_COLORS[p]} className="h-2 w-2" /> }));

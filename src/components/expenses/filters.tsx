@@ -7,11 +7,12 @@ import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { PaymentIcon } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
+import { Collapse, Fold } from "@/components/ui/collapse";
 import { Drawer } from "@/components/ui/drawer";
 import { Input, Segmented } from "@/components/ui/form";
 import { ColorDot } from "@/components/ui/misc";
 import { REST_COLOR } from "@/lib/defaults";
-import { countPicked, type Picked } from "@/lib/expense-list";
+import { countPicked, type Picked, type SubcategoryChoices } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { PRIORITIES, type Category, type PaymentStyle } from "@/lib/types";
@@ -25,6 +26,8 @@ export interface FilterProps {
   onSort: (sort: "date" | "amount") => void;
   /** the ones to choose from, each with what picking it adds */
   categories: { name: string; total: number }[];
+  /** for each category picked, what it can be narrowed to */
+  subcategories: SubcategoryChoices[];
   payments: string[];
   looks: Map<string, Category>;
   paymentStyles: Record<string, PaymentStyle>;
@@ -98,7 +101,34 @@ function CategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
           </Chip>
         ))}
       </div>
+      <SubcategoryChips small={small} {...p} />
     </Group>
+  );
+}
+
+/** Under the categories, for each one picked: its subcategories, in its colour */
+function SubcategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <AnimatePresence initial={false}>
+      {p.subcategories.map(({ category, options }) => {
+        const color = p.looks.get(category)?.color ?? REST_COLOR;
+        return (
+          <Fold key={category} gap="pt-3">
+            <div role="group" aria-label={`${category}: ${t("form.subcategory")}`} className="border-l-2 pl-3" style={{ borderColor: color }}>
+              <p className="mb-2 text-xs text-ink-3">{category}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {options.map(({ key, name }) => (
+                  <Chip key={key} small={small} active={p.picked.subcategories.includes(key)} icon={<ColorDot color={color} className="h-2 w-2" />} onClick={() => p.onToggle("subcategories", key)}>
+                    {name || t("budget.peek.noSub")}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          </Fold>
+        );
+      })}
+    </AnimatePresence>
   );
 }
 
@@ -162,9 +192,42 @@ function CommonFilters({ small, ...p }: FilterProps & { small?: boolean }) {
   );
 }
 
+/** Under a category picked in the panel: its subcategories, hanging from a line in its colour, each with what it adds */
+function SubcategoryRows({ category, color, options, picked, onToggle }: { category: string; color: string; options: SubcategoryChoices["options"] } & Pick<FilterProps, "picked" | "onToggle">) {
+  const { t, f } = useI18n();
+  return (
+    <ul aria-label={`${category}: ${t("form.subcategory")}`} className="relative py-1 pl-[2.125rem]">
+      <span aria-hidden className="absolute inset-y-1.5 left-[1.1875rem] w-0.5 rounded-full opacity-60" style={{ background: color }} />
+      {options.map(({ key, name, total }) => {
+        const active = picked.subcategories.includes(key);
+        return (
+          <li key={key}>
+            <button
+              type="button"
+              aria-pressed={active}
+              onClick={() => onToggle("subcategories", key)}
+              className={cn(
+                "relative flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-xs outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
+                active ? "bg-gold-soft text-gold-bright" : "text-ink-2 hover:bg-white/5 hover:text-ink",
+                total === 0 && !active && "opacity-45",
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate" title={name || undefined}>
+                {name || t("budget.peek.noSub")}
+              </span>
+              <span className={cn("tabular-nums", !active && "text-ink-3")}>{f.money(total)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Computers: always open beside the list. The categories are the month's summary, and picking some filters by them. */
 export function FilterPanel(p: FilterProps) {
   const { t, f } = useI18n();
+  const choices = new Map(p.subcategories.map((c) => [c.category, c.options]));
   return (
     <div className="space-y-5">
       {p.categories.length > 0 && (
@@ -194,6 +257,9 @@ export function FilterPanel(p: FilterProps) {
                     <span className="relative min-w-0 flex-1 truncate">{name}</span>
                     <span className={cn("relative tabular-nums", !active && "text-ink-2")}>{f.money(total)}</span>
                   </button>
+                  <Collapse show={choices.has(name)}>
+                    <SubcategoryRows category={name} color={look?.color ?? REST_COLOR} options={choices.get(name) ?? []} picked={p.picked} onToggle={p.onToggle} />
+                  </Collapse>
                 </li>
               );
             })}

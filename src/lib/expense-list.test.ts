@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countPicked, dailyTotals, expenseList, NOTHING_PICKED, togglePicked, type ExpenseFilters } from "./expense-list";
+import { countPicked, dailyTotals, expenseList, NOTHING_PICKED, pickedIn, subKey, togglePicked, type ExpenseFilters } from "./expense-list";
 import type { Transaction } from "./types";
 import { normalize } from "./utils";
 
@@ -63,11 +63,58 @@ describe("expenseList", () => {
   });
 });
 
+describe("subcategories", () => {
+  const list = [
+    tx({ date: "2026-12-01", amount: 40, category: "Eating out", subcategory: "Restaurant" }),
+    tx({ date: "2026-12-02", amount: 15, category: "Eating out", subcategory: "Coffee", payment: "Debit" }),
+    tx({ date: "2026-12-03", amount: 90, category: "Eating out" }),
+    tx({ date: "2026-12-04", amount: 1650, category: "Housing", subcategory: "Rent" }),
+    tx({ date: "2026-12-05", amount: 12, category: "Leisure", subcategory: "Coffee" }),
+    tx({ date: "2026-11-05", amount: 7, category: "Eating out", subcategory: "Bar" }),
+  ];
+  const amounts = (p: Partial<ExpenseFilters>) => expenseList(list, { ...none, ...p }).rows.map((r) => r.amount);
+
+  it("are offered for the categories picked, each with what it adds, the ones without any last", () => {
+    expect(expenseList(list, none).subcategories).toEqual([]);
+    // only one: nothing to choose
+    expect(expenseList(list, { ...none, categories: ["Housing"] }).subcategories).toEqual([]);
+    const [eating] = expenseList(list, { ...none, categories: ["Eating out"], payments: ["Debit"] }).subcategories;
+    expect(eating.category).toBe("Eating out");
+    expect(eating.options.map((o) => [o.name, o.total])).toEqual([["Restaurant", 0], ["Coffee", 15], ["", 0]]);
+  });
+
+  it("narrow their own category, and leave another one picked whole", () => {
+    const coffee = subKey("Eating out", "Coffee");
+    expect(amounts({ categories: ["Eating out"] })).toEqual([40, 15, 90]);
+    expect(amounts({ categories: ["Eating out"], subcategories: [coffee] })).toEqual([15]);
+    expect(amounts({ categories: ["Eating out"], subcategories: [coffee, subKey("Eating out", "")] })).toEqual([15, 90]);
+    expect(amounts({ categories: ["Eating out", "Housing"], subcategories: [coffee] })).toEqual([15, 1650]);
+    // one by the same name in another category is another one
+    expect(amounts({ categories: ["Eating out", "Leisure"], subcategories: [coffee] })).toEqual([15, 12]);
+    expect(amounts({ categories: ["Leisure"], subcategories: [subKey("Leisure", "Coffee")] })).toEqual([12]);
+  });
+
+  it("stay listed while picked, also in a month without any", () => {
+    const bar = subKey("Eating out", "Bar");
+    const r = expenseList(list, { ...none, categories: ["Eating out"], subcategories: [bar] });
+    expect(r.rows).toEqual([]);
+    expect(r.subcategories[0].options.map((o) => o.name)).toEqual(["Restaurant", "Coffee", "Bar", ""]);
+  });
+
+  it("go when their category is let go", () => {
+    const both = [subKey("Eating out", "Coffee"), subKey("Leisure", "Coffee")];
+    const p = { ...NOTHING_PICKED, categories: ["Eating out", "Leisure"], subcategories: both };
+    expect(togglePicked(p, "categories", "Eating out")).toMatchObject({ categories: ["Leisure"], subcategories: [both[1]] });
+    expect(pickedIn(p, "Leisure")).toEqual(["Coffee"]);
+    expect(countPicked(p)).toBe(4);
+  });
+});
+
 describe("togglePicked", () => {
   it("picks and lets go, leaving the other filters alone", () => {
     const one = togglePicked(NOTHING_PICKED, "categories", "Housing");
     const two = togglePicked(togglePicked(one, "categories", "Health"), "priorities", "essential");
-    expect(two).toEqual({ categories: ["Housing", "Health"], priorities: ["essential"], payments: [] });
+    expect(two).toEqual({ categories: ["Housing", "Health"], subcategories: [], priorities: ["essential"], payments: [] });
     expect(countPicked(two)).toBe(3);
     expect(togglePicked(two, "categories", "Housing").categories).toEqual(["Health"]);
     expect(countPicked(NOTHING_PICKED)).toBe(0);

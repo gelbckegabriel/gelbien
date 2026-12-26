@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
 import { EASE_OUT, FOLD_AWAY, REVEAL } from "@/lib/motion";
-import type { Category, MoneyIn, Transaction } from "@/lib/types";
+import { PRIORITIES, type Category, type MoneyIn, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 import { isLanding, LANDS } from "../entry/tear-off";
@@ -267,12 +267,16 @@ function InRow({ m, date }: { m: MoneyIn; date: string }) {
 }
 
 /** One purchase: a single expense, or all the parts of a split one */
+/** One colour, or several as even slices */
+const sharedOut = (colors: string[]) => (colors.length === 1 ? colors[0] : `conic-gradient(${colors.map((c, i) => `${c} ${(i * 360) / colors.length}deg ${((i + 1) * 360) / colors.length}deg`).join(", ")})`);
+
 function ExpenseRow({ txs, date, category }: { txs: Transaction[]; date: string; category?: Category }) {
   const { t, f } = useI18n();
   const openExpense = useUi((s) => s.openExpense);
   const [tx] = txs;
   const split = txs.length > 1;
   const total = round2(sum(txs, (x) => x.amount));
+  const priorities = PRIORITIES.filter((p) => txs.some((x) => x.priority === p));
   return (
     <Row
       icon={category?.icon ?? "Package"}
@@ -291,8 +295,8 @@ function ExpenseRow({ txs, date, category }: { txs: Transaction[]; date: string;
       }
       details={split ? [date, txs.map((x) => x.category).join(" + ")] : [date, tx.subcategory || tx.category, tx.merchant]}
       amount={total < 0 ? f.moneySigned(-total) : f.money(total)}
-      // the parts of a split purchase share one priority
-      dot={{ color: PRIORITY_COLORS[tx.priority], label: `${t("form.priority")}: ${t(`priority.${tx.priority}`)}` }}
+      // each part of a split purchase has its own: the dot is shared out among the ones there are
+      dot={{ color: sharedOut(priorities.map((p) => PRIORITY_COLORS[p])), label: `${t("form.priority")}: ${priorities.map((p) => t(`priority.${p}`)).join(", ")}` }}
       className={total < 0 ? "text-good" : undefined}
       onClick={() => openExpense({ editing: tx })}
     />

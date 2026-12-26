@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTHING_PICKED } from "./expense-list";
+import { NOTHING_PICKED, subKey } from "./expense-list";
 import { makeFormatters, translate, type TFn } from "./i18n";
 import { buildStatement, periodName } from "./statement";
 import type { Category, Locale, MoneyIn, Transaction } from "./types";
@@ -50,8 +50,10 @@ describe("buildStatement", () => {
   });
 
   it("says which filters were on", () => {
-    const s = buildStatement({ ...base, rows: [tx({})], picked: { categories: ["Eating out", "Health"], priorities: ["superfluous"], payments: ["Credit"] }, query: " coffee " });
+    const s = buildStatement({ ...base, rows: [tx({})], picked: { categories: ["Eating out", "Health"], subcategories: [], priorities: ["superfluous"], payments: ["Credit"] }, query: " coffee " });
     expect(s.only).toContain("Eating out, Health · Superfluous · Credit · “coffee”");
+    const inside = { ...NOTHING_PICKED, categories: ["Eating out", "Health"], subcategories: [subKey("Eating out", "Coffee"), subKey("Eating out", "")] };
+    expect(buildStatement({ ...base, rows: [tx({})], picked: inside }).only).toContain("Eating out (Coffee, No subcategory), Health");
   });
 
   it("shows a month day by day, averaged over the days there have been", () => {

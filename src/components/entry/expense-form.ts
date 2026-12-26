@@ -1,5 +1,6 @@
 /** What the expense form holds, and the rules it goes by, apart from how it looks (expense-dialog.tsx). */
 import { RECEIPT_FIELDS, type ReceiptField, type ReceiptResult } from "@/lib/ai/client";
+import { looksLikeBill } from "@/lib/bill-match";
 import { suggestFromHistory } from "@/lib/finance";
 import { readLocal } from "@/lib/local";
 import { keptPrices, partTotal, type SplitPart } from "@/lib/split";
@@ -15,7 +16,6 @@ export interface FormState {
   description: string;
   merchant: string;
   payment: string;
-  type: ExpenseType;
   priority: Priority;
   recurring: boolean;
   notes: string;
@@ -30,8 +30,8 @@ export const LAST_PAYMENT_KEY = "gelbien.lastPayment";
 /** The form for an expense, or a blank one paid as the last one was */
 export function initialForm(ds: Dataset, from: Transaction | null): FormState {
   if (from) {
-    const { date, category, subcategory, description, merchant, payment, type, priority, recurring, notes, receiptUrl } = from;
-    return { amount: String(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, type, priority, recurring, notes, receiptUrl };
+    const { date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl } = from;
+    return { amount: String(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl };
   }
   const methods = ds.settings.paymentMethods;
   return {
@@ -43,7 +43,6 @@ export function initialForm(ds: Dataset, from: Transaction | null): FormState {
     description: "",
     merchant: "",
     payment: methods.find((m) => m === readLocal(LAST_PAYMENT_KEY)) ?? methods[0] ?? "",
-    type: "variable",
     priority: "important",
     recurring: false,
     notes: "",
@@ -51,17 +50,17 @@ export function initialForm(ds: Dataset, from: Transaction | null): FormState {
   };
 }
 
-/** Most common priority/type the user picked for a category before. */
-function habitsFor(ds: Dataset, category: string) {
+/** The priority picked most often for a category before */
+function habitFor(ds: Dataset, category: string): Priority | undefined {
   const priorities = new Map<Priority, number>();
-  const types = new Map<ExpenseType, number>();
-  for (const t of ds.transactions) {
-    if (t.category !== category) continue;
-    addTo(priorities, t.priority, 1);
-    addTo(types, t.type, 1);
-  }
-  const top = <K,>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return { priority: top(priorities), type: top(types) };
+  for (const t of ds.transactions) if (t.category === category) addTo(priorities, t.priority, 1);
+  return [...priorities].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+/** How needed something in this category usually is: as it was the last time at this shop, else as the category mostly is */
+export function usualPriority(ds: Dataset, merchant: string, category: string): Priority | undefined {
+  if (!category) return undefined;
+  return suggestFromHistory(ds.transactions, merchant, category)?.priority ?? habitFor(ds, category);
 }
 
 /**
@@ -69,10 +68,8 @@ function habitsFor(ds: Dataset, category: string) {
  * shop, if it was in this category, else what this category mostly is. `start` is for one without a history.
  */
 export function usualFor(ds: Dataset, category: string, last: ReturnType<typeof suggestFromHistory>, start: FormState, touched: Touched): Partial<FormState> {
-  const habits = habitsFor(ds, category);
   const usual: Partial<FormState> = { subcategory: last?.subcategory ?? "" };
-  if (!touched.has("priority")) usual.priority = last?.priority ?? habits.priority ?? start.priority;
-  if (!touched.has("type")) usual.type = last?.type ?? habits.type ?? start.type;
+  if (!touched.has("priority")) usual.priority = last?.priority ?? habitFor(ds, category) ?? start.priority;
   if (!touched.has("payment") && last?.payment) usual.payment = last.payment;
   return usual;
 }
@@ -92,7 +89,6 @@ export function fromHistory(ds: Dataset, merchant: string, form: FormState, touc
     if (!chosen) patch.category = last.category;
     if (!chosen || !touched.has("subcategory")) patch.subcategory = last.subcategory;
     if (!touched.has("priority")) patch.priority = last.priority;
-    if (!touched.has("type")) patch.type = last.type;
   }
   const payment = last?.payment || any.payment;
   if (!touched.has("payment") && payment) patch.payment = payment;
@@ -132,32 +128,43 @@ export function fromReceipt(ds: Dataset, read: ReceiptResult, touched: Touched):
   return { patch, uncertain: RECEIPT_FIELDS.filter((f) => read.uncertain.includes(f)) };
 }
 
-/** What a part of a split purchase keeps from how it was saved: the form has one priority and type for all of them */
-function keptPart(was: Transaction | undefined, touched: Touched): Partial<Pick<Transaction, "priority" | "type">> {
-  if (!was) return {};
-  return { ...(touched.has("priority") ? {} : { priority: was.priority }), ...(touched.has("type") ? {} : { type: was.type }) };
+/** One typed by hand for a recurring expense of the list: it looks like it, at about its price (a shop's other purchases aren't it) */
+const paysListed = (tx: Transaction, bills: Subscription[]) => bills.some((s) => s.status !== "cancelled" && looksLikeBill(tx, s) && Math.abs(tx.amount - s.amount) <= s.amount / 4);
+
+/**
+ * Whether an expense is a fixed cost or day-to-day spending. Nobody is asked: what repeats is fixed (marked
+ * Recurring, or paying something of the list). One that was there already (`was`) keeps what it was saved as,
+ * unless that's what changed.
+ */
+export function typeOf(tx: Transaction, bills: Subscription[], was?: Transaction): ExpenseType {
+  const repeats = (t: Transaction) => t.recurring || !!t.billId || paysListed(t, bills);
+  if (was && repeats(was) === repeats(tx)) return was.type;
+  return repeats(tx) ? "fixed" : "variable";
 }
 
 /**
  * The expenses a form is saved as: one, or — for a purchase split across categories — one per part, sharing
- * a group id, so budgets and charts need nothing special.
+ * a group id, so budgets and charts need nothing special. `before` is what's being changed, if anything; a
+ * refund of a purchase (`refundOf`) is of its type, so it comes off the same total.
  */
-export function expensesOf(base: Transaction, parts: SplitPart[] | null, loaded: Transaction[] | null, touched: Touched): Transaction[] {
-  if (!parts) return [base];
-  const group = parts.length > 1 ? loaded?.[0].group || uid("g") : "";
+export function expensesOf(base: Transaction, parts: SplitPart[] | null, { before, bills, refundOf }: { before: Transaction[]; bills: Subscription[]; refundOf?: Transaction | null }): Transaction[] {
+  const typed = (tx: Transaction): Transaction => ({ ...tx, type: refundOf?.type ?? typeOf(tx, bills, before.find((x) => x.id === tx.id)) });
+  if (!parts) return [typed(base)];
+  const group = parts.length > 1 ? before[0]?.group || uid("g") : "";
   const sign = base.amount < 0 ? -1 : 1;
-  return parts.map((p) => ({
-    ...base,
-    // one that was already there keeps its own, unless it was changed here for all of them
-    ...keptPart(loaded?.find((x) => x.id === p.txId), touched),
-    id: p.txId ?? uid("t"),
-    category: p.category,
-    subcategory: p.subcategory,
-    description: p.what.trim() || base.merchant,
-    amount: round2(sign * partTotal(p)),
-    prices: keptPrices(p.prices),
-    group,
-  }));
+  return parts.map((p) =>
+    typed({
+      ...base,
+      priority: p.priority ?? base.priority,
+      id: p.txId ?? uid("t"),
+      category: p.category,
+      subcategory: p.subcategory,
+      description: p.what.trim() || base.merchant,
+      amount: round2(sign * partTotal(p)),
+      prices: keptPrices(p.prices),
+      group,
+    }),
+  );
 }
 
 /** The change that saves `txs` over what was there before (`previous`: nothing, one expense, or a split's parts), and the one that undoes it */

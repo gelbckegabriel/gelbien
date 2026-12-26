@@ -114,6 +114,7 @@ function Expenses() {
     sort,
     onSort: setSort,
     categories: list.categories,
+    subcategories: list.subcategories,
     payments: list.payments,
     looks,
     paymentStyles: ds.settings.paymentStyles,

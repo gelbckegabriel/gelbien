@@ -18,8 +18,8 @@ export interface Extra {
 
 /**
  * What an entry can also have (a note, a split, a refund…): nothing until it's wanted, then gold, with its
- * details opening on the ticket (`Detail`). Rows on the ticket's stub, icons on phones: four to a row, the
- * last row centred.
+ * details opening on the ticket (`Detail`). Rows on the ticket's stub, icons on phones: four to a row (five
+ * go three and two, so none is left alone), the last row centred.
  */
 export function Extras({ wide, items }: { wide?: boolean; items: Extra[] }) {
   return (
@@ -37,7 +37,7 @@ export function Extras({ wide, items }: { wide?: boolean; items: Extra[] }) {
             x.on ? "text-gold-bright" : "text-ink-2 enabled:hover:text-ink",
             wide
               ? "flex h-9 w-full items-center short:h-8 gap-3 rounded-[10px] px-2.5 text-left text-sm enabled:hover:bg-white/5 [&_svg]:h-[18px] [&_svg]:w-[18px]"
-              : "grid w-1/4 content-start justify-items-center gap-1.5 rounded-xl py-1 text-[11.5px] leading-tight tracking-tight active:scale-95 [&_svg]:h-5 [&_svg]:w-5",
+              : cn("grid content-start justify-items-center gap-1.5 rounded-xl py-1 text-[11.5px] leading-tight tracking-tight active:scale-95 [&_svg]:h-5 [&_svg]:w-5", items.length === 5 ? "w-1/3" : "w-1/4"),
           )}
         >
           <span className="shrink-0">{x.icon}</span>

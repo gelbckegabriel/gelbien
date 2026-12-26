@@ -4,18 +4,27 @@ import { addTo, dayOf, daysInMonth, monthOf, normalize, round2 } from "./utils";
 /** What's picked in each filter. Several in one add up (either category); across filters they narrow (and that priority). */
 export interface Picked {
   categories: string[];
+  /** inside the categories picked, each a `subKey`: a category with any of its own picked keeps to those */
+  subcategories: string[];
   priorities: Priority[];
   payments: string[];
 }
 
-export const NOTHING_PICKED: Picked = { categories: [], priorities: [], payments: [] };
+export const NOTHING_PICKED: Picked = { categories: [], subcategories: [], priorities: [], payments: [] };
 
-export const countPicked = (p: Picked) => p.categories.length + p.priorities.length + p.payments.length;
+/** A subcategory with its category: two categories can have one by the same name. "" is the expenses without one. */
+export const subKey = (category: string, name: string) => `${category}\n${name}`;
+/** The names of the subcategories picked in a category */
+export const pickedIn = (p: Picked, category: string) => p.subcategories.filter((k) => k.startsWith(subKey(category, ""))).map((k) => k.slice(category.length + 1));
 
-/** Picks one more, or lets it go if it was picked. */
+export const countPicked = (p: Picked) => p.categories.length + p.subcategories.length + p.priorities.length + p.payments.length;
+
+/** Picks one more, or lets it go if it was picked. A category let go takes its subcategories with it. */
 export function togglePicked<K extends keyof Picked>(p: Picked, filter: K, value: Picked[K][number]): Picked {
   const now = p[filter] as string[];
-  return { ...p, [filter]: now.includes(value) ? now.filter((x) => x !== value) : [...now, value] };
+  if (!now.includes(value)) return { ...p, [filter]: [...now, value] };
+  const next = { ...p, [filter]: now.filter((x) => x !== value) };
+  return filter === "categories" ? { ...next, subcategories: p.subcategories.filter((k) => !k.startsWith(subKey(value, ""))) } : next;
 }
 
 export interface Scope {
@@ -33,12 +42,20 @@ export interface ExpenseFilters extends Picked, Scope {
   q: string;
 }
 
+/** What a category picked can be narrowed to */
+export interface SubcategoryChoices {
+  category: string;
+  /** `name` is "" for the expenses without a subcategory */
+  options: { key: string; name: string; total: number }[];
+}
+
 /**
  * The Expenses page's list and the choices its filters offer. Categories and payment methods are the ones
  * used in the month (or all time), in an order that holds still while filtering; each category's total is
- * what picking it adds, so it follows the other filters but not the categories picked.
+ * what picking it adds, so it follows the other filters but not the categories picked. The same goes for the
+ * subcategories, offered for each category picked once it has more than one.
  */
-export function expenseList(transactions: Transaction[], { q, categories, priorities, payments, ...period }: ExpenseFilters) {
+export function expenseList(transactions: Transaction[], { q, categories, subcategories, priorities, payments, ...period }: ExpenseFilters) {
   const scope = transactions.filter((tx) => within(tx.date, period));
   const others = scope.filter(
     (tx) =>
@@ -49,11 +66,26 @@ export function expenseList(transactions: Transaction[], { q, categories, priori
   const matching = totalsBy(others, (tx) => tx.category);
   const uses = new Map<string, number>();
   for (const tx of scope) if (tx.payment) addTo(uses, tx.payment, 1);
+  const keyOf = (tx: Transaction) => subKey(tx.category, tx.subcategory);
+  const matchingSubs = totalsBy(others, keyOf);
+  const allSubs = byValue(totalsBy(scope, keyOf));
+  const listed = withPicked(byValue(totalsBy(scope, (tx) => tx.category)), categories);
+  const own = (keys: string[], category: string) => keys.filter((k) => k.startsWith(subKey(category, "")));
+  const narrowed = new Set(categories.filter((c) => own(subcategories, c).length > 0));
+  const isPicked = (tx: Transaction) => categories.includes(tx.category) && (!narrowed.has(tx.category) || subcategories.includes(keyOf(tx)));
   return {
-    rows: categories.length ? others.filter((tx) => categories.includes(tx.category)) : others,
+    rows: categories.length ? others.filter(isPicked) : others,
     /** how many expenses there are before filtering */
     all: scope.length,
-    categories: withPicked(byValue(totalsBy(scope, (tx) => tx.category)), categories).map((name) => ({ name, total: matching.get(name) ?? 0 })),
+    categories: listed.map((name) => ({ name, total: matching.get(name) ?? 0 })),
+    subcategories: listed
+      .filter((c) => categories.includes(c))
+      .map((category): SubcategoryChoices => {
+        const options = withPicked(own(allSubs, category), own(subcategories, category)).map((key) => ({ key, name: key.slice(category.length + 1), total: matchingSubs.get(key) ?? 0 }));
+        // the ones without a subcategory come last
+        return { category, options: [...options.filter((o) => o.name), ...options.filter((o) => !o.name)] };
+      })
+      .filter((c) => c.options.length > 1 || narrowed.has(c.category)),
     payments: withPicked(byValue(uses), payments),
   };
 }

@@ -215,7 +215,7 @@ export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" 
     description: sub.name,
     amount: round2(amount),
     payment: sub.payment || last?.payment || ds.settings.paymentMethods[0] || "",
-    type: last?.type ?? "fixed",
+    type: "fixed",
     // the bill's own priority; a loan's payment as the last one was logged
     priority: c.plan ? (last?.priority ?? "important") : sub.priority,
     // the bill's merchant, else the last one's — not the bill's name, which is what it was paid for

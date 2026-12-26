@@ -138,13 +138,14 @@ function CellValue({ wide, children }: { wide?: boolean; children: React.ReactNo
 const line = "flex h-[46px] w-full items-center gap-3 border-b border-white/[0.12] text-left outline-none transition-colors focus-visible:border-gold";
 
 /** Picked from a short list. `line`: on phones, a line of its own with the ones typed, rather than one of the even cells. */
-export function SelectField({ wide, line: alone, title, hint, value, onChange, options }: { wide?: boolean; line?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: Option[] }) {
+export function SelectField({ wide, line: alone, title, hint, value, onChange, options, several }: { wide?: boolean; line?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: Option[]; /** said instead, when it stands for things that differ */ several?: { label: string; icon?: React.ReactNode } }) {
   const across = alone && !wide;
   return (
     <Select
       value={value}
       onChange={onChange}
       options={options}
+      several={several}
       label={title}
       className={wide ? cell : across ? line : compact}
       cell={{

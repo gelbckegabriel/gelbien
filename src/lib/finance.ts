@@ -812,7 +812,6 @@ export function suggestFromHistory(transactions: Transaction[], merchant: string
     category: best.category,
     subcategory: best.subcategory,
     priority: best.priority,
-    type: best.type,
     payment: best.payment,
   };
 }

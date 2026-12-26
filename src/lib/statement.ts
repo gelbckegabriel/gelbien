@@ -1,5 +1,5 @@
 import { MONEY_IN_LOOK, REST_COLOR } from "./defaults";
-import type { Picked, Scope } from "./expense-list";
+import { pickedIn, type Picked, type Scope } from "./expense-list";
 import type { Formatters, TFn } from "./i18n";
 import type { Category, MoneyIn, Transaction } from "./types";
 import { addDays, addMonths, compare, dayOf, daysBetween, lastDayOf, monthOf, monthsBetween, round2, sum } from "./utils";
@@ -133,7 +133,13 @@ export function buildStatement({
   const oneMonth = wholeMonths(from, to) && monthOf(from) === monthOf(to);
 
   const only = [
-    picked.categories.join(", "),
+    // "Eating out (Restaurant, Lunch out)"
+    picked.categories
+      .map((c) => {
+        const subs = pickedIn(picked, c).map((name) => name || t("budget.peek.noSub"));
+        return subs.length > 0 ? `${c} (${subs.join(", ")})` : c;
+      })
+      .join(", "),
     picked.priorities.map((p) => t(`priority.${p}`)).join(", "),
     picked.payments.join(", "),
     query.trim() && `“${query.trim()}”`,

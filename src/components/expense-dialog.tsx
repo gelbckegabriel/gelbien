@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Ban, CalendarRange, Camera, Lock, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
+import { AlertTriangle, Ban, CalendarRange, Camera, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -13,15 +13,15 @@ import { knownMerchants, suggestFromHistory } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { writeLocal } from "@/lib/local";
 import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
-import { keptPrices, newPart, partTotal, pricesOf, sumOfParts } from "@/lib/split";
-import { CYCLES, type Cycle, type Dataset, type MoneyIn, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
+import { keptPrices, newPart, partTotal, pricesOf, sumOfParts, type SplitPart } from "@/lib/split";
+import { CYCLES, PRIORITIES, type Cycle, type Dataset, type MoneyIn, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, isValidISODate, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
 import { AmountField } from "./entry/amount";
 import { DateField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
 import { EntrySheet, StubActions, type EntryActions } from "./entry/entry-sheet";
-import { expensesOf, fromBill, fromHistory, fromReceipt, initialForm, LAST_PAYMENT_KEY, saveChange, usualFor, type FormState } from "./entry/expense-form";
+import { expensesOf, fromBill, fromHistory, fromReceipt, initialForm, LAST_PAYMENT_KEY, saveChange, usualFor, usualPriority, type FormState } from "./entry/expense-form";
 import { Detail, Extras, type Extra } from "./entry/extras";
 import { useEntryLayout } from "./entry/layout";
 import { MoneyInTicket } from "./entry/money-in";
@@ -38,7 +38,7 @@ import { useReceipt } from "./entry/use-receipt";
 import { useSplit } from "./entry/use-split";
 import { EntrySwitch } from "./entry-switch";
 import { CategoryIcon } from "./icons";
-import { paymentOptions, priorityOptions } from "./pickers";
+import { paymentOptions, PriorityDots, priorityOptions } from "./pickers";
 import { installmentPlan, InstallmentsFields, NO_INSTALLMENTS, type InstallmentsDraft } from "./plans/installments-fields";
 import { Collapse } from "./ui/collapse";
 import { Field, Textarea } from "./ui/form";
@@ -156,12 +156,13 @@ function ExpenseForm({
 
   // ---- split ----
   const split = useSplit({
-    initial: () => loaded && loaded.map((t) => newPart(t.category, t.subcategory, pricesOf(t), t.description, t.id)),
+    initial: () => loaded && loaded.map((t) => newPart(t.category, t.subcategory, pricesOf(t), t.description, t.id, t.priority)),
     onFixed: (what) => setErrors((e) => ({ ...e, [what]: undefined })),
     // what the strip is gliding to belongs to the part it was on
     onSwitch: () => strip.current?.settle(),
-    onMerged: ({ what, ...one }) => {
+    onMerged: ({ what, priority, ...one }) => {
       set({ ...one, description: what || form.description });
+      if (priority) set({ priority }, false);
       setErrors({});
     },
   });
@@ -174,10 +175,18 @@ function ExpenseForm({
     return before && round2(Math.abs(before.amount)) === round2(amount) ? pricesOf(before) : amount ? [round2(amount)] : [];
   };
   const startSplit = () => {
-    split.start(newPart(form.category, form.subcategory, loadedPrices(parseAmount(form.amount)), form.description, editing?.id ?? draft?.id), form.amount);
+    split.start(newPart(form.category, form.subcategory, loadedPrices(parseAmount(form.amount)), form.description, editing?.id ?? draft?.id, form.priority), form.amount);
     setErrors({});
     top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+
+  // how needed each part was: what was picked for it, else what's usual for its category
+  const partCategories = split.parts?.map((p) => p.category).join("\n");
+  const usualPriorities = useMemo(() => new Map(partCategories?.split("\n").map((c) => [c, usualPriority(ds, form.merchant, c)])), [ds, form.merchant, partCategories]);
+  const priorityOf = (p: SplitPart) => p.priority ?? usualPriorities.get(p.category) ?? form.priority;
+  // the ones there are, for the field that stands for all of them
+  const named = split.parts?.filter((p) => p.category) ?? [];
+  const priorities = named.length > 0 ? PRIORITIES.filter((x) => named.some((p) => priorityOf(p) === x)) : [form.priority];
 
   // ---- what it's for ----
   const categories = useMemo(() => ds.categories.filter((c) => !c.archived || c.name === picked.category), [ds.categories, picked.category]);
@@ -213,7 +222,7 @@ function ExpenseForm({
     // the first pick remembers the form as it was; another pick replaces only the purchase
     if (!refundOf) beforeRefundOf.current = { amount: form.amount, merchant: form.merchant, category: form.category, subcategory: form.subcategory };
     setRefundOf(tx);
-    set({ category: tx.category, subcategory: tx.subcategory, merchant: tx.merchant, payment: tx.payment, priority: tx.priority, type: tx.type, amount: String(round2(Math.abs(tx.amount))) });
+    set({ category: tx.category, subcategory: tx.subcategory, merchant: tx.merchant, payment: tx.payment, priority: tx.priority, amount: String(round2(Math.abs(tx.amount))) });
     setErrors({});
     setSuggestedFrom(null);
   };
@@ -248,7 +257,7 @@ function ExpenseForm({
   const { category: billCategory, subcategory: billSubcategory } = split.parts?.[0] ?? form;
   const newBillFrom = (amount: number) =>
     billFromTransaction(
-      { date, description: form.description.trim(), merchant: form.merchant.trim(), category: billCategory, subcategory: billSubcategory, amount, payment: form.payment, priority: form.priority },
+      { date, description: form.description.trim(), merchant: form.merchant.trim(), category: billCategory, subcategory: billSubcategory, amount, payment: form.payment, priority: split.parts ? priorityOf(split.parts[0]) : form.priority },
       billCycle,
     );
   const pickBill = (id: string) => {
@@ -326,8 +335,9 @@ function ExpenseForm({
     const newBill = bill === NEW_BILL ? newBillFrom(value) : null;
     const billId = newBill?.id ?? (bill === NO_BILL ? "" : bill);
     // parts without an amount are ignored; one part left is just an expense in that category
-    const parts = split.parts?.filter((p) => partTotal(p) > 0) ?? null;
-    const txs = expensesOf({ ...base, billId }, parts, loaded, touched.current);
+    const parts = split.parts?.filter((p) => partTotal(p) > 0).map((p) => ({ ...p, priority: priorityOf(p) })) ?? null;
+    const before = editing ?? draft;
+    const txs = expensesOf({ ...base, billId }, parts, { before: loaded ?? (before ? [before] : []), bills: ds.subscriptions, refundOf: form.refund ? refundOf : null });
     const isSplit = txs.length > 1;
     const previous = loaded ?? (editing ? [editing] : null);
     const change = saveChange(txs, previous);
@@ -373,7 +383,8 @@ function ExpenseForm({
         description: form.description.trim(),
         amount: round2(form.refund ? -value : value),
         payment: form.payment,
-        type: form.type,
+        // installments are; anything else gets its own (`typeOf`)
+        type: "variable",
         priority: form.priority,
         merchant: form.merchant.trim(),
         recurring: form.recurring,
@@ -483,8 +494,6 @@ function ExpenseForm({
         set({ recurring: !form.recurring });
       },
     },
-    // nothing opens for it: it also comes on by itself, with a category that usually is (rent)
-    { key: "fixed", label: t("form.x.fixed"), hint: t("form.fixedDesc"), icon: <Lock strokeWidth={1.8} />, on: form.type === "fixed", onToggle: () => set({ type: form.type === "fixed" ? "variable" : "fixed" }) },
     {
       key: "refund",
       label: t("exp.refund"),
@@ -631,6 +640,7 @@ function ExpenseForm({
                   looks={looks}
                   items={items}
                   missing={split.missing}
+                  priorityOf={priorityOf}
                   onActive={split.activate}
                   onChange={split.change}
                   onPrices={split.changePrices}
@@ -664,7 +674,19 @@ function ExpenseForm({
                   onChange={(payment) => set({ payment })}
                   options={paymentOptions(ds.settings, form.payment, wide)}
                 />
-                <SelectField wide={wide} title={t("form.priority")} hint={flag("priority")} value={form.priority} onChange={(v) => set({ priority: v as Priority })} options={priorityOptions(t)} />
+                {/* split, it's for all of them at once: each has its own, beside its name */}
+                <SelectField
+                  wide={wide}
+                  title={t("form.priority")}
+                  hint={flag("priority")}
+                  value={priorities.length === 1 ? priorities[0] : ""}
+                  several={{ label: t("split.mixed"), icon: <PriorityDots priorities={priorities} /> }}
+                  onChange={(v) => {
+                    set({ priority: v as Priority });
+                    split.changePriorities(v as Priority);
+                  }}
+                  options={priorityOptions(t)}
+                />
               </>
             }
             extras={<Extras wide={wide} items={extras} />}

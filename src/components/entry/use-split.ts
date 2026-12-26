@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { newPart, overTotal, partTotal, placePrice, sumOfParts, withoutPart, withPrices, withRest, type PriceAt, type Split, type SplitPart, type SplitTotal } from "@/lib/split";
+import { newPart, overTotal, partTotal, placePrices, sumOfParts, withoutPart, withPrices, withRest, type PriceAt, type Split, type SplitPart, type SplitTotal } from "@/lib/split";
+import type { Priority } from "@/lib/types";
 import type { PriceTo } from "./till";
 
 /** A purchase being split across categories: its parts, and the one the pickers above them are about. The maths is in split.ts. */
@@ -13,7 +14,7 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
   /** another part is about to be the one that's on */
   onSwitch: () => void;
   /** back to a single category: what's left of it */
-  onMerged: (one: { amount: string; category: string; subcategory: string; what: string }) => void;
+  onMerged: (one: { amount: string; category: string; subcategory: string; what: string; priority?: Priority }) => void;
 }) {
   const [parts, setParts] = useState(initial);
   // the purchase's total while it's known (one part takes the rest)
@@ -43,7 +44,7 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
     if (!left) return;
     const first = left.find((p) => p.category) ?? left[0];
     const sum = sumOfParts(left);
-    onMerged({ amount: total ? total.text : sum ? String(sum) : "", category: first.category, subcategory: first.subcategory, what: first.what });
+    onMerged({ amount: total ? total.text : sum ? String(sum) : "", category: first.category, subcategory: first.subcategory, what: first.what, priority: first.priority });
     setParts(null);
     setTotal(null);
     setMissing(new Set());
@@ -71,6 +72,8 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
       setParts((all) => all && all.map((p) => (p.key === key ? { ...p, ...patch } : p)));
       if (patch.category) hasCategory(key);
     },
+    /** The same priority for every part there is */
+    changePriorities: (priority: Priority) => setParts((all) => all && all.map((p) => ({ ...p, priority }))),
     changePrices: (key: string, prices: number[]) => {
       if (!parts) return;
       apply(withPrices({ parts, total }, key, prices));
@@ -82,8 +85,8 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
       setTotal(next);
       setParts((all) => all && withRest(all, next));
     },
-    /** A price from the till: into a part, or a category the split doesn't have yet */
-    place: (to: PriceTo, n: number, changing: PriceAt | null) => {
+    /** What was typed on the till: into a part, or a category the split doesn't have yet */
+    place: (to: PriceTo, typed: number[], changing: PriceAt | null) => {
       if (!parts || !active) return;
       let next = parts;
       let key = "part" in to ? to.part : "";
@@ -96,7 +99,7 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
         next = there ? parts.map((p) => (p === there ? { ...p, category } : p)) : [...parts, target];
         hasCategory(key);
       }
-      apply(placePrice({ parts: next, total }, key, n, changing));
+      apply(placePrices({ parts: next, total }, key, typed, changing));
       onFixed("amount");
       activate(key);
     },

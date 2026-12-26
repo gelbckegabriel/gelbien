@@ -48,6 +48,7 @@ export function Select<T extends string>({
   className,
   id,
   cell,
+  several,
   children,
 }: {
   value: T;
@@ -61,11 +62,13 @@ export function Select<T extends string>({
   id?: string;
   /** a title over the value, styled by `className` (the expense ticket's cells) */
   cell?: { title: React.ReactNode; className?: string; chevron: boolean };
+  /** what the field says when it stands for things that differ (then `value` is none of the options) */
+  several?: { label: string; icon?: React.ReactNode };
   children?: React.ReactNode;
 }) {
   const phone = useMediaQuery("(max-width: 639px)");
   const [open, setOpen] = useState(false);
-  const current = options.find((o) => o.value === value);
+  const current: Pick<Option, "label" | "icon" | "fieldIcon"> | undefined = options.find((o) => o.value === value) ?? several;
   const icon = current?.fieldIcon ?? current?.icon;
   const name = <span className={cn("min-w-0 truncate", (!cell || cell.chevron) && "flex-1", !current && "text-ink-3")}>{current?.label ?? placeholder}</span>;
   const chevron = (look: string) => <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 transition-transform duration-200 group-data-[state=open]/select:rotate-180", look)} />;

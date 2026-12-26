@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keptPrices, newPart, overTotal, partTotal, placePrice, pricesOf, putPrice, sumOfParts, typeKey, cutPrices, withoutPart, withPrices, withRest, type SplitPart } from "./split";
+import { keptPrices, newPart, overTotal, partTotal, cutPrices, movedTo, placePrices, pricesOf, putPrices, runAt, runsOf, sumOfParts, typedPrices, typeKey, withoutPart, withPrices, withRest, type SplitPart } from "./split";
 
 const part = (category: string, ...prices: number[]) => newPart(category, "", prices);
 const amounts = (parts: SplitPart[]) => parts.map(partTotal);
@@ -52,39 +52,39 @@ describe("adding up a category", () => {
   });
 
   it("puts a price in its place, and nothing where nothing was typed", () => {
-    expect(putPrice([1, 3], 1, 2)).toEqual([1, 2, 3]);
-    expect(putPrice([1, 3], 2, 0)).toEqual([1, 3]);
+    expect(putPrices([1, 3], 1, [2])).toEqual([1, 2, 3]);
+    expect(putPrices([1, 3], 2, [])).toEqual([1, 3]);
   });
 
   it("goes down a receipt, each price to its category", () => {
     const [a, b] = [part("Groceries"), part("Home")];
-    let split = { parts: [a, b], total: null } as Parameters<typeof placePrice>[0];
-    split = placePrice(split, a.key, 5.89, null);
-    split = placePrice(split, b.key, 18.99, null);
-    split = placePrice(split, b.key, -4, null);
-    split = placePrice(split, a.key, 9.49, null);
+    let split = { parts: [a, b], total: null } as Parameters<typeof placePrices>[0];
+    split = placePrices(split, a.key, [5.89], null);
+    split = placePrices(split, b.key, [18.99], null);
+    split = placePrices(split, b.key, [-4], null);
+    split = placePrices(split, a.key, [9.49], null);
     expect(split.parts.map((p) => p.prices)).toEqual([[5.89, 9.49], [18.99, -4]]);
-    expect(placePrice(split, a.key, 0, null)).toBe(split);
+    expect(placePrices(split, a.key, [], null)).toBe(split);
   });
 
   it("changes a price where it is, moves it to another category, or takes it off", () => {
     const [a, b] = [part("Groceries", 5.89, 9.49, 2.29), part("Home", 18.99)];
     const split = { parts: [a, b], total: null };
-    const prices = (to: string, n: number) => placePrice(split, to, n, { part: a.key, at: 1 }).parts.map((p) => p.prices);
+    const prices = (to: string, ...typed: number[]) => placePrices(split, to, typed, { part: a.key, at: 1, times: 1 }).parts.map((p) => p.prices);
     expect(prices(a.key, 9.94)).toEqual([[5.89, 9.94, 2.29], [18.99]]);
     expect(prices(b.key, 9.49)).toEqual([[5.89, 2.29], [18.99, 9.49]]);
-    expect(prices(a.key, 0)).toEqual([[5.89, 2.29], [18.99]]);
+    expect(prices(a.key)).toEqual([[5.89, 2.29], [18.99]]);
     // emptied, then another category tapped: that's not taking it off
-    expect(prices(b.key, 0)).toEqual([[5.89, 9.49, 2.29], [18.99]]);
+    expect(prices(b.key)).toEqual([[5.89, 9.49, 2.29], [18.99]]);
   });
 
   it("keeps to a total typed first, until the part that takes the rest gets a price of its own", () => {
     const [a, b] = [part("Groceries", 100), part("Home")];
     const start = { parts: [a, b], total: { key: a.key, text: "100" } };
-    const home = placePrice(start, b.key, 30, null);
+    const home = placePrices(start, b.key, [30], null);
     expect(amounts(home.parts)).toEqual([70, 30]);
     // the 70 was worked out, not typed: the first price takes its place
-    const own = placePrice(home, a.key, 12, null);
+    const own = placePrices(home, a.key, [12], null);
     expect(own).toMatchObject({ total: null });
     expect(own.parts.map((p) => p.prices)).toEqual([[12], [30]]);
     expect(withPrices(home, b.key, [30, 5]).parts.map((p) => p.prices)).toEqual([[65], [30, 5]]);
@@ -99,6 +99,51 @@ describe("adding up a category", () => {
     expect(pricesOf({ amount: 0, prices: [] })).toEqual([]);
     expect(keptPrices([20])).toEqual([]);
     expect(keptPrices([5.89, 9.49])).toEqual([5.89, 9.49]);
+  });
+});
+
+describe("several of the same price", () => {
+  it("are said once, with how many there are", () => {
+    expect(runsOf([10, 10, 4.5, 10])).toEqual([
+      { price: 10, at: 0, times: 2 },
+      { price: 4.5, at: 2, times: 1 },
+      { price: 10, at: 3, times: 1 },
+    ]);
+    expect(runAt([10, 10, 4.5], 1)).toEqual({ price: 10, at: 0, times: 2 });
+    expect(runAt([10], 1)).toBeUndefined();
+  });
+
+  it("go in, change and move together", () => {
+    const [a, b] = [part("Groceries", 3), part("Home", 18.99)];
+    const split = placePrices({ parts: [a, b], total: null }, a.key, typedPrices("10.00×2"), null);
+    expect(split.parts[0].prices).toEqual([3, 10, 10]);
+    expect(amounts(split.parts)).toEqual([23, 18.99]);
+    const changed = (to: string, text: string) => placePrices(split, to, typedPrices(text), { part: a.key, at: 1, times: 2 }).parts.map((p) => p.prices);
+    expect(changed(a.key, "10.00×3")).toEqual([[3, 10, 10, 10], [18.99]]);
+    expect(changed(a.key, "10.00")).toEqual([[3, 10], [18.99]]);
+    expect(changed(a.key, "")).toEqual([[3], [18.99]]);
+    expect(changed(b.key, "10.00×2")).toEqual([[3], [18.99, 10, 10]]);
+  });
+
+  it("move the ones after them", () => {
+    // 10 × 2 became 10 × 3: what was fourth is fifth
+    expect(movedTo(3, [10, 10, 10], { at: 0, times: 2 })).toBe(4);
+    expect(movedTo(3, [], { at: 0, times: 2 })).toBe(1);
+    expect(movedTo(0, [5], { at: 2, times: 1 })).toBe(0);
+    expect(movedTo(1, [5], null)).toBe(1);
+  });
+
+  it("come out of what was typed, the price first or how many", () => {
+    expect(typedPrices("10.00×2")).toEqual([10, 10]);
+    expect(typedPrices("10,50×2")).toEqual([10.5, 10.5]);
+    expect(typedPrices("2×3.50")).toEqual([3.5, 3.5]);
+    expect(typedPrices("-1.25×3")).toEqual([-1.25, -1.25, -1.25]);
+    expect(typedPrices("2×150")).toEqual([150, 150]);
+    // still being typed
+    expect(typedPrices("10.00×")).toEqual([10]);
+    expect(typedPrices("4.99")).toEqual([4.99]);
+    expect(typedPrices("")).toEqual([]);
+    expect(typedPrices("0")).toEqual([]);
   });
 });
 
@@ -122,7 +167,23 @@ describe("typing a price", () => {
     expect(type("<")).toBe("");
   });
 
+  it("takes how many after ×, or a price after how many", () => {
+    expect(type("10.00×2")).toBe("10.00×2");
+    expect(type("10.×2")).toBe("10×2");
+    expect(type("10.50×125")).toBe("10.50×12");
+    expect(type("10.50×0")).toBe("10.50×");
+    expect(type("10.50×2.")).toBe("10.50×2");
+    expect(type("2×3.505")).toBe("2×3.50");
+    expect(type("2×0.5")).toBe("2×0.5");
+    expect(type("4×3×2")).toBe("4×32");
+    expect(type("×")).toBe("");
+    expect(type("10×2<<")).toBe("10");
+    expect(type("3×2-")).toBe("-3×2");
+  });
+
   it("cuts a sum typed on a keyboard into its prices", () => {
+    expect(cutPrices("10*2+4.5 x 3+")).toEqual(["10×2", "4.5×3", ""]);
+    expect(cutPrices("18.99 - 4")).toEqual(["18.99", "-4"]);
     expect(cutPrices("5.89+9.49+")).toEqual(["5.89", "9.49", ""]);
     expect(cutPrices("18.99-4")).toEqual(["18.99", "-4"]);
     expect(cutPrices("18.99+-4")).toEqual(["18.99", "-4"]);

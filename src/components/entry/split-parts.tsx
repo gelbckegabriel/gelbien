@@ -4,10 +4,14 @@ import { Plus, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { cutPrices, partTotal, putPrice, type PriceAt, type SplitPart } from "@/lib/split";
-import type { Category } from "@/lib/types";
-import { cn, parseAmount } from "@/lib/utils";
+import { cutPrices, partTotal, putPrices, runAt, runsOf, TIMES, typedPrices, type PriceAt, type SplitPart } from "@/lib/split";
+import type { Category, Priority } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { PRIORITY_COLORS } from "../charts/kit";
+import { priorityOptions } from "../pickers";
 import { Collapse, Fold } from "../ui/collapse";
+import { ColorDot } from "../ui/misc";
+import { Select, type Option } from "../ui/select";
 import { Disc, type PickItem } from "./picker";
 import { NO_TINT } from "./ticket";
 import { Price, Till, type PriceTo } from "./till";
@@ -29,6 +33,7 @@ export function SplitParts({
   looks,
   items,
   missing,
+  priorityOf,
   onActive,
   onChange,
   onPrices,
@@ -49,10 +54,12 @@ export function SplitParts({
   items: PickItem[];
   /** with an amount but no category, after trying to save */
   missing: ReadonlySet<string>;
+  /** the one picked for it, else the usual one */
+  priorityOf: (part: SplitPart) => Priority;
   onActive: (key: string) => void;
   onChange: (key: string, patch: Partial<Omit<SplitPart, "prices">>) => void;
   onPrices: (key: string, prices: number[]) => void;
-  onPlace: (to: PriceTo, n: number, changing: PriceAt | null) => void;
+  onPlace: (to: PriceTo, typed: number[], changing: PriceAt | null) => void;
   onRemove: (key: string) => void;
   onAdd: () => void;
   onMerge: () => void;
@@ -89,6 +96,7 @@ export function SplitParts({
               on: p.key === active,
               rest: p.key === rest,
               bad: missing.has(p.key),
+              priority: priorityOf(p),
               onActive: () => onActive(p.key),
               onChange: (patch: Partial<Omit<SplitPart, "prices">>) => onChange(p.key, patch),
               onRemove: () => onRemove(p.key),
@@ -133,30 +141,50 @@ interface LineProps {
   on: boolean;
   rest: boolean;
   bad: boolean;
+  priority: Priority;
   onActive: () => void;
   onChange: (patch: Partial<Omit<SplitPart, "prices">>) => void;
   onRemove: () => void;
 }
 
 /** What every part's line has: its category, then its amount (`children`), and what opens under it */
-function Line({ pad, item, index, on, rest, bad, onActive, onRemove, note, under, children }: Omit<LineProps, "wide" | "part" | "onChange"> & { /** under the name, after "takes the rest" */ note: string; under: React.ReactNode; children: React.ReactNode }) {
+function Line({ pad, item, index, on, rest, bad, priority, onActive, onChange, onRemove, note, under, children }: Omit<LineProps, "wide" | "part"> & { /** under the name, after "takes the rest" */ note: string; under: React.ReactNode; children: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <div className={cn("relative border-b border-white/[0.12] transition-colors duration-200", on ? "bg-white/[0.045]" : "hover:bg-white/[0.02]")}>
       {/* the one that's on, in its category's colour like the ticket's edge */}
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] origin-center transition-[scale,opacity] duration-300", !on && "scale-y-0 opacity-0")} style={{ background: item.color }} />
       <div className={cn("flex items-center gap-3 py-2.5", pad)}>
-        <button type="button" onClick={onActive} aria-pressed={on} aria-label={`${t("split.category", { n: index + 1 })}: ${item.name}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
+        <div className="relative flex min-w-0 flex-1 items-center gap-3 text-left">
+          {/* all of it picks the part, but for the dot, which is over it */}
+          <button type="button" onClick={onActive} aria-pressed={on} aria-label={`${t("split.category", { n: index + 1 })}: ${item.name}`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-gold/60" />
           <Disc item={item} on={on && !!item.value} className="h-9 w-9 shrink-0 max-[359px]:hidden" />
           <span className="min-w-0">
-            <span className={cn("line-clamp-2 text-[15px] font-medium leading-tight", bad ? "text-bad" : item.value ? "text-ink" : "text-ink-3")}>{item.name}</span>
+            <span className={cn("block text-[15px] font-medium leading-tight [overflow-wrap:anywhere]", bad ? "text-bad" : item.value ? "text-ink" : "text-ink-3")}>
+              {item.name}
+              {item.value && (
+                <>
+                  {/* it never starts a line of its own */}
+                  {"\u00a0"}
+                  <Select
+                    value={priority}
+                    onChange={(p) => onChange({ priority: p })}
+                    options={priorityOptions(t) as Option<Priority>[]}
+                    label={`${t("form.priority")} · ${item.name}`}
+                    className="relative z-10 ml-0.5 inline-block h-2.5 w-2.5 cursor-pointer rounded-full outline-none transition-[scale] duration-200 after:absolute after:-inset-y-3.5 after:-left-2.5 after:-right-3 after:content-[''] hover:scale-[1.35] active:scale-90 focus-visible:ring-2 focus-visible:ring-gold/60 focus-visible:ring-offset-2 focus-visible:ring-offset-ticket"
+                  >
+                    <ColorDot color={PRIORITY_COLORS[priority]} className="block" />
+                  </Select>
+                </>
+              )}
+            </span>
             <span className="mt-0.5 block truncate text-xs text-ink-3">
               {rest && <span className="text-gold">{t("split.rest")}</span>}
               {rest && note && " · "}
               {note}
             </span>
           </span>
-        </button>
+        </div>
         {children}
         <button type="button" onClick={onRemove} aria-label={t("split.removePart")} className="-mx-2 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 outline-none transition-colors hover:text-bad focus-visible:ring-2 focus-visible:ring-gold/60">
           <X className="h-4 w-4" />
@@ -170,7 +198,7 @@ function Line({ pad, item, index, on, rest, bad, onActive, onRemove, note, under
 const FIELD = "flex h-10 w-[6.75rem] shrink-0 items-center gap-1 rounded-[10px] bg-white/[0.06] px-2.5 sm:w-[7.25rem]";
 
 /** Phones: the amount opens the till, where the prices it's made of are */
-function PhoneLine({ part, onChange, onTill, ...line }: LineProps & { onTill: () => void }) {
+function PhoneLine({ part, onTill, ...line }: LineProps & { onTill: () => void }) {
   const { t, f } = useI18n();
   const total = partTotal(part);
   const count = part.prices.length > 1 ? t("split.items", { n: part.prices.length }) : "";
@@ -182,7 +210,7 @@ function PhoneLine({ part, onChange, onTill, ...line }: LineProps & { onTill: ()
         // what was bought, for the part that's on (one closes as another opens, at the same pace)
         <Collapse show={line.on} swap>
           <div className="pb-3 pl-[66px] pr-[18px] max-[359px]:pl-[18px]">
-            <What part={part} onChange={onChange} onActive={line.onActive} />
+            <What part={part} onChange={line.onChange} onActive={line.onActive} />
           </div>
         </Collapse>
       }
@@ -203,41 +231,56 @@ interface Typing {
 }
 
 /**
- * With a keyboard: the amount is typed in its field, and + or Enter starts another price that's added to it.
+ * With a keyboard: the amount is typed in its field, + or Enter starts another price that's added to it, and × (x or
+ * * will do) is for several of the same.
  * The prices stay in view under the line; click one to change it, empty it to take it off. Everything counts
  * as it's typed, so there's nothing to confirm.
  */
-function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices: (prices: number[]) => void }) {
+function TypedLine({ part, onPrices, ...line }: LineProps & { onPrices: (prices: number[]) => void }) {
   const { t, f } = useI18n();
   const { prices } = part;
   const field = useRef<HTMLInputElement>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
-  // which price the field opens on, when it isn't up to where it was clicked
-  const next = useRef<number | null>(null);
+  // which price the field opens on, when it isn't up to where it was clicked, and whether to say how many of it
+  const next = useRef<{ at: number; many?: boolean } | null>(null);
 
-  const start = (at: number) => {
+  const start = (where: number, many = false) => {
+    // several of the same are changed together
+    const run = runAt(prices, where);
+    const at = run?.at ?? where;
     // what the rest came to can be typed over, but it isn't a price to add to
-    const others = line.rest ? [] : prices.filter((_, i) => i !== at);
-    setTyping({ others, at: Math.min(at, others.length), text: at in prices ? prices[at].toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : "" });
-    // typed over, not after
-    requestAnimationFrame(() => field.current?.select());
+    const others = line.rest ? [] : prices.filter((_, i) => !run || i < at || i >= at + run.times);
+    const price = run ? run.price.toLocaleString(f.intl, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : "";
+    setTyping({ others, at: Math.min(at, others.length), text: run && (run.times > 1 || many) ? `${price}${TIMES}${run.times > 1 ? run.times : ""}` : price });
+    // typed over, not after — or how many, after the price
+    requestAnimationFrame(() => {
+      const box = field.current;
+      if (many && box) box.setSelectionRange(box.value.indexOf(TIMES) + 1, box.value.length);
+      else box?.select();
+    });
   };
-  const go = (at: number) => {
-    if (document.activeElement === field.current) return start(at);
-    next.current = at;
+  const go = (at: number, many = false) => {
+    if (document.activeElement === field.current) return start(at, many);
+    next.current = { at, many };
     field.current?.focus();
   };
   const type = (text: string) => {
     if (!typing) return;
     let { others, at } = typing;
-    const cut = cutPrices(text.replace(/[^\d.,+\-]/g, ""));
+    const cut = cutPrices(text);
     const last = cut.pop()!;
     for (const price of cut) {
-      others = putPrice(others, at, parseAmount(price));
+      others = putPrices(others, at, typedPrices(price));
       at = others.length;
     }
     setTyping({ others, at, text: last });
-    onPrices(putPrice(others, at, parseAmount(last)));
+    onPrices(putPrices(others, at, typedPrices(last)));
+  };
+  /** The × beside the field: how many of the price being typed, else of the last one */
+  const many = () => {
+    if (!typing) return prices.length > 0 && go(prices.length - 1, true);
+    if (typing.text && !typing.text.includes(TIMES)) type(typing.text + TIMES);
+    else if (!typing.text && prices.length > 0) start(prices.length - 1, true);
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -254,9 +297,9 @@ function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices
   };
 
   const total = partTotal(part);
-  const live = typing && parseAmount(typing.text) ? typing.at : -1;
+  const live = typing && typedPrices(typing.text).length ? (runAt(prices, typing.at)?.at ?? -1) : -1;
   const pl = line.wide ? "pl-[82px]" : "pl-[66px]";
-  const what = <What part={part} onChange={onChange} onActive={line.onActive} />;
+  const what = <What part={part} onChange={line.onChange} onActive={line.onActive} />;
   return (
     <Line
       {...line}
@@ -267,8 +310,8 @@ function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices
           <Collapse show={prices.length > 1 || (!!typing && typing.others.length > 0)}>
             <div className={cn("flex items-start justify-between gap-4 pb-3", pl, line.wide ? "pr-[72px]" : "pr-[56px]")}>
               <div role="group" aria-label={t("split.prices", { name: line.item.name })} className="flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-1.5">
-                {prices.map((n, i) => (
-                  <Price key={i} n={n} first={i === 0} text={written(Math.abs(n), f.intl)} changing={i === live} label={t("split.changePrice", { amount: f.money(n) })} onClick={() => i !== live && go(i)} />
+                {runsOf(prices).map((run) => (
+                  <Price key={run.at} run={run} write={(n) => written(n, f.intl)} changing={run.at === live} onClick={() => run.at !== live && go(run.at)} />
                 ))}
               </div>
               {/* hidden, not taken away, as the field is left: see AmountField */}
@@ -293,9 +336,21 @@ function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices
         onClick={() => (typing ? type(`${typing.text}+`) : go(prices.length))}
         aria-label={t("split.addPrice")}
         title={t("split.addPrice")}
-        className="-mr-1 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60"
+        className="-mr-2 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-gold/60"
       >
         <Plus className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={many}
+        disabled={prices.length === 0}
+        aria-label={t("split.times")}
+        title={t("split.times")}
+        className="-mr-1 grid h-9 w-8 shrink-0 place-items-center rounded-lg text-sm font-medium leading-none text-ink-3 outline-none transition-colors hover:text-ink disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-gold/60"
+      >
+        {/* not a bare ×: the one that takes the part off is on the same line */}
+        {TIMES}2
       </button>
       <label className={cn(FIELD, "cursor-text transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-gold)]")}>
         <span className="text-sm text-ink-3">{f.currencySymbol}</span>
@@ -307,7 +362,7 @@ function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices
           onKeyDown={onKeyDown}
           onFocus={() => {
             // one amount is typed over; a sum gets another price
-            start(next.current ?? (prices.length > 1 ? prices.length : 0));
+            start(next.current?.at ?? (prices.length > 1 ? prices.length : 0), next.current?.many);
             next.current = null;
             line.onActive();
           }}
