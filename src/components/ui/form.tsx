@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarDays, Check, ChevronDown, ChevronUp } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { motion } from "motion/react";
-import { Popover, Select as SelectPrimitive } from "radix-ui";
+import { Popover } from "radix-ui";
 import { forwardRef, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { holdInPlace } from "@/lib/motion";
@@ -31,124 +31,6 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...props }, ref) {
   return <textarea ref={ref} className={cn(control, "min-h-20 py-2.5", className)} {...props} />;
 });
-
-/** Native select — best UX on phones — styled to match. */
-export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, children, ...props }, ref) {
-  return (
-    <div className="relative">
-      <select ref={ref} className={cn(control, "h-11 appearance-none pr-9", className)} {...props}>
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
-    </div>
-  );
-});
-
-export interface RichOption {
-  value: string;
-  label: string;
-  /** Shown before the label, in the list and in the field (e.g. a category's icon) */
-  icon?: React.ReactNode;
-}
-
-// Radix reserves "" for "nothing picked yet", so an explicit "none" option uses this instead
-const NONE = "__none__";
-
-/**
- * A select whose options carry an icon (categories, subcategories). Built on Radix Select, so it
- * keeps what the native one does well: keyboard, type-to-find, screen readers.
- */
-export function RichSelect({
-  value,
-  onChange,
-  options,
-  placeholder,
-  noneLabel,
-  noneIcon,
-  className,
-  id,
-  cell,
-  "aria-label": ariaLabel,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: RichOption[];
-  /** Shown while nothing is picked */
-  placeholder: string;
-  /** Adds a first option that picks "" (shown as the placeholder) — "All categories", "No subcategory" */
-  noneLabel?: string;
-  noneIcon?: React.ReactNode;
-  className?: string;
-  id?: string;
-  /** Instead of a box of its own: a title over the value, styled by `className` (the expense ticket's cells) */
-  cell?: { title: React.ReactNode; className?: string; chevron: boolean };
-  "aria-label"?: string;
-}) {
-  const current = options.find((o) => o.value === value);
-  const icon = current ? current.icon : value === "" && noneLabel ? noneIcon : undefined;
-  const item = (o: RichOption) => (
-    <SelectPrimitive.Item
-      key={o.value}
-      value={o.value}
-      className="flex cursor-pointer select-none items-center gap-3 rounded-xl px-2.5 py-2 text-[15px] text-ink outline-none data-[highlighted]:bg-white/[0.06] data-[state=checked]:font-medium"
-    >
-      {o.icon}
-      <span className="min-w-0 flex-1 truncate">
-        {/* only the text: Radix copies it into the field once picked */}
-        <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
-      </span>
-      <SelectPrimitive.ItemIndicator>
-        <Check className="h-4 w-4 text-gold" />
-      </SelectPrimitive.ItemIndicator>
-    </SelectPrimitive.Item>
-  );
-  return (
-    <SelectPrimitive.Root value={value} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
-      {cell ? (
-        <SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={className}>
-          {cell.title}
-          <span className={cn("flex min-w-0 items-center gap-2 text-ink", cell.className)}>
-            {icon}
-            <span className={cn("min-w-0 truncate", cell.chevron && "flex-1")}>
-              <SelectPrimitive.Value placeholder={placeholder} />
-            </span>
-            {cell.chevron && <ChevronDown className="h-4 w-4 shrink-0 text-ink-3/70" />}
-          </span>
-        </SelectPrimitive.Trigger>
-      ) : (
-        <SelectPrimitive.Trigger id={id} aria-label={ariaLabel} className={cn(control, "flex h-11 items-center gap-2.5 pl-2 pr-3 text-left data-[placeholder]:text-ink-3", !icon && "pl-3.5", className)}>
-          {icon}
-          <span className="min-w-0 flex-1 truncate">
-            <SelectPrimitive.Value placeholder={placeholder} />
-          </span>
-          <SelectPrimitive.Icon asChild>
-            <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
-          </SelectPrimitive.Icon>
-        </SelectPrimitive.Trigger>
-      )}
-      <SelectPrimitive.Portal>
-        {/* above the Sheet (z-50) these fields live in */}
-        <SelectPrimitive.Content
-          position="popper"
-          sideOffset={6}
-          collisionPadding={12}
-          className="z-[60] max-h-[min(var(--radix-select-content-available-height),24rem)] w-[var(--radix-select-trigger-width)] min-w-56 origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded-2xl border border-line-strong bg-[#16161b] shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
-        >
-          <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center text-ink-3">
-            <ChevronUp className="h-4 w-4" />
-          </SelectPrimitive.ScrollUpButton>
-          <SelectPrimitive.Viewport className="rise-list p-1.5">
-            {noneLabel && item({ value: NONE, label: noneLabel, icon: noneIcon })}
-            {options.map(item)}
-          </SelectPrimitive.Viewport>
-          <SelectPrimitive.ScrollDownButton className="flex h-6 items-center justify-center text-ink-3">
-            <ChevronDown className="h-4 w-4" />
-          </SelectPrimitive.ScrollDownButton>
-        </SelectPrimitive.Content>
-      </SelectPrimitive.Portal>
-    </SelectPrimitive.Root>
-  );
-}
 
 export function Field({
   label,

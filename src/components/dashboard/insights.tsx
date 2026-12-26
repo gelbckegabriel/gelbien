@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { Skeleton } from "../ui/misc";
 
-const MONEY_VARS = new Set(["spent", "budget", "amount", "avg", "goal", "monthly"]);
+const MONEY_VARS = new Set(["spent", "budget", "amount", "avg", "monthly"]);
 const PCT_VARS = new Set(["pct", "spentPct", "expectedPct", "rate"]);
 
 function formatInsight(i: LocalInsight, t: TFn, f: Formatters) {

@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { RichSelect, type RichOption } from "../ui/form";
+import { Select, type Option } from "../ui/select";
 import { Panel } from "./panel";
 
 /**
@@ -21,8 +21,8 @@ const look: Record<PillSize, string> = {
 const base = "inline-flex max-w-full shrink-0 items-center whitespace-nowrap outline-none transition-[background-color,text-decoration-color,scale] duration-200 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60";
 
 /** One of a short list */
-export function PillSelect({ size = "lg", value, onChange, options, label, className }: { size?: PillSize; value: string; onChange: (value: string) => void; options: RichOption[]; label: string; className?: string }) {
-  return <RichSelect value={value} onChange={onChange} options={options} placeholder={label} aria-label={label} className={cn(base, look[size], className)} cell={{ title: null, className: cn("gap-[inherit] text-inherit", size === "text" && "gap-0.5"), chevron: true }} />;
+export function PillSelect({ size = "lg", value, onChange, options, label, className }: { size?: PillSize; value: string; onChange: (value: string) => void; options: Option[]; label: string; className?: string }) {
+  return <Select value={value} onChange={onChange} options={options} label={label} className={cn(base, look[size], className)} cell={{ title: null, className: cn("gap-[inherit] text-inherit", size === "text" && "gap-0.5"), chevron: true }} />;
 }
 
 /** Something that needs room to be picked from: a calendar, all the categories */

@@ -20,7 +20,7 @@ A personal-finance web app that grew out of a spreadsheet: log expenses in secon
 | **Expenses** | Grouped by day, search, filters (month/all time, category, priority, payment), sort, CSV export. Tap any row to edit. |
 | **Chat** | Ask questions about your money; answers are streamed and grounded in your own data. |
 | **Categories** | Rename (renames every expense/budget that uses it), recolor, pick icons, reorder, hide, edit subcategories and payment methods. |
-| **Profile** | Language, currency, reserve & savings goal, warning threshold, AI provider + key, Google Sheet link, sync, `.xlsx` import, JSON/CSV backup & restore, cache. |
+| **Profile** | Language (also the flag in the top bar, and in the account menu on phones), currency, warning threshold, AI provider + key, Google Sheet link, sync, `.xlsx` import, JSON/CSV backup & restore, cache. |
 
 `/add#amount=12.50&merchant=Tim%20Hortons` opens the expense form with that filled in (also `card`, `date`, `text` and `in=1`). It never saves by itself, and what's after the `#` isn't sent to the server.
 

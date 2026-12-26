@@ -112,7 +112,6 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
   const categories = defaultCategories(locale);
   const settings = defaultSettings(locale);
   settings.reserve = 18000;
-  settings.savingsGoal = 700;
   const pays = settings.paymentMethods;
   const rand = mulberry32(20260925);
   const nowMonth = currentMonth(new Date(`${today}T12:00:00`));

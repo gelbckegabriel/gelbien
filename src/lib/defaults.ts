@@ -446,7 +446,6 @@ export function defaultSettings(locale: Locale): Settings {
     currency: "CAD",
     locale,
     reserve: 0,
-    savingsGoal: 0,
     paymentMethods: PAYMENT_TEMPLATES.map((p) => p.names[IDX[locale]]),
     paymentStyles: {},
     warnAt: 0.85,

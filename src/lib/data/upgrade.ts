@@ -63,7 +63,10 @@ export function upgradeDataset(stored: Dataset): Dataset {
     const list = (k === "subscriptions" ? subs : (ds[k] ?? [])) as Partial<Records[typeof k]>[];
     (out as Record<Collection, unknown[]>)[k] = list.map((r) => fill(RECORD[k], r));
   }
-  out.settings = fill(defaultSettings(ds.settings?.locale ?? "en"), ds.settings ?? {});
+  const settings = defaultSettings(ds.settings?.locale ?? "en");
+  // settings the app has since dropped (the monthly savings goal) go
+  const kept = Object.fromEntries(Object.entries(ds.settings ?? {}).filter(([k]) => k in settings));
+  out.settings = fill(settings, kept);
   return out;
 }
 

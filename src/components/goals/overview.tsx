@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, CalendarPlus, Landmark, Plus } from "lucide-react";
+import { BellRing, CalendarPlus, ChevronDown, Landmark, Plus } from "lucide-react";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { balanceHistory, checkInMonths, checkInStatus, latestBalances, monthsBetween, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
@@ -12,14 +12,17 @@ import { isDebt, type Account, type Dataset } from "@/lib/types";
 import { useMutate } from "@/lib/data/hooks";
 import { inOrder } from "@/lib/reorder";
 import { useView } from "@/lib/ui-store";
+import { useMediaQuery } from "@/lib/use-media";
 import { cn, currentMonth, monthOf, round2, todayISO } from "@/lib/utils";
 import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
+import { DayGrid } from "../entry/cells";
+import { Panel } from "../entry/panel";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { DragList, LIFTED } from "../ui/drag-list";
-import { Segmented, Select } from "../ui/form";
+import { Segmented } from "../ui/form";
 import { AnimatedNumber, EmptyState } from "../ui/misc";
 
 type Mark = "done" | "due" | "next" | "none";
@@ -192,6 +195,43 @@ function Spark({ values, color }: { values: number[]; color: string }) {
   );
 }
 
+/** The day of the month to be reminded on: one of the 28 every month has */
+function CheckInDay({ value, onChange }: { value: number; onChange: (day: number) => void }) {
+  const { t } = useI18n();
+  const phone = useMediaQuery("(max-width: 639px)");
+  const [open, setOpen] = useState(false);
+  return (
+    <Panel
+      phone={phone}
+      open={open}
+      onOpenChange={setOpen}
+      title={t("ci.day")}
+      align="end"
+      className="w-[19rem]"
+      trigger={
+        <button
+          type="button"
+          aria-label={`${t("ci.day")}: ${value}`}
+          className="group/day flex h-9 shrink-0 items-center gap-2 rounded-xl border border-line bg-surface-2/80 px-3 text-sm text-ink outline-none transition-colors hover:border-line-strong focus-visible:border-gold/60 focus-visible:ring-2 focus-visible:ring-gold/20 data-[state=open]:border-gold/60"
+        >
+          {t("ci.dayN", { day: value })}
+          <ChevronDown aria-hidden className="h-4 w-4 text-ink-3 transition-transform duration-200 group-data-[state=open]/day:rotate-180" />
+        </button>
+      }
+    >
+      <DayGrid
+        label={t("ci.day")}
+        value={value}
+        last={28}
+        onPick={(day) => {
+          setOpen(false);
+          if (day !== value) onChange(day);
+        }}
+      />
+    </Panel>
+  );
+}
+
 export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; onAdd: () => void; onEdit: (id: string) => void; className?: string }) {
   const { t, f } = useI18n();
   const mutate = useMutate();
@@ -313,20 +353,7 @@ export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; on
         <div className="flex items-center gap-2 border-t border-line pt-4">
         <BellRing className="h-4 w-4 shrink-0 text-gold" />
         <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("ci.next", { date: f.dateShort(status.nextDate) })}</span>
-        <div className="w-24 shrink-0">
-          <Select
-            aria-label={t("ci.day")}
-            value={ds.settings.checkInDay}
-            onChange={(e) => mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, checkInDay: Number(e.target.value) } })}
-            className="h-9 text-base sm:text-sm"
-          >
-            {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
-              <option key={day} value={day}>
-                {t("ci.dayN", { day })}
-              </option>
-            ))}
-          </Select>
-        </div>
+          <CheckInDay value={ds.settings.checkInDay} onChange={(checkInDay) => mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, checkInDay } })} />
           <Button size="icon-sm" variant="ghost" onClick={addReminder} aria-label={t("ci.calendar")} title={t("ci.calendar")}>
             <CalendarPlus className="h-4 w-4" />
           </Button>

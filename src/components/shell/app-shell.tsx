@@ -22,6 +22,7 @@ import { buttonClasses } from "../ui/button";
 import { WelcomeTour } from "../welcome-tour";
 import { MonthPicker } from "./month-picker";
 import { KeptLink, keepLink } from "./entry-link";
+import { LanguageMenu } from "./language";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
 import { LoadError, WriteBlocked } from "./load-error";
 import { OfflineCopy } from "./offline-copy";
@@ -91,6 +92,7 @@ function TopBar() {
           <div className="hidden items-center gap-1 lg:flex">
             <SyncIndicator />
             <HelpButton />
+            <LanguageMenu />
           </div>
           <GuardedLink href="/chat" scroll={false} className="grid h-9 w-9 place-items-center rounded-xl text-ink-3 transition hover:bg-white/5 hover:text-ink lg:hidden" aria-label={t("nav.chat")}>
             <MessageCircle className="h-[18px] w-[18px]" />

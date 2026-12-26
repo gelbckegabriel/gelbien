@@ -36,7 +36,6 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
   const going = months.at(-1)?.partial && (months.at(-1)?.income ?? 0) > 0 ? months.at(-1)! : null;
   const [pick, setPick] = useView("dash.income.month", "last", ["last", "current"] as const);
   const shown = last && !(going && pick === "current") ? last : going;
-  const goal = ds.settings.savingsGoal;
   const rate = (m: IncomeMonth) => (m.income > 0 ? m.saved / m.income : 0);
   const name = (key: Priority | "saved") => (key === "saved" ? t("dash.split.saved") : t(`priority.${key}`));
   // more went out than came in: the bar is the spending, the income only part of it
@@ -92,20 +91,12 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
       ) : (
         <>
           {/* one number and a few words: the share saved, or how far spending went past the income */}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <p className="flex items-baseline gap-2.5">
-              <span className={cn("text-[30px] font-semibold leading-none tracking-tight", over ? "text-bad" : "text-gold")}>
-                {over ? <MoneyText text={f.amount(-shown.saved)} /> : f.pct1(rate(shown))}
-              </span>
-              <span className="text-[13px] text-ink-2">{t(shown.partial ? (over ? "dash.split.overSoFar" : "dash.split.savedSoFar") : over ? "dash.split.overIn" : "dash.split.savedIn", { month: f.monthName(shown.month) })}</span>
-            </p>
-            {/* the goal is for a whole month: not judged on one still going */}
-            {goal > 0 && !shown.partial && (
-              <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", shown.saved >= goal ? "bg-good-soft text-good" : "bg-white/[0.06] text-ink-3")}>
-                {t(shown.saved >= goal ? "dash.split.goalMet" : "dash.split.goal", { amount: f.amount(goal) })}
-              </span>
-            )}
-          </div>
+          <p className="mb-5 flex items-baseline gap-2.5">
+            <span className={cn("text-[30px] font-semibold leading-none tracking-tight", over ? "text-bad" : "text-gold")}>
+              {over ? <MoneyText text={f.amount(-shown.saved)} /> : f.pct1(rate(shown))}
+            </span>
+            <span className="text-[13px] text-ink-2">{t(shown.partial ? (over ? "dash.split.overSoFar" : "dash.split.savedSoFar") : over ? "dash.split.overIn" : "dash.split.savedIn", { month: f.monthName(shown.month) })}</span>
+          </p>
 
           {/* the 50/30/20 guide over the take-home; past it, in red, what went out beyond the income */}
           <div className="mb-1.5 flex text-[11px] text-ink-3" aria-hidden>

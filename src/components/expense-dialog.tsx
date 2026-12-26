@@ -37,7 +37,8 @@ import { PaymentIcon } from "./pickers";
 import { installmentPlan, InstallmentsFields, NO_INSTALLMENTS, type InstallmentsDraft } from "./plans/installments-fields";
 import { Button } from "./ui/button";
 import { Collapse } from "./ui/collapse";
-import { Field, RichSelect, Select, Textarea } from "./ui/form";
+import { Field, Textarea } from "./ui/form";
+import { Select } from "./ui/select";
 import { ColorDot } from "./ui/misc";
 import { Sheet } from "./ui/sheet";
 
@@ -1108,7 +1109,8 @@ function ExpenseForm({
                   options={[...new Set([...ds.settings.paymentMethods, form.payment].filter(Boolean))].map((m) => ({
                     value: m,
                     label: m,
-                    icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} className={wide ? undefined : "h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5"} />,
+                    icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} />,
+                    fieldIcon: wide ? undefined : <PaymentIcon name={m} styles={ds.settings.paymentStyles} className="h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5" />,
                   }))}
                 />
                 <SelectField
@@ -1146,11 +1148,10 @@ function ExpenseForm({
                     // a recurring expense is one of the Budget page's recurring expenses (or becomes one)
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field label={t("form.bill.label")} className={cn(bill !== NEW_BILL && "sm:col-span-2")}>
-                        <RichSelect
+                        <Select
                           value={bill}
                           onChange={pickBill}
-                          placeholder={t("form.bill.label")}
-                          aria-label={t("form.bill.label")}
+                          label={t("form.bill.label")}
                           options={[
                             { value: NEW_BILL, label: t("form.bill.new"), icon: <span className={optionBox}><Plus className="h-3.5 w-3.5 text-gold" /></span> },
                             ...bills.map((s) => {
@@ -1163,13 +1164,7 @@ function ExpenseForm({
                       </Field>
                       {bill === NEW_BILL && (
                         <Field label={t("budget.subs.cycle")}>
-                          <Select value={billCycle} onChange={(e) => setBillCycle(e.target.value as Cycle)}>
-                            {CYCLES.map((c) => (
-                              <option key={c} value={c}>
-                                {t(`cycle.${c}`)}
-                              </option>
-                            ))}
-                          </Select>
+                          <Select value={billCycle} onChange={setBillCycle} label={t("budget.subs.cycle")} options={CYCLES.map((c) => ({ value: c, label: t(`cycle.${c}`) }))} />
                         </Field>
                       )}
                       {billPreview?.name && (

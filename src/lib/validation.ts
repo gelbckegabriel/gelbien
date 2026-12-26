@@ -74,7 +74,6 @@ export const settingsSchema = z.object({
   currency: text(8).min(3),
   locale: z.enum(["pt", "en", "fr"]),
   reserve: money,
-  savingsGoal: money,
   paymentMethods: z.array(text(120)).max(50),
   paymentStyles: z.record(text(120), z.object({ icon: text(40), color: text(20) })).default({}),
   warnAt: z.number().gt(0).lte(1),

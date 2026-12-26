@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, RefreshCw, Sparkles, Tags, UserRound } from "lucide-react";
+import { CircleHelp, Globe, RefreshCw, Sparkles, Tags, UserRound } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
@@ -10,6 +10,7 @@ import { EASE_OUT, GLOW, ICON, ROW, STILL } from "@/lib/motion";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Burst } from "../ui/burst";
+import { LanguageRow } from "./language";
 import { useSyncText } from "./outbox-sync";
 import { GuardedLink } from "./unsaved";
 
@@ -93,8 +94,8 @@ const FADE: Variants = { hidden: { opacity: 0 }, show: { opacity: 1, transition:
 
 /**
  * Phones: the picture at the top right opens what doesn't fit in the bottom bar — Profile, Categories,
- * the guide (at this page's section) and, signed in with Google, syncing. A spinner on the picture
- * shows a sync in progress.
+ * the guide (at this page's section), the language and, signed in with Google, syncing. A spinner on the
+ * picture shows a sync in progress.
  */
 export function AccountMenu() {
   const { mode, session } = useMode();
@@ -187,28 +188,35 @@ export function AccountMenu() {
                     </motion.div>
                   );
                 })}
+                <DropdownMenu.Separator className="relative mx-1 my-1 h-px bg-line" />
+                <motion.div variants={row} className="relative">
+                  <LanguageRow
+                    icon={
+                      <motion.span variants={icon} className="shrink-0">
+                        <Globe className="h-[18px] w-[18px] text-ink-3" />
+                      </motion.span>
+                    }
+                  />
+                </motion.div>
                 {mode === "google" && (
-                  <>
-                    <DropdownMenu.Separator className="relative mx-1 my-1 h-px bg-line" />
-                    <motion.div variants={row} className="relative">
-                      {/* stays open, so the spinner and "last synced" can be watched */}
-                      <DropdownMenu.Item
-                        className={itemClass}
-                        onSelect={(e) => {
-                          e.preventDefault();
-                          refresh();
-                        }}
-                      >
-                        <motion.span variants={icon} className="shrink-0">
-                          <RefreshCw className={cn("h-[18px] w-[18px] text-ink-3", isFetching && "animate-spin text-gold")} />
-                        </motion.span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block">{t("prof.data.sync")}</span>
-                          {sync.text && <span className={cn("block text-xs", sync.held ? "text-gold" : "text-ink-3")}>{sync.text}</span>}
-                        </span>
-                      </DropdownMenu.Item>
-                    </motion.div>
-                  </>
+                  <motion.div variants={row} className="relative">
+                    {/* stays open, so the spinner and "last synced" can be watched */}
+                    <DropdownMenu.Item
+                      className={itemClass}
+                      onSelect={(e) => {
+                        e.preventDefault();
+                        refresh();
+                      }}
+                    >
+                      <motion.span variants={icon} className="shrink-0">
+                        <RefreshCw className={cn("h-[18px] w-[18px] text-ink-3", isFetching && "animate-spin text-gold")} />
+                      </motion.span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block">{t("prof.data.sync")}</span>
+                        {sync.text && <span className={cn("block text-xs", sync.held ? "text-gold" : "text-ink-3")}>{sync.text}</span>}
+                      </span>
+                    </DropdownMenu.Item>
+                  </motion.div>
                 )}
               </motion.div>
             </DropdownMenu.Content>

@@ -221,7 +221,8 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
                 options={[...new Set([...ds.settings.paymentMethods, s.payment].filter(Boolean))].map((m) => ({
                   value: m,
                   label: m,
-                  icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} className={wide ? undefined : "h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5"} />,
+                  icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} />,
+                  fieldIcon: wide ? undefined : <PaymentIcon name={m} styles={ds.settings.paymentStyles} className="h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5" />,
                 }))}
               />
               {/* what every payment of it is logged as */}

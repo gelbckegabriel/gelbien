@@ -957,8 +957,6 @@ export function localInsights(ds: Dataset, month: string, today = todayISO()): L
   if (s.income.net > 0 && s.count > 0) {
     if (s.saved < 0) {
       out.push({ id: "deficit", tone: "bad", key: "deficit", weight: 85, vars: { amount: -s.saved } });
-    } else if (ds.settings.savingsGoal > 0 && s.saved >= ds.settings.savingsGoal && (s.isPast || s.elapsed > s.days * 0.8)) {
-      out.push({ id: "goal", tone: "good", key: "goalMet", weight: 55, vars: { amount: s.saved, goal: ds.settings.savingsGoal } });
     } else if (s.isCurrent || s.isPast) {
       out.push({ id: "saving", tone: "good", key: "saving", weight: 30, vars: { amount: s.saved, rate: s.savingsRate } });
     }

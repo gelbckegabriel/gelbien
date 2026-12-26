@@ -340,7 +340,6 @@ export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {
     if (l === "pt" || l === "en" || l === "fr") parsed.locale = l;
   }
   if (kv.has("reserve")) parsed.reserve = num(kv.get("reserve"));
-  if (kv.has("savingsGoal")) parsed.savingsGoal = num(kv.get("savingsGoal"));
   if (kv.has("warnAt")) {
     const w = num(kv.get("warnAt"));
     if (w > 0 && w <= 1) parsed.warnAt = w;
@@ -374,7 +373,6 @@ export function settingsToRows(s: Settings): Row[] {
     ["currency", s.currency],
     ["locale", s.locale],
     ["reserve", s.reserve],
-    ["savingsGoal", s.savingsGoal],
     ["warnAt", s.warnAt],
     ["checkInDay", s.checkInDay],
     ["tourSeen", s.tourSeen],

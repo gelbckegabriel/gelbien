@@ -1,0 +1,150 @@
+"use client";
+
+import { Check } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { DropdownMenu } from "radix-ui";
+import { toast } from "sonner";
+import { useDataset, useMutate } from "@/lib/data/hooks";
+import { hasBuiltInTranslations, paymentTranslations } from "@/lib/defaults";
+import { LOCALES, translate, useI18n, usePrefs } from "@/lib/i18n";
+import type { Locale } from "@/lib/types";
+import { askToLeave, hasUnsaved } from "@/lib/unsaved";
+import { cn } from "@/lib/utils";
+import { LIST, LIST_ROW } from "../ui/select";
+
+export const LANGUAGES = Object.keys(LOCALES) as Locale[];
+
+// Drawn rather than emoji: Windows has no flag emoji, and these can be greyed like the icons beside them
+const FLAGS: Record<Locale, React.ReactNode> = {
+  pt: (
+    <>
+      <path fill="#1f9d55" d="M0 0h32v32H0z" />
+      <path fill="#f7ce3e" d="M16 5.5 28.5 16 16 26.5 3.5 16z" />
+      <circle cx="16" cy="16" r="5.6" fill="#2b4ea2" />
+      <path d="M10.9 14.6c3.6-.7 7.3.3 10 3" fill="none" stroke="#fff" strokeWidth="1.3" />
+    </>
+  ),
+  en: (
+    <>
+      <path fill="#fff" d="M0 0h32v32H0z" />
+      <path
+        fill="#e0383e"
+        d="M0 0h8.2v32H0zM23.8 0H32v32h-8.2zM16 7.6l1.5 2.9 1.7-.9-.8 4.1 2-2.1.4 1.3 2.3-.4-.8 2.3 1 .6-3.5 3 .4 1.3-3.7-.6.1 3.7h-1.2l.1-3.7-3.7.6.4-1.3-3.5-3 1-.6-.8-2.3 2.3.4.4-1.3 2 2.1-.8-4.1 1.7.9z"
+      />
+    </>
+  ),
+  fr: (
+    <>
+      <path fill="#fff" d="M0 0h32v32H0z" />
+      <path fill="#2f55a4" d="M0 0h10.7v32H0z" />
+      <path fill="#e0383e" d="M21.3 0H32v32H21.3z" />
+    </>
+  ),
+};
+
+/** The greys of the icons beside it. Not animated back to colour: a filter repaints at every step. */
+const GREY = "opacity-75 brightness-[0.8] grayscale";
+const LIT = "group-hover:opacity-100 group-hover:brightness-100 group-hover:grayscale-0";
+
+/** A language's flag, round. The name goes beside it, or in its button's label. */
+export function Flag({ locale, className, tone }: { locale: Locale; className?: string; /** for the picture itself, when it's greyed */ tone?: string }) {
+  return (
+    <span aria-hidden className={cn("relative block h-[18px] w-[18px] shrink-0 overflow-hidden rounded-full", className)}>
+      <svg viewBox="0 0 32 32" className={cn("block h-full w-full", tone)}>
+        {FLAGS[locale]}
+      </svg>
+      <span className="absolute inset-0 rounded-full shadow-[inset_0_0_0_1px_#ffffff2e]" />
+    </span>
+  );
+}
+
+/**
+ * Changes the language here and in the sheet, so every device follows. Built-in categories and payment
+ * methods stay in the language the sheet was created in: it offers to switch them too.
+ */
+export function useChangeLanguage() {
+  const ds = useDataset().data;
+  const mutate = useMutate();
+  const router = useRouter();
+  const setLocale = usePrefs((s) => s.setLocale);
+  return (l: Locale) => {
+    setLocale(l);
+    if (!ds || l === ds.settings.locale) return;
+    mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, locale: l } });
+    if (!hasBuiltInTranslations(ds.categories, l) && !paymentTranslations(ds.settings.paymentMethods, l).length) return;
+    const review = () => router.push("/config?translate=1");
+    toast(translate(l, "cfg.tr.offer"), {
+      id: "translate-offer",
+      duration: 10_000,
+      action: { label: translate(l, "cfg.tr.review"), onClick: () => (hasUnsaved() ? askToLeave(review) : review()) },
+    });
+  };
+}
+
+/** Computers' top bar: the flag of the language in use, grey like the icons beside it until it's pointed at or open. */
+export function LanguageMenu() {
+  const { t, locale } = useI18n();
+  const change = useChangeLanguage();
+  const label = `${t("prof.language")}: ${LOCALES[locale].label}`;
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger
+        aria-label={label}
+        title={label}
+        className="group grid h-9 w-9 place-items-center rounded-xl outline-none transition hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-gold/60 data-[state=open]:bg-white/5"
+      >
+        <Flag locale={locale} tone={cn(GREY, LIT, "group-data-[state=open]:opacity-100 group-data-[state=open]:brightness-100 group-data-[state=open]:grayscale-0")} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={12}
+          className={cn(LIST, "z-50 w-56 origin-[var(--radix-dropdown-menu-content-transform-origin)] p-1.5")}
+        >
+          <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => change(l as Locale)} className="rise-list">
+            {LANGUAGES.map((l) => (
+              <DropdownMenu.RadioItem
+                key={l}
+                value={l}
+                lang={l}
+                className={LIST_ROW}
+              >
+                <Flag locale={l} className="h-7 w-7" />
+                <span className="flex-1">{LOCALES[l].label}</span>
+                <DropdownMenu.ItemIndicator>
+                  <Check aria-hidden strokeWidth={2.6} className="h-4 w-4 text-gold-bright" />
+                </DropdownMenu.ItemIndicator>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** Phones' account menu: the languages side by side by their flags, a tap each. Goes inside a DropdownMenu. */
+export function LanguageRow({ icon }: { icon: React.ReactNode }) {
+  const { t, locale } = useI18n();
+  const change = useChangeLanguage();
+  return (
+    <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => change(l as Locale)} className="flex items-center gap-3 py-1 pl-2.5 pr-1 text-[15px] text-ink">
+      {icon}
+      <DropdownMenu.Label className="min-w-0 flex-1 truncate">{t("prof.language")}</DropdownMenu.Label>
+      <span className="flex shrink-0 rounded-xl border border-line bg-surface-2/80 p-1">
+        {LANGUAGES.map((l) => (
+          <DropdownMenu.RadioItem
+            key={l}
+            value={l}
+            lang={l}
+            aria-label={LOCALES[l].label}
+            className="group grid h-9 w-11 cursor-pointer place-items-center rounded-lg border border-transparent outline-none transition-colors data-[highlighted]:bg-white/[0.06] data-[state=checked]:border-gold/30 data-[state=checked]:bg-gold-soft"
+          >
+            <Flag locale={l} className="h-5 w-5" tone={l === locale ? undefined : cn(GREY, LIT)} />
+          </DropdownMenu.RadioItem>
+        ))}
+      </span>
+    </DropdownMenu.RadioGroup>
+  );
+}

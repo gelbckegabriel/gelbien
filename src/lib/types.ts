@@ -146,8 +146,6 @@ export interface Settings {
   /** Emergency fund / savings available today, used for runway */
   /** Legacy: the runway now uses the account balances (see accountsReserve). Kept so older sheets still load. */
   reserve: number;
-  /** Monthly savings target */
-  savingsGoal: number;
   paymentMethods: string[];
   /** Icon + colour the user picked for a payment method, by name. Others use the built-in look (see paymentLook). */
   paymentStyles: Record<string, PaymentStyle>;

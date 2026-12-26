@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { addDays, cn, isValidISODate, todayISO } from "@/lib/utils";
 import { Calendar } from "../ui/calendar";
-import { RichSelect, type RichOption } from "../ui/form";
+import { Select, type Option } from "../ui/select";
 import { Panel } from "./panel";
 
 /**
@@ -138,15 +138,14 @@ function CellValue({ wide, children }: { wide?: boolean; children: React.ReactNo
 const line = "flex h-[46px] w-full items-center gap-3 border-b border-white/[0.12] text-left outline-none transition-colors focus-visible:border-gold";
 
 /** Picked from a short list. `line`: on phones, a line of its own with the ones typed, rather than one of the even cells. */
-export function SelectField({ wide, line: alone, title, hint, value, onChange, options }: { wide?: boolean; line?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: RichOption[] }) {
+export function SelectField({ wide, line: alone, title, hint, value, onChange, options }: { wide?: boolean; line?: boolean; title: string; hint?: React.ReactNode; value: string; onChange: (value: string) => void; options: Option[] }) {
   const across = alone && !wide;
   return (
-    <RichSelect
+    <Select
       value={value}
       onChange={onChange}
       options={options}
-      placeholder={title}
-      aria-label={title}
+      label={title}
       className={wide ? cell : across ? line : compact}
       cell={{
         title: across ? (
@@ -250,39 +249,50 @@ export function NumberField({
   );
 }
 
-/** The day of the month a bill is charged on: all 31 at once */
+/** The days of a month, all in view, to pick one (`last`: 28 for one every month has) */
+export function DayGrid({ label, value, last = 31, onPick }: { label: string; value: number | null; last?: number; onPick: (day: number) => void }) {
+  return (
+    <div role="group" aria-label={label} className="grid grid-cols-7 gap-y-1">
+      {Array.from({ length: last }, (_, i) => i + 1).map((day) => (
+        <button
+          key={day}
+          type="button"
+          tabIndex={day === (value ?? 1) ? 0 : -1}
+          aria-pressed={day === value}
+          onKeyDown={(e) => {
+            const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+            const to = by && e.currentTarget.parentElement?.children[day - 1 + by];
+            if (!to) return;
+            e.preventDefault();
+            (to as HTMLElement).focus();
+          }}
+          onClick={() => onPick(day)}
+          className={cn(
+            "mx-auto grid h-9 w-9 place-items-center rounded-full text-sm tabular-nums outline-none transition-[color,background-color,scale] active:scale-90 focus-visible:ring-2 focus-visible:ring-gold/60",
+            day === value ? "bg-gold font-semibold text-[#1b1406]" : "text-ink hover:bg-white/[0.08]",
+          )}
+        >
+          {day}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The day of the month a bill is charged on */
 export function DayField({ wide, phone, title, value, onChange }: { wide?: boolean; phone: boolean; title: string; value: number | null; onChange: (day: number | null) => void }) {
   const { t } = useI18n();
   return (
     <PanelField wide={wide} phone={phone} title={title} label={t("budget.subs.day")} value={value ? t("ci.dayN", { day: value }) : <span className="text-ink-3">{t("rec.pickDay")}</span>} className="w-[19rem]">
       {(close) => (
-        <div role="group" aria-label={t("budget.subs.day")} className="grid grid-cols-7 gap-y-1">
-          {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
-            <button
-              key={day}
-              type="button"
-              tabIndex={day === (value ?? 1) ? 0 : -1}
-              aria-pressed={day === value}
-              onKeyDown={(e) => {
-                const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-                const to = by && e.currentTarget.parentElement?.children[day - 1 + by];
-                if (!to) return;
-                e.preventDefault();
-                (to as HTMLElement).focus();
-              }}
-              onClick={() => {
-                onChange(day === value ? null : day);
-                close();
-              }}
-              className={cn(
-                "mx-auto grid h-9 w-9 place-items-center rounded-full text-sm tabular-nums outline-none transition-[color,background-color,scale] active:scale-90 focus-visible:ring-2 focus-visible:ring-gold/60",
-                day === value ? "bg-gold font-semibold text-[#1b1406]" : "text-ink hover:bg-white/[0.08]",
-              )}
-            >
-              {day}
-            </button>
-          ))}
-        </div>
+        <DayGrid
+          label={t("budget.subs.day")}
+          value={value}
+          onPick={(day) => {
+            onChange(day === value ? null : day);
+            close();
+          }}
+        />
       )}
     </PanelField>
   );

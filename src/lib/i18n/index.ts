@@ -8,10 +8,10 @@ import en, { type MessageKey, type Messages } from "./en";
 import fr from "./fr";
 import pt from "./pt";
 
-export const LOCALES: Record<Locale, { label: string; intl: string; flag: string }> = {
-  pt: { label: "Português", intl: "pt-BR", flag: "🇧🇷" },
-  en: { label: "English", intl: "en-CA", flag: "🇨🇦" },
-  fr: { label: "Français", intl: "fr-CA", flag: "🇫🇷" },
+export const LOCALES: Record<Locale, { label: string; intl: string }> = {
+  pt: { label: "Português", intl: "pt-BR" },
+  en: { label: "English", intl: "en-CA" },
+  fr: { label: "Français", intl: "fr-CA" },
 };
 
 const DICTS: Record<Locale, Messages> = { en, pt, fr };
