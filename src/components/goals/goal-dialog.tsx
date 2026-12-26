@@ -1,46 +1,41 @@
 "use client";
 
-import { CalendarClock, CalendarOff, HandCoins, Landmark, Pause, StickyNote, Trash2, Trophy, X } from "lucide-react";
+import { CalendarClock, CalendarOff, HandCoins, Landmark, Pause, StickyNote, Trophy } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BRAND } from "@/lib/brand";
 import { useMutate, useSaving } from "@/lib/data/hooks";
 import { CATEGORY_ICON_GROUPS } from "@/lib/defaults";
-import { accountsMonthlyGrowth, avgSuperfluous, goalCurrent, goalPlanFor, goalSchedule, goalsWaitingFor, MAX_MONTHS, monthsBetween, planGoal, projectBalance, requiredMonthly, savingsPlan, type GoalPlan } from "@/lib/goals";
+import { accountsMonthlyGrowth, avgSuperfluous, contributes, goalCurrent, goalPlanFor, goalSchedule, goalsWaitingFor, MAX_MONTHS, planGoal, projectBalance, requiredMonthly, savingsPlan, type GoalPlan } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Course } from "@/lib/plot";
 import { isDebt, type Dataset, type Goal, type GoalStatus } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, parseAmount, round2, uid } from "@/lib/utils";
+import { addMonths, cn, currentMonth, monthOf, monthsBetween, parseAmount, round2, uid } from "@/lib/utils";
 import { DataTable, GOLD } from "../charts/kit";
 import { CourseChart, CourseSpark, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
 import { NumberField, PanelField, TextField } from "../entry/cells";
+import { EntrySheet, StubActions } from "../entry/entry-sheet";
 import { Detail, type Extra } from "../entry/extras";
 import { useEntryLayout } from "../entry/layout";
 import { PathAmount, type PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
-import { Panel } from "../entry/panel";
-import { SaveButton } from "../entry/ticket";
 import { TakenTile, Tile, TileRow, TILES } from "../entry/tiles";
 import { CoinSwitch, LILAC } from "../entry-switch";
 import { ACCOUNT_TYPE_ICON, ICONS } from "../icons";
 import { termText } from "../plans/kinds";
-import { Button } from "../ui/button";
 import { Collapse } from "../ui/collapse";
 import { Textarea } from "../ui/form";
 import { LookPicker } from "../ui/look-picker";
-import { MonthGrid } from "../ui/month-grid";
-import { Sheet } from "../ui/sheet";
-import { Slider } from "../ui/slider";
+import { Slider, sliderMax } from "../ui/slider";
 import { GOAL_LOOKS } from "./looks";
 import { scheduleDraft, scheduleValue } from "./schedule";
+import { MonthPick, MonthTile, SkipMonths, StartLine } from "./when";
 
-const niceMax = (v: number, step: number) => Math.max(step, Math.ceil(v / step) * step);
 const str = (n: number) => (n ? String(round2(n)) : "");
 const cents = (n: number) => Math.ceil(n * 100 - 1e-6) / 100;
-const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 /** yearly returns to start from */
 const RETURNS = [
   ["cash", 0],
@@ -85,7 +80,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   const [lastOwn, setLastOwn] = useState<{ icon: string; color: string } | null>(null);
   const [name, setName] = useState(goal?.name ?? "");
   const [target, setTarget] = useState(str(goal?.target ?? 0));
-  const [targetMonth, setTargetMonth] = useState(goal?.targetDate ? goal.targetDate.slice(0, 7) : "");
+  const [targetMonth, setTargetMonth] = useState(goal?.targetDate ? monthOf(goal.targetDate) : "");
   const [byHand, setByHand] = useState(goal ? !goal.accountIds.length : free.length === 0);
   const [accountIds, setAccountIds] = useState<string[]>(goal?.accountIds ?? []);
   const [saved, setSaved] = useState(str(goal?.saved ?? 0));
@@ -154,7 +149,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     }
     setMonthly(str(goal.monthlyContribution));
     setTarget(str(goal.target));
-    setTargetMonth(goal.targetDate ? goal.targetDate.slice(0, 7) : "");
+    setTargetMonth(goal.targetDate ? monthOf(goal.targetDate) : "");
     setAnnualReturn(String(goal.annualReturn));
     setSchedule(scheduleDraft(goal));
     setSkipping(goal.pausedMonths.length > 0);
@@ -201,7 +196,6 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   };
 
   // ——— the path ———
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   const note = (() => {
     if (!ready) return undefined;
     if (paused) return { text: t("goals.path.paused") };
@@ -215,7 +209,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     return { text: [said, moved].filter(Boolean).join(", "), tone: early === null ? (sooner > 0 ? ("good" as const) : undefined) : early >= 0 ? ("good" as const) : ("warn" as const) };
   })();
   const startsAt = plan.schedule?.start && plan.schedule.start > addMonths(now, 1) ? plan.schedule.start : null;
-  const eachLabel = paused ? t("status.paused") : startsAt ? t("goals.path.eachFrom", { month: ym(startsAt) }) : t("plans.path.each");
+  const eachLabel = paused ? t("status.paused") : startsAt ? t("goals.path.eachFrom", { month: f.monthYear(startsAt) }) : t("plans.path.each");
   const savedLabel = deposit > 0 ? t("goals.path.savedPlus", { amount: f.amount(deposit) }) : t("goals.path.saved");
   const Icon = ICONS[icon] ?? ICONS.Target;
   const path: PlanPath = {
@@ -230,14 +224,14 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
       value: <PathAmount gold value={monthly} onChange={typeMonthly} label={t("goals.f.monthly")} />,
       plain: { label: paused ? t("status.paused") : t("plans.path.each"), value: f.amount(monthlyValue) },
     },
-    end: { label: t("goals.path.reached"), value: !ready || paused || !plan.eta ? "—" : ym(plan.eta) },
+    end: { label: t("goals.path.reached"), value: !ready || paused || !plan.eta ? "—" : f.monthYear(plan.eta) },
     note,
   };
 
   // ——— the details side ———
   const facts = (
     <>
-      <PanelField wide={wide} phone={swipe} title={wide ? t("goals.f.by") : t("goals.f.byShort")} label={t("goals.f.targetDate")} value={targetMonth ? ym(targetMonth) : t("goals.f.noDate")} className="w-72">
+      <PanelField wide={wide} phone={swipe} title={wide ? t("goals.f.by") : t("goals.f.byShort")} label={t("goals.f.targetDate")} value={targetMonth ? f.monthYear(targetMonth) : t("goals.f.noDate")} className="w-72">
         {(close) => <MonthPick value={targetMonth} min={addMonths(now, 1)} clear={t("goals.f.noDate")} onPick={(m) => (setTargetMonth(m), close())} />}
       </PanelField>
       <NumberField
@@ -351,7 +345,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
                 icon={g.icon}
                 color={g.color}
                 title={t("goals.f.afterNamed", { goal: g.name })}
-                note={g.status === "paused" ? t("goals.status.paused") : p.achieved || g.status === "achieved" ? t("goals.path.there") : p.eta ? t("goals.f.reachedIn", { month: ym(p.eta) }) : t("goals.f.noDate")}
+                note={g.status === "paused" ? t("goals.status.paused") : p.achieved || g.status === "achieved" ? t("goals.path.there") : p.eta ? t("goals.f.reachedIn", { month: f.monthYear(p.eta) }) : t("goals.f.noDate")}
                 tone={g.status === "paused" || (!p.eta && !p.achieved) ? "warn" : undefined}
                 onClick={() => setSchedule((s) => ({ ...s, mode: "after", afterGoalId: g.id }))}
               />
@@ -363,25 +357,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
         {other && (other.status === "paused" || otherStart === null) && <p className="mt-2.5 text-xs text-warn">{other.status === "paused" ? t("goals.f.afterPaused", { goal: other.name }) : t("goals.f.afterNever", { goal: other.name })}</p>}
       </Detail>
       <Detail wide={wide} show={skipping} title={t("goals.f.skipTap")}>
-        <div className="grid grid-cols-6 gap-y-2.5 pt-1 sm:grid-cols-12">
-          {MONTHS.map((m) => {
-            const off = schedule.pausedMonths.includes(m);
-            return (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={off}
-                onClick={() => setSchedule((s) => ({ ...s, pausedMonths: off ? s.pausedMonths.filter((x) => x !== m) : [...s.pausedMonths, m] }))}
-                className={cn("group/month grid justify-items-center gap-1.5 rounded-lg text-[11.5px] leading-tight outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60", off ? "text-ink-3" : "text-ink-2")}
-              >
-                <span className={cn("grid h-7 w-7 place-items-center rounded-full text-ink-3 transition-[background-color,box-shadow] duration-200 group-hover/month:shadow-[0_0_0_2px_#ffffff30]", off ? "border-[1.5px] border-dashed border-white/20" : "bg-[color-mix(in_srgb,var(--entry-tint)_38%,var(--color-ticket))]")}>
-                  {off && <X className="h-3 w-3" />}
-                </span>
-                {f.monthShort(`2000-${String(m).padStart(2, "0")}`)}
-              </button>
-            );
-          })}
-        </div>
+        <SkipMonths value={schedule.pausedMonths} onChange={(pausedMonths) => setSchedule((s) => ({ ...s, pausedMonths }))} />
       </Detail>
       <Detail wide={wide} show={noting} title={t("goals.f.notes")}>
         <Textarea value={notes} aria-label={t("goals.f.notes")} placeholder={t("form.notesPh")} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />
@@ -410,7 +386,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     ...(superfluous > 0 ? [{ key: "cut" as const, value: round2(base.monthly + superfluous), icon: "Scissors", color: "#f2605f" }] : []),
     ...(growth && growth > 0 ? [{ key: "growth" as const, value: Math.round(growth), icon: "TrendingUp", color: "#36c47c" }] : []),
   ];
-  const monthlyMax = niceMax(Math.max(base.monthly * 3, (base.requiredMonthly ?? 0) * 1.5, (Number.isFinite(needed) ? needed : 0) * 1.2, 500), 100);
+  const monthlyMax = sliderMax(Math.max(base.monthly * 3, (base.requiredMonthly ?? 0) * 1.5, (Number.isFinite(needed) ? needed : 0) * 1.2, 500), 100);
 
   const simulation = {
     on: turned && ready,
@@ -454,7 +430,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
         </p>
       </div>,
       <div key="deposit">
-        <Slider label={t("goals.sim.deposit")} value={deposit} min={0} max={niceMax(Math.max(targetValue - current, 1000), 100)} step={100} onChange={setDeposit} prefix={f.currencySymbol} />
+        <Slider label={t("goals.sim.deposit")} value={deposit} min={0} max={sliderMax(Math.max(targetValue - current, 1000), 100)} step={100} onChange={setDeposit} prefix={f.currencySymbol} />
         <p className="min-h-5 text-[12.5px] leading-5 text-ink-3">{byHand ? t("goals.sim.depositHand") : t("goals.sim.depositLinked")}</p>
       </div>,
       <div key="return">
@@ -488,7 +464,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
               icon={x.icon}
               color={x.color}
               title={t(`goals.try.${x.key}`)}
-              note={`${f.amount(x.value)} · ${eta ? ym(eta) : t("goals.f.noDate")}`}
+              note={`${f.amount(x.value)} · ${eta ? f.monthYear(eta) : t("goals.f.noDate")}`}
               tone={targetMonth && eta ? (eta <= targetMonth ? "good" : "warn") : undefined}
               onClick={() => setMonthly(String(x.value))}
             />
@@ -527,10 +503,13 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
       ),
     },
   };
+  const actions = { onSave: () => onSave(), onRemove: goal ? remove : undefined, saving };
   return (
-    <Sheet
+    <EntrySheet
+      wide={wide}
       open={open}
-      onOpenChange={(o) => !o && !saving && onClose()}
+      onClose={onClose}
+      keepOpen={saving}
       title={goal ? goal.name : t("goals.new")}
       header={
         goal ? (
@@ -547,19 +526,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
           />
         )
       }
-      className={cn("sm:bg-bg", wide ? "max-w-[1080px]" : "sm:max-w-xl")}
-      footer={
-        !wide && (
-          <div className="flex items-center gap-2">
-            {goal && (
-              <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")} className="h-12 w-12">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-            <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="flex-1" />
-          </div>
-        )
-      }
+      actions={actions}
     >
       <div data-entry style={{ ["--entry-tint" as string]: look.color }}>
         <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: t("goals.f.kind") }} />
@@ -584,78 +551,10 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
           details={details}
           path={path}
           simulate={simulation}
-          actions={
-            <div className="text-center">
-              <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="w-full rounded-[15px]" />
-              {goal && (
-                <button type="button" onClick={remove} disabled={saving} className="mt-1 min-h-9 w-full rounded-lg px-1 text-[13px] leading-tight text-ink-3 transition-colors hover:text-bad disabled:opacity-50">
-                  {t("common.delete")}
-                </button>
-              )}
-            </div>
-          }
+          actions={<StubActions {...actions} />}
         />
       </div>
-    </Sheet>
-  );
-}
-
-/** From a month: picking it opens the months */
-function MonthTile({ on, phone, month, min, onPick, onOpen }: { on: boolean; phone: boolean; month: string; min: string; onPick: (month: string) => void; onOpen: () => void }) {
-  const { t, f } = useI18n();
-  const [open, setOpen] = useState(false);
-  return (
-    <Panel
-      phone={phone}
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (o) onOpen();
-      }}
-      title={t("goals.f.startMonth")}
-      className="w-72"
-      trigger={<Tile role="radio" aria-checked={on} on={on} icon="CalendarDays" color={GOLD} title={t("goals.f.inMonth")} note={month ? f.monthLong(month) : t("month.pick")} />}
-    >
-      <MonthPick
-        value={month}
-        min={min}
-        onPick={(m) => {
-          onPick(m);
-          setOpen(false);
-        }}
-      />
-    </Panel>
-  );
-}
-
-/** Today, the first contribution and the goal reached, on one line: nothing goes in along its dashed part */
-function StartLine({ now, start, end, color }: { now: string; start: string | null; end: string | null; color: string }) {
-  const { t, f } = useI18n();
-  if (!start || start <= now) return null;
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
-  const total = end ? monthsBetween(now, end) : 0;
-  // in proportion, with room on both sides for its label
-  const at = total > 0 ? Math.max(20, Math.min(80, (monthsBetween(now, start) / total) * 100)) : 50;
-  return (
-    <div className="mt-4 text-xs text-ink-3">
-      {/* over the line: under it, it would run into today */}
-      <p className="relative mb-1.5 h-4">
-        <span className="absolute -translate-x-1/2 whitespace-nowrap font-medium text-ink" style={{ left: `${at}%` }}>
-          {t("goals.f.firstIn", { month: ym(start) })}
-        </span>
-      </p>
-      <div aria-hidden className="relative h-3">
-        <span className="absolute left-1 top-[5px] border-t-2 border-dashed border-white/25" style={{ width: `calc(${at}% - 4px)` }} />
-        <span className="absolute right-1 top-[5px] h-0.5 rounded-full" style={{ left: `${at}%`, background: color }} />
-        <span className="absolute left-0 top-[1.5px] h-[9px] w-[9px] rounded-full border-2 border-white/50 bg-ticket" />
-        <span className="absolute top-0 h-3 w-3 -translate-x-1/2 rounded-full ring-4 ring-ticket" style={{ left: `${at}%`, background: color }} />
-        <span className="absolute right-0 top-[1.5px] h-[9px] w-[9px] rounded-full" style={{ background: color }} />
-      </div>
-      <div className="mt-1.5 flex justify-between">
-        <span>{t("common.today")}</span>
-        <span>{end ? t("goals.f.reachedIn", { month: ym(end) }) : t("goals.f.noDate")}</span>
-      </div>
-    </div>
+    </EntrySheet>
   );
 }
 
@@ -665,8 +564,7 @@ function byYear(p: GoalPlan, c: Course, now: string): { year: string; put: numbe
   c.values.forEach((v, k) => {
     if (!k) return;
     const month = addMonths(now, k);
-    const s = p.schedule;
-    const put = !s || (s.start !== null && month >= s.start && !s.paused.includes(Number(month.slice(5, 7)))) ? p.monthly : 0;
+    const put = !p.schedule || contributes(p.schedule, month) ? p.monthly : 0;
     let row = out.at(-1);
     if (row?.year !== month.slice(0, 4)) out.push((row = { year: month.slice(0, 4), put: 0, grew: 0, end: 0 }));
     row!.put = round2(row!.put + put);
@@ -674,19 +572,4 @@ function byYear(p: GoalPlan, c: Course, now: string): { year: string; put: numbe
     row!.end = v;
   });
   return out;
-}
-
-/** A month, or none */
-function MonthPick({ value, min, clear, onPick }: { value: string; min: string; /** what picking none is called, when it can be */ clear?: string; onPick: (month: string) => void }) {
-  const [year, setYear] = useState(() => Number((value || min).slice(0, 4)));
-  return (
-    <div>
-      <MonthGrid year={year} onYear={setYear} value={value} min={min} onPick={onPick} />
-      {clear && value && (
-        <button type="button" onClick={() => onPick("")} className="mt-3 h-9 w-full rounded-xl border border-line-strong text-[13px] text-ink-2 transition-colors hover:bg-white/5 hover:text-ink">
-          {clear}
-        </button>
-      )}
-    </div>
-  );
 }

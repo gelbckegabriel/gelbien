@@ -7,7 +7,7 @@ import { useId } from "react";
 import type { MonthForecast, MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { SWEEP } from "@/lib/motion";
-import { cn } from "@/lib/utils";
+import { cn, sum } from "@/lib/utils";
 import { Card } from "../ui/card";
 import { AnimatedNumber, Badge, Delta, fitFont, MoneyText } from "../ui/misc";
 import { Sweep } from "../ui/sweep";
@@ -32,7 +32,7 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
     { key: "over", width: over, className: "bg-bad" },
     { key: "due", width: due / scale, className: "gold-hatch" },
   ].filter((x) => x.width > 0);
-  const used = segments.reduce((a, x) => a + x.width, 0);
+  const used = sum(segments, (x) => x.width);
 
   return (
     <div

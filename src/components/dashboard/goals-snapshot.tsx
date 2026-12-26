@@ -6,7 +6,7 @@ import { goalPlanFor, netWorthSeries } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import type { Dataset } from "@/lib/types";
-import { cn, todayISO } from "@/lib/utils";
+import { cn, monthOf, todayISO } from "@/lib/utils";
 import { goalBadge, goalHold, HoldBadge } from "../goals/goal-card";
 import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
@@ -19,13 +19,12 @@ const SHOWN = 4;
 export function GoalsSnapshot({ ds, className }: { ds: Dataset; className?: string }) {
   const { t, f } = useI18n();
   const today = todayISO();
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   // the ones still being worked on first, then paused, then reached — each group in its own order
   const rank = (done: boolean, status: string) => (done ? 2 : status === "paused" ? 1 : 0);
   const goals = ds.goals
     .map((goal) => ({ goal, plan: goalPlanFor(ds, goal, today) }))
     .sort((a, b) => rank(a.plan.achieved || a.goal.status === "achieved", a.goal.status) - rank(b.plan.achieved || b.goal.status === "achieved", b.goal.status) || a.goal.order - b.goal.order);
-  const series = netWorthSeries(ds, today.slice(0, 7), 6);
+  const series = netWorthSeries(ds, monthOf(today), 6);
 
   const open = (
     <GuardedLink href="/goals" className="text-[13px] text-gold hover:underline">
@@ -54,10 +53,10 @@ export function GoalsSnapshot({ ds, className }: { ds: Dataset; className?: stri
               ? t("dash.goals.reached")
               : hold && hold.kind !== "skipping"
                 ? hold.start
-                  ? t("dash.goals.starts", { date: ym(hold.start) })
+                  ? t("dash.goals.starts", { date: f.monthYear(hold.start) })
                   : t("goals.hold.waiting")
                 : p.eta
-                  ? ym(p.eta)
+                  ? f.monthYear(p.eta)
                   : "—";
             return (
               <li key={goal.id}>

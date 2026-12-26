@@ -116,6 +116,8 @@ export function makeFormatters(locale: Locale, currency: string) {
     monthLong: (month: string) => capitalize(monthLong.format(toDate(`${month}-01`))),
     monthName: (month: string) => capitalize(monthOnly.format(toDate(`${month}-01`))),
     monthShort: (month: string) => capitalize(monthShort.format(toDate(`${month}-01`)).replace(".", "")),
+    /** Dec 2026 */
+    monthYear: (month: string) => `${capitalize(monthShort.format(toDate(`${month}-01`)).replace(".", ""))} ${month.slice(0, 4)}`,
     day: (iso: string) => capitalize(dayFmt.format(toDate(iso))),
     dayLong: (iso: string) => capitalize(dayLong.format(toDate(iso))),
     dateShort: (iso: string) => dateShort.format(toDate(iso)),

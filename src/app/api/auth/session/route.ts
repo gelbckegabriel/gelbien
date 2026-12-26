@@ -3,6 +3,7 @@ import { googleConfig } from "@/server/config";
 import { readSession } from "@/server/session";
 import { sheetUrl } from "@/server/sheets";
 
+/** Who is signed in here, if anyone */
 export async function GET() {
   const session = await readSession();
   const body: SessionInfo = {

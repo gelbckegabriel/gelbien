@@ -6,7 +6,7 @@ import { chargeKey, chargesBetween, monthCharges, type LoggedCharge } from "./bi
 import { monthlyCost } from "./finance";
 import { installmentsOf, planSchedule, type PlanStanding } from "./plans";
 import { SUB_KINDS, type Dataset, type Plan, type Subscription, type SubKind } from "./types";
-import { addDays, addMonths, daysInMonth, monthOf, round2, todayISO } from "./utils";
+import { addDays, addMonths, byDate, compare, lastDayOf, monthOf, round2, sum, todayISO } from "./utils";
 
 /**
  * paid — logged; late — its day has passed and nothing was logged (forgotten, maybe); today; soon;
@@ -45,8 +45,7 @@ export function chargeState(c: LoggedCharge, today: string, skipped: ReadonlySet
 
 /** Everything charged in `month`, by day. */
 export function monthDays(ds: DaysData, month: string, today = todayISO(), skipped: ReadonlySet<string> = new Set()): DayItem[] {
-  const last = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
-  const out: DayItem[] = chargesBetween(ds, `${month}-01`, last).map((c) => ({
+  const out: DayItem[] = chargesBetween(ds, `${month}-01`, lastDayOf(month)).map((c) => ({
     key: chargeKey(c),
     id: c.sub.id,
     date: c.date,
@@ -69,12 +68,12 @@ export function monthDays(ds: DaysData, month: string, today = todayISO(), skipp
   for (const sub of ds.subscriptions) {
     if (sub.status === "trial" && monthOf(sub.trialEnd) === month) out.push({ key: `${sub.id}|trial`, id: sub.id, date: sub.trialEnd, name: sub.name, category: sub.category, amount: sub.amount, kind: sub.kind, state: "trial" });
   }
-  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return out.sort(byDate);
 }
 
 /** What went out of `items`, and what's still to pay (the same as the budget's "bills still to pay") */
 export function dayTotals(items: DayItem[]): { paid: number; due: number } {
-  const of = (...states: DayState[]) => round2(items.filter((i) => states.includes(i.state)).reduce((a, i) => a + i.amount, 0));
+  const of = (...states: DayState[]) => round2(sum(items.filter((i) => states.includes(i.state)), (i) => i.amount));
   return { paid: of("paid", "auto"), due: of("late", "today", "soon") };
 }
 
@@ -109,9 +108,10 @@ export function recurringGroups(ds: DaysData, month: string, today = todayISO(),
       const charge = charges.get(sub.id) ?? null;
       return { sub, charge, state: charge && chargeState(charge, today, skipped) };
     });
+    // without a day: free trials by when they end, then the rest
     const when = (r: RecurringRow) => r.charge?.date ?? (r.sub.status === "trial" ? r.sub.trialEnd || "9998" : "9999");
-    all.sort((a, b) => STATUS_ORDER[a.sub.status] - STATUS_ORDER[b.sub.status] || (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0) || monthlyCost(b.sub) - monthlyCost(a.sub));
-    const cost = (status: Subscription["status"]) => subs.filter((s) => s.status === status).reduce((a, s) => a + monthlyCost(s), 0);
+    all.sort((a, b) => STATUS_ORDER[a.sub.status] - STATUS_ORDER[b.sub.status] || compare(when(a), when(b)) || monthlyCost(b.sub) - monthlyCost(a.sub));
+    const cost = (status: Subscription["status"]) => sum(subs.filter((s) => s.status === status), monthlyCost);
     const monthly = cost("active");
     return { kind, late: all.filter((r) => r.state === "late"), rows: all.filter((r) => r.state !== "late"), monthly: round2(monthly), yearly: round2(monthly * 12), trials: round2(cost("trial")) };
   }).filter((g) => g.late.length + g.rows.length > 0);
@@ -131,19 +131,17 @@ export interface CommitmentMonth {
 export function commitmentMonths(plan: Plan, standing: Pick<PlanStanding, "schedule" | "made">, ds: DaysData, today = todayISO(), before = 2, count = 6): CommitmentMonth[] {
   const now = monthOf(today);
   const months = Array.from({ length: count }, (_, i) => addMonths(now, i - before));
-  const last = months[count - 1];
-  const charges = new Map(
-    plan.kind === "installments"
-      ? []
-      : chargesBetween({ ...ds, subscriptions: [], plans: [plan] }, `${months[0]}-01`, `${last}-${String(daysInMonth(last)).padStart(2, "0")}`).map((c) => [monthOf(c.date), c] as const),
-  );
-  // installments go by their expenses: one can be moved, or the rest cancelled
-  const parts = plan.kind === "installments" ? installmentsOf(plan, ds.transactions) : [];
-  return months.map((month): CommitmentMonth => {
-    if (plan.kind === "installments") {
+  if (plan.kind === "installments") {
+    // by their expenses: one can be moved, or the rest cancelled
+    const parts = installmentsOf(plan, ds.transactions);
+    return months.map((month): CommitmentMonth => {
       const part = parts.find((t) => monthOf(t.date) === month);
       return { month, state: !part ? "none" : part.date <= today ? "made" : "ahead" };
-    }
+    });
+  }
+  const loan = chargesBetween({ ...ds, subscriptions: [], plans: [plan] }, `${months[0]}-01`, lastDayOf(months[count - 1]));
+  const charges = new Map(loan.map((c) => [monthOf(c.date), c]));
+  return months.map((month): CommitmentMonth => {
     const i = standing.schedule.findIndex((p) => monthOf(p.date) === month);
     if (i < 0) return { month, state: "none" };
     const charge = charges.get(month);

@@ -17,7 +17,7 @@ import type { Dataset } from "@/lib/types";
 import { useExpenseScope, useUi, useView } from "@/lib/ui-store";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, newestFirst, normalize, round2 } from "@/lib/utils";
+import { addMonths, newestFirst, normalize, round2, sum } from "@/lib/utils";
 
 const PAGE = 120;
 
@@ -99,10 +99,10 @@ function Expenses() {
 
   const summary = (
     <Summary
-      total={round2(rows.reduce((a, r) => a + r.amount, 0))}
+      total={round2(sum(rows, (r) => r.amount))}
       count={rows.length}
       of={filtered ? list.all : null}
-      moneyIn={round2(ins.reduce((a, m) => a + m.amount, 0))}
+      moneyIn={round2(sum(ins, (m) => m.amount))}
       onClear={filtered ? clearFilters : undefined}
       menu={<ExportButton ds={ds} start={{ month: allTime ? null : month, picked, query, byAmount: sort === "amount" }} />}
     />

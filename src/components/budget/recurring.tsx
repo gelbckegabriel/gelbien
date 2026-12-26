@@ -8,12 +8,12 @@ import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import { commitmentMonths, dayTotals, monthDays, recurringGroups, type CommitmentMonth, type DayItem, type RecurringGroup, type RecurringRow } from "@/lib/month-days";
 import { commitments, commitmentsIn, planAmountIn, type Commitments } from "@/lib/plans";
-import type { Category, Dataset, Plan } from "@/lib/types";
+import type { Category, Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, todayISO } from "@/lib/utils";
+import { addMonths, cn, currentMonth, sum, todayISO } from "@/lib/utils";
 import { BillCheck, chargeAmount, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
 import { CategoryIcon } from "../icons";
-import { PlanDialog } from "../plans/plan-dialog";
+import { usePlanDialog } from "../plans/plan-dialog";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, Section } from "../ui/card";
@@ -237,13 +237,10 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
 function CommitmentsPart({ ds, c, looks, items, lit, onLight }: { ds: Dataset; c: Commitments; looks: Looks; items: DayItem[] } & Lit) {
   const { t, f } = useI18n();
   const month = currentMonth();
-  // kept mounted while it closes, so the sheet can animate out; the nonce starts a fresh form each time
-  const [editing, setEditing] = useState<{ plan: Plan | null; simulate: boolean; nonce: number; open: boolean }>({ plan: null, simulate: false, nonce: 0, open: false });
-  const edit = (plan: Plan | null, simulate = false) => setEditing({ plan, simulate, nonce: Date.now(), open: true });
-  const toLog = items.filter((x) => x.kind === "loan" && x.state === "late").reduce((a, x) => a + x.amount, 0);
+  const { edit, dialog } = usePlanDialog(ds);
+  const toLog = sum(items.filter((x) => x.kind === "loan" && x.state === "late"), (x) => x.amount);
   // paid on top of a loan's payment, from this month's money
   const extra = useMemo(() => commitmentsIn(ds, month).extra, [ds, month]);
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   return (
     // not "commitments": the dashboard, kept alive behind this page, has a card by that id
     <section id="plans" className="mt-5 scroll-mt-20 border-t border-line pt-4">
@@ -293,7 +290,7 @@ function CommitmentsPart({ ds, c, looks, items, lit, onLight }: { ds: Dataset; c
               {c.frees.slice(0, 3).map((x, i) => (
                 <span key={x.plan.id}>
                   {i > 0 && ", "}
-                  <span className="tabular text-good">{t("plans.c.freesAmount", { amount: f.amount(x.amount) })}</span> {t("plans.c.freesWhen", { month: ym(x.month) })}
+                  <span className="tabular text-good">{t("plans.c.freesAmount", { amount: f.amount(x.amount) })}</span> {t("plans.c.freesWhen", { month: f.monthYear(x.month) })}
                 </span>
               ))}
             </p>
@@ -305,7 +302,7 @@ function CommitmentsPart({ ds, c, looks, items, lit, onLight }: { ds: Dataset; c
           </div>
         </>
       )}
-      <PlanDialog key={`plan-${editing.nonce}`} ds={ds} open={editing.open} plan={editing.plan} simulate={editing.simulate} onClose={() => setEditing((e) => ({ ...e, open: false }))} />
+      {dialog}
     </section>
   );
 }
@@ -331,7 +328,6 @@ function Commitment({
   // the earliest one nobody logged (and that wasn't skipped): that's the one to do first
   const missed = months.find((m) => m.state === "missed" && m.charge && !skipped.has(chargeKey(m.charge)));
   const loan = plan.kind !== "installments";
-  const until = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   // an extra every month starting next month, or a payment changing then
   const changes = next > 0 && Math.abs(next - monthly) >= 1;
   const press = (m: CommitmentMonth) => {
@@ -366,7 +362,7 @@ function Commitment({
         </span>
         <span className="relative shrink-0 text-right">
           <span className="tabular block text-sm font-semibold leading-snug text-ink">{f.money(monthly)}</span>
-          <span className="block text-xs leading-snug text-ink-3">{t("plans.c.until", { date: until(standing.end) })}</span>
+          <span className="block text-xs leading-snug text-ink-3">{t("plans.c.until", { date: f.monthYear(standing.end) })}</span>
         </span>
       </button>
       <ol className="grid grid-cols-6 px-2 pb-1 pt-3">

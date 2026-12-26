@@ -7,7 +7,7 @@ import { useDataset } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { parseAmount, round2, todayISO } from "@/lib/utils";
+import { parseAmount, round2, sum, todayISO } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/form";
@@ -36,7 +36,7 @@ function AmountsForm({ ds, open, charges, paidOn, onClose }: { ds: Dataset; open
   const rest = charges.filter((c) => !c.sub.varies);
   const amounts = new Map(asked.map(({ c }) => [chargeKey(c), round2(parseAmount(typed[chargeKey(c)]))]));
   const ready = [...amounts.values()].every((n) => n > 0);
-  const total = round2([...amounts.values(), ...rest.map((c) => c.sub.amount)].reduce((a, n) => a + n, 0));
+  const total = round2(sum([...amounts.values(), ...rest.map((c) => c.sub.amount)], (n) => n));
   const one = asked.length === 1;
   const today = todayISO();
 

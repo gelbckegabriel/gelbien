@@ -5,20 +5,8 @@
  * Pure: takes already-parsed sheet data so it runs in the browser and in tests.
  */
 import { defaultSettings, guessKind, OTHER_COLOR, templateFor } from "./defaults";
-import type {
-  BudgetLine,
-  Category,
-  Cycle,
-  Dataset,
-  ExpenseType,
-  IncomeLine,
-  Locale,
-  Priority,
-  SubStatus,
-  Subscription,
-  Transaction,
-} from "./types";
-import { normalize, parseAmount, round2, serialToISO } from "./utils";
+import type { BudgetLine, Category, Cycle, Dataset, ExpenseType, IncomeLine, Locale, Priority, SubStatus, Subscription, Transaction } from "./types";
+import { compare, normalize, pad, parseAmount, round2, serialToISO } from "./utils";
 
 export type SheetData = { sheet: string; data: unknown[][] };
 
@@ -27,8 +15,7 @@ export interface ImportResult {
   stats: { transactions: number; categories: number; subscriptions: number; skipped: number };
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
+/** A date cell, or a date typed as text. null when it isn't one. */
 function toISODate(v: unknown): string | null {
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
     return `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`;
@@ -44,11 +31,13 @@ function toISODate(v: unknown): string | null {
   return null;
 }
 
+/** A cell as text; a lone dash is an empty one */
 const text = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v).trim();
   return s === "-" || s === "—" ? "" : s;
 };
 
+/** One of our codes, from the word the workbook has for it */
 function mapEnum<T extends string>(v: unknown, table: Record<string, T>, fallback: T): T {
   const k = normalize(text(v));
   return table[k] ?? fallback;
@@ -69,21 +58,23 @@ const STATUS: Record<string, SubStatus> = {
   ativa: "active", ativo: "active", active: "active", "teste gratis": "trial", trial: "trial",
   pausada: "paused", paused: "paused", cancelada: "cancelled", cancelled: "cancelled", canceled: "cancelled",
 };
-// the old "worth it?" column: one not worth it is superfluous
-const WORTH: Record<string, "yes" | "maybe" | "no"> = { sim: "yes", yes: "yes", talvez: "maybe", maybe: "maybe", nao: "no", no: "no" };
+/** What the old "worth it?" column has for one that isn't */
+const WORTHLESS = new Set(["nao", "no"]);
 
-/** Find the header row (first row containing all `needles`) and return a column lookup. */
-function header(rows: unknown[][], needles: string[]) {
-  for (let r = 0; r < Math.min(rows.length, 15); r++) {
-    const cells = rows[r].map((c) => normalize(text(c)));
-    if (needles.every((n) => cells.some((c) => c.startsWith(n)))) {
-      // Exact header match wins over prefix match ("Categoria" must not hit "Categorias").
-      const col = (...names: string[]) => {
-        const exact = cells.findIndex((c) => names.includes(c));
-        return exact !== -1 ? exact : cells.findIndex((c) => names.some((n) => c.startsWith(n)));
-      };
-      return { row: r, col };
-    }
+/**
+ * A sheet's rows under its headers, and where each column is: the first row with all of `needles` in it is
+ * the header row. null when the workbook has no such sheet, or it isn't laid out like one.
+ */
+function table(rows: unknown[][] | null, ...needles: string[]) {
+  for (const [i, row] of (rows ?? []).slice(0, 15).entries()) {
+    const cells = row.map((c) => normalize(text(c)));
+    if (!needles.every((n) => cells.some((c) => c.startsWith(n)))) continue;
+    // Exact header match wins over prefix match ("Categoria" must not hit "Categorias").
+    const col = (...names: string[]) => {
+      const exact = cells.findIndex((c) => names.includes(c));
+      return exact !== -1 ? exact : cells.findIndex((c) => names.some((n) => c.startsWith(n)));
+    };
+    return { rows: rows!.slice(i + 1), col };
   }
   return null;
 }
@@ -93,201 +84,202 @@ function findSheet(sheets: SheetData[], ...names: string[]) {
   return sheets.find((s) => wanted.includes(normalize(s.sheet)))?.data ?? null;
 }
 
+/** The categories and payment methods found so far: any sheet can name one that the others don't */
+function catalog() {
+  const categories: Category[] = [];
+  const payments: string[] = [];
+  const byName = new Map<string, Category>();
+  return {
+    categories,
+    payments,
+    /** The category with this name, added when it's new */
+    category(name: string): Category {
+      const key = normalize(name);
+      const known = byName.get(key);
+      if (known) return known;
+      const look = templateFor(name);
+      const added: Category = { name, color: look?.color ?? OTHER_COLOR, icon: look?.icon ?? "Package", order: categories.length, subcategories: [], archived: false };
+      categories.push(added);
+      byName.set(key, added);
+      return added;
+    },
+    addSubcategory(cat: Category, name: string) {
+      if (name && !cat.subcategories.some((s) => normalize(s) === normalize(name))) cat.subcategories.push(name);
+    },
+    addPayment(name: string) {
+      if (name && !payments.includes(name)) payments.push(name);
+    },
+  };
+}
+type Catalog = ReturnType<typeof catalog>;
+
+/** Config: categories, subcategories, payment methods */
+function readConfig(sheets: SheetData[], found: Catalog) {
+  const config = table(findSheet(sheets, "Config", "Configurações", "Settings"), "categoria", "subcategoria");
+  if (!config) return;
+  const list = config.col("categorias");
+  const category = config.col("categoria");
+  const subcategory = config.col("subcategoria");
+  const payment = config.col("forma de pagamento", "pagamento");
+  for (const row of config.rows) {
+    if (list !== category && text(row[list])) found.category(text(row[list]));
+    if (text(row[category])) found.addSubcategory(found.category(text(row[category])), text(row[subcategory]));
+    found.addPayment(text(row[payment]));
+  }
+}
+
+/** Lançamentos: the expenses. `skipped` counts the rows with something in them but no date or amount. */
+function readTransactions(sheets: SheetData[], found: Catalog, stamp: string): { transactions: Transaction[]; skipped: number } {
+  const sheet = findSheet(sheets, "Lançamentos", "Lancamentos", "Transactions", "Expenses");
+  const list = table(sheet, "data", "valor") ?? table(sheet, "date", "amount");
+  const transactions: Transaction[] = [];
+  let skipped = 0;
+  if (!list) return { transactions, skipped };
+  const c = {
+    date: list.col("data", "date"),
+    category: list.col("categoria", "category"),
+    sub: list.col("subcategoria", "subcategory"),
+    desc: list.col("descricao", "description"),
+    amount: list.col("valor", "amount"),
+    payment: list.col("pagamento", "payment"),
+    type: list.col("tipo", "type"),
+    priority: list.col("prioridade", "priority"),
+    merchant: list.col("local", "estabelecimento", "merchant"),
+    recurring: list.col("recorrente", "recurring"),
+    notes: list.col("observacoes", "notes"),
+  };
+  list.rows.forEach((row, i) => {
+    const date = toISODate(row[c.date]);
+    const amount = parseAmount(row[c.amount]);
+    if (!date || !amount) {
+      if (row.some((v) => text(v))) skipped++;
+      return;
+    }
+    const category = found.category(text(row[c.category]) || "Outros");
+    const subcategory = text(row[c.sub]);
+    found.addSubcategory(category, subcategory);
+    const payment = text(row[c.payment]);
+    found.addPayment(payment);
+    transactions.push({
+      id: `imp_${date.replace(/-/g, "")}_${String(i).padStart(4, "0")}`,
+      date,
+      category: category.name,
+      subcategory,
+      description: text(row[c.desc]),
+      amount: round2(amount),
+      payment,
+      type: mapEnum(row[c.type], TYPE, "variable"),
+      priority: mapEnum(row[c.priority], PRIORITY, "important"),
+      merchant: text(row[c.merchant]),
+      recurring: YES.has(normalize(text(row[c.recurring]))),
+      notes: text(row[c.notes]),
+      receiptUrl: "",
+      createdAt: stamp,
+      updatedAt: stamp,
+      group: "",
+      prices: [],
+      billId: "",
+    });
+  });
+  return { transactions, skipped };
+}
+
+/** Orçamento: the limits for every month */
+function readBudgets(sheets: SheetData[], found: Catalog): BudgetLine[] {
+  const budget = table(findSheet(sheets, "Orçamento", "Orcamento", "Budget"), "categoria", "orcamento");
+  if (!budget) return [];
+  const category = budget.col("categoria");
+  const limit = budget.col("orcamento");
+  return budget.rows.flatMap((row): BudgetLine[] => {
+    const name = text(row[category]);
+    // Skip totals and free-text notes (no amount cell, or a sentence rather than a name)
+    if (!name || normalize(name) === "total" || name.length > 60 || text(row[limit]) === "") return [];
+    const cat = found.category(name); // a $0 budget row still declares the category
+    const amount = parseAmount(row[limit]);
+    return amount > 0 ? [{ month: "default", category: cat.name, amount: round2(amount) }] : [];
+  });
+}
+
+/** Dashboard: the reserve and the income, each a number beside its label */
+function readDashboard(sheets: SheetData[]): { reserve: number | null; income: number | null } {
+  const rows = findSheet(sheets, "Dashboard", "Painel") ?? [];
+  const valueAfter = (label: string) => {
+    for (const row of rows) {
+      const at = row.findIndex((v) => normalize(text(v)).startsWith(label));
+      const value = at === -1 ? undefined : row.slice(at + 1).find((v) => typeof v === "number");
+      if (typeof value === "number") return value;
+    }
+    return null;
+  };
+  return { reserve: valueAfter("reserva disponivel"), income: valueAfter("renda") };
+}
+
+/** Assinaturas: recurring payments */
+function readSubscriptions(sheets: SheetData[], found: Catalog): Subscription[] {
+  const sheet = findSheet(sheets, "Assinaturas", "Subscriptions");
+  const list = table(sheet, "servico", "valor") ?? table(sheet, "service", "amount");
+  if (!list) return [];
+  const c = {
+    name: list.col("servico", "service"),
+    category: list.col("categoria", "category"),
+    amount: list.col("valor", "amount"),
+    cycle: list.col("ciclo", "cycle"),
+    day: list.col("dia", "billing"),
+    payment: list.col("forma de pagamento", "payment"),
+    status: list.col("status"),
+    trial: list.col("fim do teste", "trial"),
+    worth: list.col("vale a pena", "worth"),
+    priority: list.col("prioridade", "priority"),
+    notes: list.col("observacoes", "notes"),
+  };
+  return list.rows.flatMap((row, i): Subscription[] => {
+    const name = text(row[c.name]);
+    const amount = parseAmount(row[c.amount]);
+    if (!name || !amount) return [];
+    const day = Number(row[c.day]);
+    const category = text(row[c.category]);
+    const kind = guessKind(category);
+    // without its own priority: not worth it is superfluous, a bill essential, a subscription important
+    const guessed = WORTHLESS.has(normalize(text(row[c.worth]))) ? "superfluous" : kind === "bill" ? "essential" : "important";
+    return [
+      {
+        id: `imp_sub_${i}`,
+        name,
+        category: category ? found.category(category).name : "",
+        amount: round2(amount),
+        cycle: mapEnum(row[c.cycle], CYCLE, "monthly"),
+        billingDay: day >= 1 && day <= 31 ? Math.round(day) : null,
+        payment: text(row[c.payment]),
+        status: mapEnum(row[c.status], STATUS, "active"),
+        trialEnd: toISODate(row[c.trial]) ?? "",
+        priority: mapEnum(row[c.priority], PRIORITY, guessed),
+        notes: text(row[c.notes]),
+        nextCharge: "",
+        kind,
+        subcategory: "",
+        merchant: "",
+        varies: false,
+      },
+    ];
+  });
+}
+
+/** The whole workbook. The sheets are read in this order: a category keeps the place where it's first named. */
 export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new Date()): ImportResult {
   const settings = defaultSettings(locale);
-  const stamp = now.toISOString();
-  let skipped = 0;
+  const found = catalog();
+  readConfig(sheets, found);
+  const { transactions, skipped } = readTransactions(sheets, found, now.toISOString());
+  const budgets = readBudgets(sheets, found);
+  const { reserve, income } = readDashboard(sheets);
+  const subscriptions = readSubscriptions(sheets, found);
 
-  // ---- Config: categories, subcategories, payment methods ----
-  const categories: Category[] = [];
-  const catByKey = new Map<string, Category>();
-  const ensureCategory = (name: string) => {
-    const key = normalize(name);
-    let cat = catByKey.get(key);
-    if (!cat) {
-      const look = templateFor(name);
-      cat = {
-        name,
-        color: look?.color ?? OTHER_COLOR,
-        icon: look?.icon ?? "Package",
-        order: categories.length,
-        subcategories: [],
-        archived: false,
-      };
-      categories.push(cat);
-      catByKey.set(key, cat);
-    }
-    return cat;
-  };
-  const addSub = (cat: Category, sub: string) => {
-    if (sub && !cat.subcategories.some((s) => normalize(s) === normalize(sub))) cat.subcategories.push(sub);
-  };
+  const incomes: IncomeLine[] = income !== null && income > 0 ? [{ month: "default", gross: 0, net: round2(income), note: "" }] : [];
+  if (reserve !== null) settings.reserve = round2(reserve);
+  if (found.payments.length) settings.paymentMethods = found.payments;
+  transactions.sort((a, b) => compare(b.date, a.date));
 
-  const config = findSheet(sheets, "Config", "Configurações", "Settings");
-  const payments: string[] = [];
-  if (config) {
-    const h = header(config, ["categoria", "subcategoria"]);
-    if (h) {
-      const cList = h.col("categorias");
-      const cCat = h.col("categoria");
-      const cSub = h.col("subcategoria");
-      const cPay = h.col("forma de pagamento", "pagamento");
-      for (const row of config.slice(h.row + 1)) {
-        if (cList >= 0 && cList !== cCat && text(row[cList])) ensureCategory(text(row[cList]));
-        if (cCat >= 0 && text(row[cCat])) addSub(ensureCategory(text(row[cCat])), text(row[cSub]));
-        if (cPay >= 0 && text(row[cPay]) && !payments.includes(text(row[cPay]))) payments.push(text(row[cPay]));
-      }
-    }
-  }
-
-  // ---- Lançamentos: transactions ----
-  const transactions: Transaction[] = [];
-  const tx = findSheet(sheets, "Lançamentos", "Lancamentos", "Transactions", "Expenses");
-  if (tx) {
-    const h = header(tx, ["data", "valor"]) ?? header(tx, ["date", "amount"]);
-    if (h) {
-      const c = {
-        date: h.col("data", "date"),
-        category: h.col("categoria", "category"),
-        sub: h.col("subcategoria", "subcategory"),
-        desc: h.col("descricao", "description"),
-        amount: h.col("valor", "amount"),
-        payment: h.col("pagamento", "payment"),
-        type: h.col("tipo", "type"),
-        priority: h.col("prioridade", "priority"),
-        merchant: h.col("local", "estabelecimento", "merchant"),
-        recurring: h.col("recorrente", "recurring"),
-        notes: h.col("observacoes", "notes"),
-      };
-      tx.slice(h.row + 1).forEach((row, i) => {
-        const date = toISODate(row[c.date]);
-        const amount = parseAmount(row[c.amount] as never);
-        if (!date || !amount) {
-          if (row.some((v) => text(v))) skipped++;
-          return;
-        }
-        const catName = text(row[c.category]) || "Outros";
-        const cat = ensureCategory(catName);
-        const sub = text(row[c.sub]);
-        addSub(cat, sub);
-        const payment = text(row[c.payment]);
-        if (payment && !payments.includes(payment)) payments.push(payment);
-        transactions.push({
-          id: `imp_${date.replace(/-/g, "")}_${String(i).padStart(4, "0")}`,
-          date,
-          category: cat.name,
-          subcategory: sub,
-          description: text(row[c.desc]),
-          amount: round2(amount),
-          payment,
-          type: mapEnum(row[c.type], TYPE, "variable"),
-          priority: mapEnum(row[c.priority], PRIORITY, "important"),
-          merchant: text(row[c.merchant]),
-          recurring: YES.has(normalize(text(row[c.recurring]))),
-          notes: text(row[c.notes]),
-          receiptUrl: "",
-          createdAt: stamp,
-          updatedAt: stamp,
-          group: "",
-          prices: [],
-          billId: "",
-        });
-      });
-    }
-  }
-
-  // ---- Orçamento: default monthly budget ----
-  const budgets: BudgetLine[] = [];
-  const budget = findSheet(sheets, "Orçamento", "Orcamento", "Budget");
-  if (budget) {
-    const h = header(budget, ["categoria", "orcamento"]);
-    if (h) {
-      const cCat = h.col("categoria");
-      const cAmt = h.col("orcamento");
-      for (const row of budget.slice(h.row + 1)) {
-        const name = text(row[cCat]);
-        // Skip totals and free-text notes (no amount cell, or a sentence rather than a name)
-        if (!name || normalize(name) === "total" || name.length > 60 || text(row[cAmt]) === "") continue;
-        const cat = ensureCategory(name); // a $0 budget row still declares the category
-        const amount = parseAmount(row[cAmt] as never);
-        if (amount > 0) budgets.push({ month: "default", category: cat.name, amount: round2(amount) });
-      }
-    }
-  }
-
-  // ---- Dashboard: reserve + income ----
-  const incomes: IncomeLine[] = [];
-  const dash = findSheet(sheets, "Dashboard", "Painel");
-  if (dash) {
-    const valueAfterLabel = (label: string) => {
-      for (const row of dash) {
-        const idx = row.findIndex((v) => normalize(text(v)).startsWith(label));
-        if (idx === -1) continue;
-        const val = row.slice(idx + 1).find((v) => typeof v === "number");
-        if (typeof val === "number") return val;
-      }
-      return null;
-    };
-    const reserve = valueAfterLabel("reserva disponivel");
-    const income = valueAfterLabel("renda");
-    if (reserve !== null) settings.reserve = round2(reserve);
-    if (income !== null && income > 0) incomes.push({ month: "default", gross: 0, net: round2(income), note: "" });
-  }
-
-  // ---- Assinaturas: subscriptions ----
-  const subscriptions: Subscription[] = [];
-  const subs = findSheet(sheets, "Assinaturas", "Subscriptions");
-  if (subs) {
-    const h = header(subs, ["servico", "valor"]) ?? header(subs, ["service", "amount"]);
-    if (h) {
-      const c = {
-        name: h.col("servico", "service"),
-        category: h.col("categoria", "category"),
-        amount: h.col("valor", "amount"),
-        cycle: h.col("ciclo", "cycle"),
-        day: h.col("dia", "billing"),
-        payment: h.col("forma de pagamento", "payment"),
-        status: h.col("status"),
-        trial: h.col("fim do teste", "trial"),
-        worth: h.col("vale a pena", "worth"),
-        priority: h.col("prioridade", "priority"),
-        notes: h.col("observacoes", "notes"),
-      };
-      subs.slice(h.row + 1).forEach((row, i) => {
-        const name = text(row[c.name]);
-        const amount = parseAmount(row[c.amount] as never);
-        if (!name || !amount) return;
-        const day = Number(row[c.day]);
-        subscriptions.push({
-          id: `imp_sub_${i}`,
-          name,
-          category: text(row[c.category]) ? ensureCategory(text(row[c.category])).name : "",
-          amount: round2(amount),
-          cycle: mapEnum(row[c.cycle], CYCLE, "monthly"),
-          billingDay: day >= 1 && day <= 31 ? Math.round(day) : null,
-          payment: text(row[c.payment]),
-          status: mapEnum(row[c.status], STATUS, "active"),
-          trialEnd: toISODate(row[c.trial]) ?? "",
-          // its own priority column if it has one, else a bill is essential, a subscription important
-          priority: mapEnum(
-            row[c.priority],
-            PRIORITY,
-            mapEnum(row[c.worth], WORTH, "maybe") === "no" ? "superfluous" : guessKind(text(row[c.category])) === "bill" ? "essential" : "important",
-          ),
-          notes: text(row[c.notes]),
-          nextCharge: "",
-          kind: guessKind(text(row[c.category])),
-          subcategory: "",
-          merchant: "",
-          varies: false,
-        });
-      });
-    }
-  }
-
-  if (payments.length) settings.paymentMethods = payments;
-  transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-
+  const { categories } = found;
   return {
     // The workbook has no accounts, goals, plans or money in; callers keep the ones already in the app.
     data: { transactions, categories, budgets, incomes, subscriptions, accounts: [], balances: [], goals: [], plans: [], moneyIn: [], settings },

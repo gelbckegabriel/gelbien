@@ -48,7 +48,7 @@ export function SplitParts({
   /** what the till offers for a category that isn't in the split yet */
   items: PickItem[];
   /** with an amount but no category, after trying to save */
-  missing: Set<string>;
+  missing: ReadonlySet<string>;
   onActive: (key: string) => void;
   onChange: (key: string, patch: Partial<Omit<SplitPart, "prices">>) => void;
   onPrices: (key: string, prices: number[]) => void;

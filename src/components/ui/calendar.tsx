@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { addDays, addMonths, cn, monthOf, todayISO } from "@/lib/utils";
+import { addDays, addMonths, cn, monthOf, pad, todayISO } from "@/lib/utils";
 import { MonthGrid } from "./month-grid";
 
 /**
@@ -93,7 +93,7 @@ export function Calendar({ value, min, max, onPick }: { value: string; /** the f
       {/* always six weeks tall, so it doesn't jump from month to month */}
       <div ref={grid} role="group" aria-label={f.monthLong(month)} onKeyDown={onKeyDown} className="grid h-60 auto-rows-[2.5rem] grid-cols-7">
         {Array.from({ length: count }, (_, i) => {
-          const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+          const day = `${month}-${pad(i + 1)}`;
           const on = day === value;
           return (
             <button

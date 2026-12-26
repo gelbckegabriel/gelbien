@@ -96,8 +96,6 @@ export const CATEGORY_ICON_GROUPS = [
   { id: "other", icons: ["Package", "Leaf", "Sprout", "Sun", "Snowflake", "Star", "Target", "Rocket", "Anchor", "Cigarette"] },
 ] as const;
 
-export const CATEGORY_ICONS: readonly string[] = CATEGORY_ICON_GROUPS.flatMap((g) => g.icons);
-
 /** 32 — four full rows of eight in the goal picker. */
 export const GOAL_ICONS = [
   "Target", "Car", "Motorbike", "Home", "KeyRound", "Sofa", "Hammer", "Plane", "Palmtree", "Luggage", "Mountain", "Tent", "Caravan",
@@ -111,7 +109,8 @@ export const INSTITUTIONS = [
   "EQ Bank", "KOHO", "Wealthsimple", "Questrade", "American Express", "Nubank", "Itaú", "Banco do Brasil",
 ];
 
-type Tri = [pt: string, en: string, fr: string];
+/** The same words in the three languages, in the order of IDX */
+export type Tri = [pt: string, en: string, fr: string];
 
 interface CategoryTemplate {
   name: Tri;
@@ -312,7 +311,7 @@ const TEMPLATES: CategoryTemplate[] = [
   },
 ];
 
-const IDX: Record<Locale, 0 | 1 | 2> = { pt: 0, en: 1, fr: 2 };
+export const IDX: Record<Locale, 0 | 1 | 2> = { pt: 0, en: 1, fr: 2 };
 
 export function defaultCategories(locale: Locale): Category[] {
   const i = IDX[locale];
@@ -327,6 +326,8 @@ export function defaultCategories(locale: Locale): Category[] {
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The built-in category with this name, in any of the three languages */
+const categoryTemplate = (name: string) => TEMPLATES.find((t) => t.name.some((n) => same(n, name)));
 
 /**
  * A built-in category's name and subcategory names in `locale`, found by their name in any of
@@ -334,7 +335,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  */
 export function builtInTranslation(category: string, subcategories: string[], locale: Locale): { name: string | null; subcategories: (string | null)[] } {
   const i = IDX[locale];
-  const tpl = TEMPLATES.find((t) => t.name.some((n) => same(n, category)));
+  const tpl = categoryTemplate(category);
   const findSub = (s: string) =>
     // its own category's list first, then any built-in (a default subcategory moved elsewhere)
     (tpl?.subs.find((names) => names.some((n) => same(n, s))) ?? TEMPLATES.flatMap((t) => t.subs).find((names) => names.some((n) => same(n, s))))?.[i] ?? null;
@@ -351,13 +352,12 @@ export function hasBuiltInTranslations(categories: { name: string; subcategories
 
 /** Look up a default category's look (icon + color) by any of its three names — used when importing. */
 export function templateFor(name: string): { icon: string; color: string } | null {
-  const n = name.trim().toLowerCase();
-  const tpl = TEMPLATES.find((t) => t.name.some((x) => x.toLowerCase() === n));
+  const tpl = categoryTemplate(name);
   return tpl ? { icon: tpl.icon, color: tpl.color } : null;
 }
 
-/** Built-in payment methods: names in pt / en / fr (the IDX order) and their look. */
-const PAYMENT_TEMPLATES: { names: [string, string, string]; icon: string; color: string }[] = [
+/** Built-in payment methods and their look */
+const PAYMENT_TEMPLATES: { names: Tri; icon: string; color: string }[] = [
   { names: ["Crédito", "Credit", "Crédit"], icon: "CreditCard", color: "#e0707a" },
   { names: ["Débito", "Debit", "Débit"], icon: "WalletCards", color: "#3987e5" },
   { names: ["Dinheiro", "Cash", "Comptant"], icon: "Banknote", color: "#199e70" },
@@ -415,7 +415,7 @@ export function paymentTranslations(methods: string[], locale: Locale): { from: 
  * the ones in the built-in Subscriptions category are subscriptions.
  */
 export function guessKind(category: string): SubKind {
-  return TEMPLATES.some((t) => t.icon === "Repeat" && t.name.some((n) => same(n, category))) ? "subscription" : "bill";
+  return categoryTemplate(category)?.icon === "Repeat" ? "subscription" : "bill";
 }
 
 /** A recurring payment as saved before it had a priority: some had a "worth it?" rating instead. */
@@ -452,8 +452,4 @@ export function defaultSettings(locale: Locale): Settings {
     checkInDay: 1,
     tourSeen: 0,
   };
-}
-
-export function paymentsFor(locale: Locale): string[] {
-  return PAYMENT_TEMPLATES.map((p) => p.names[IDX[locale]]);
 }

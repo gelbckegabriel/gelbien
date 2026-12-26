@@ -3,7 +3,7 @@
 import { Gift, PiggyBank } from "lucide-react";
 import { REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
-import { round2 } from "@/lib/utils";
+import { round2, sum } from "@/lib/utils";
 import { GOLD } from "./charts/kit";
 import { CategoryIcon } from "./icons";
 import { FactIcon, FactLine } from "./ui/fact-line";
@@ -27,7 +27,7 @@ export function ExtraSplit({ month, amount, covers, saved }: { month: string; am
   const { t, f } = useI18n();
   const shown = covers.length > TOP + 1 ? covers.slice(0, TOP) : covers;
   const rest = covers.slice(shown.length);
-  const restAmount = round2(rest.reduce((a, c) => a + c.amount, 0));
+  const restAmount = round2(sum(rest, (c) => c.amount));
   const parts = [
     ...shown.map((c) => ({ key: c.name, color: c.color, amount: c.amount })),
     ...(rest.length ? [{ key: "__rest__", color: REST_COLOR, amount: restAmount }] : []),

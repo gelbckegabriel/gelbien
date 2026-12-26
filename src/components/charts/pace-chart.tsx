@@ -5,7 +5,7 @@ import { Area, AreaChart, CartesianGrid, Line, ReferenceDot, ReferenceLine, Resp
 import type { Dataset } from "@/lib/types";
 import { paceSeries, type MonthForecast } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { addMonths, cn } from "@/lib/utils";
+import { addMonths, cn, pad } from "@/lib/utils";
 import { axisProps, ChartArea, ChartCard, DataTable, GOLD, INK, Legend, TooltipBox, type TooltipRow } from "./kit";
 
 const LAST = "#5b5953";
@@ -70,7 +70,7 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
           )}
           <div className="min-w-0 text-[13px] leading-snug text-ink">
             <p>
-              {t("dash.fc.heading", { amount: f.amount(fc.end), date: f.dateShort(`${month}-${String(endDay).padStart(2, "0")}`) })}
+              {t("dash.fc.heading", { amount: f.amount(fc.end), date: f.dateShort(`${month}-${pad(endDay)}`) })}
               {over !== null && (
                 <span className={over > 0 ? "text-warn" : "text-good"}>
                   {" · "}
@@ -103,7 +103,7 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
               content={({ active, payload, label: day }) =>
                 active && payload?.length ? (
                   <TooltipBox
-                    title={f.dayLong(`${month}-${String(day).padStart(2, "0")}`)}
+                    title={f.dayLong(`${month}-${pad(Number(day))}`)}
                     rows={payload
                       .filter((p) => p.value !== null && p.value !== undefined && p.dataKey !== "band")
                       .map((p): TooltipRow => ({ label: label(String(p.dataKey)), value: f.money(Number(p.value)), color: color(String(p.dataKey)) }))

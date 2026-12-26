@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { foldCategories, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { cn, sum } from "@/lib/utils";
 import { AnimatedNumber } from "../ui/misc";
 import { ChartCard, DataTable, INK, TooltipBox } from "./kit";
 
@@ -12,7 +12,7 @@ export function CategoryDonut({ summary, className }: { summary: MonthSummary; c
   const { t, f } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const data = foldCategories(summary.byCategory, 6).map((d) => ({ ...d, label: d.name === "__other__" ? t("common.rest") : d.name }));
-  const total = data.reduce((a, b) => a + b.value, 0);
+  const total = sum(data, (b) => b.value);
   const focus = hover !== null ? data[hover] : null;
 
   return (

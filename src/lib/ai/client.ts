@@ -54,6 +54,63 @@ function claudeExtras(model: string, effort: Effort) {
   return { extras, effort: supportsEffort ? effort : undefined };
 }
 
+interface JsonRequest<T> {
+  schema: z.ZodType<T>;
+  /** what to do, and a picture or PDF to do it with */
+  ask: string;
+  file?: ReceiptInput;
+  /** who the model is */
+  system?: string;
+  /** the snapshot of the user's finances, after `system`: kept in the provider's cache between requests */
+  context?: string;
+  effort: Effort;
+  /** the error when the model won't */
+  refused?: string;
+}
+
+/** Asks for an answer in the shape of `schema`, from whichever provider the user has. */
+async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, context, effort: wanted, refused = "the model declined this request" }: JsonRequest<T>): Promise<T> {
+  if (ai.provider === "anthropic") {
+    const client = await anthropic(ai);
+    const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
+    const { extras, effort } = claudeExtras(ai.model, wanted);
+    const res = await client.beta.messages.parse({
+      model: ai.model,
+      max_tokens: 16000,
+      ...(system ? { system: context ? cachedSystem(system, context) : system } : {}),
+      messages: [{ role: "user", content: file ? [claudeFile(file), { type: "text", text: ask }] : ask }],
+      output_config: { format: betaZodOutputFormat(schema), ...(effort ? { effort } : {}) },
+      ...extras,
+    });
+    if (res.stop_reason === "refusal") throw new Error(refused);
+    if (!res.parsed_output) throw new Error("the model returned an unexpected format");
+    return res.parsed_output;
+  }
+
+  const client = await gemini(ai);
+  const res = await client.models.generateContent({
+    model: ai.model,
+    contents: file ? [{ role: "user", parts: [{ inlineData: { mimeType: file.mediaType, data: file.base64 } }, { text: ask }] }] : ask,
+    config: {
+      ...(system ? { systemInstruction: context ? `${system}\n\n${context}` : system } : {}),
+      responseMimeType: "application/json",
+      responseJsonSchema: z.toJSONSchema(schema),
+    },
+  });
+  return schema.parse(JSON.parse(res.text ?? "{}"));
+}
+
+/** The instructions, then the user's snapshot: the long part, cached so a chat doesn't pay for it every time */
+const cachedSystem = (system: string, context: string): Anthropic.Beta.BetaTextBlockParam[] => [
+  { type: "text", text: system },
+  { type: "text", text: context, cache_control: { type: "ephemeral" } },
+];
+
+const claudeFile = ({ mediaType, base64 }: ReceiptInput): Anthropic.Beta.BetaContentBlockParam =>
+  mediaType === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: mediaType, data: base64 } }
+    : { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } };
+
 export function friendlyAiError(err: unknown): string {
   const e = err as { status?: number; message?: string; name?: string };
   if (e?.name === "AbortError") return "cancelled";
@@ -66,6 +123,7 @@ export function friendlyAiError(err: unknown): string {
   return msg.length > 160 ? `${msg.slice(0, 160)}…` : msg;
 }
 
+/** Throws when the key or the model is no good */
 export async function testConnection(ai: AiSettings): Promise<void> {
   if (ai.provider === "anthropic") {
     const client = await anthropic(ai);
@@ -82,7 +140,7 @@ export async function testConnection(ai: AiSettings): Promise<void> {
 
 // Lenient on purpose: the SDK passes enums to the model as descriptions, so strict
 // enums would make one near-miss value fail the whole response. Normalized below.
-export const insightSchema = z.object({
+const insightSchema = z.object({
   insights: z
     .array(
       z.object({
@@ -95,20 +153,18 @@ export const insightSchema = z.object({
 });
 
 const TONES = ["good", "warn", "bad", "info"] as const;
-function normalizeInsights(raw: z.infer<typeof insightSchema>): AiInsight[] {
-  return raw.insights.map((i) => {
-    const tone = i.tone.toLowerCase().trim();
-    return {
-      tone: (TONES as readonly string[]).includes(tone) ? (tone as AiInsight["tone"]) : tone.startsWith("warn") ? "warn" : "info",
-      title: i.title,
-      body: i.body,
-    };
-  });
-}
 export interface AiInsight {
   tone: (typeof TONES)[number];
   title: string;
   body: string;
+}
+
+function normalizeInsights(raw: z.infer<typeof insightSchema>): AiInsight[] {
+  return raw.insights.map(({ tone, title, body }) => {
+    const said = tone.toLowerCase().trim();
+    // "warning" is a warn; anything else unheard of just informs
+    return { tone: TONES.find((x) => x === said) ?? (said.startsWith("warn") ? "warn" : "info"), title, body };
+  });
 }
 
 export async function generateInsights(ai: AiSettings, ds: Dataset, month: string, locale: Locale): Promise<AiInsight[]> {
@@ -121,44 +177,14 @@ export async function generateInsights(ai: AiSettings, ds: Dataset, month: strin
     `Write in ${LANGUAGE_NAME[locale]}.`,
   ].join("\n");
 
-  if (ai.provider === "anthropic") {
-    const client = await anthropic(ai);
-    const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
-    const { extras, effort } = claudeExtras(ai.model, "medium");
-    const res = await client.beta.messages.parse({
-      model: ai.model,
-      max_tokens: 16000,
-      system: [
-        { type: "text", text: assistantInstructions(locale) },
-        { type: "text", text: context, cache_control: { type: "ephemeral" } },
-      ],
-      messages: [{ role: "user", content: ask }],
-      output_config: { format: betaZodOutputFormat(insightSchema), ...(effort ? { effort } : {}) },
-      ...extras,
-    });
-    if (res.stop_reason === "refusal") throw new Error("the model declined this request");
-    if (!res.parsed_output) throw new Error("the model returned an unexpected format");
-    return normalizeInsights(res.parsed_output);
-  }
-
-  const client = await gemini(ai);
-  const res = await client.models.generateContent({
-    model: ai.model,
-    contents: ask,
-    config: {
-      systemInstruction: `${assistantInstructions(locale)}\n\n${context}`,
-      responseMimeType: "application/json",
-      responseJsonSchema: z.toJSONSchema(insightSchema),
-    },
-  });
-  return normalizeInsights(insightSchema.parse(JSON.parse(res.text ?? "{}")));
+  return normalizeInsights(await askForJson(ai, { schema: insightSchema, ask, system: assistantInstructions(locale), context, effort: "medium" }));
 }
 
 // ---------------------------------------------------------------------------
 // Category translation
 // ---------------------------------------------------------------------------
 
-export const categoryTranslationSchema = z.object({
+const categoryTranslationSchema = z.object({
   categories: z.array(
     z.object({
       name: z.string().describe("The category name exactly as given"),
@@ -188,7 +214,6 @@ export async function translateCategoryNames(
   locale: Locale,
 ): Promise<Map<string, { name: string; subcategories: Map<string, string> }>> {
   const language = LANGUAGE_NAME[locale];
-  const system = "You translate short labels for a personal-finance budgeting app.";
   const ask = [
     `Translate these spending categories and their subcategories into ${language}.`,
     "Keep each label short and natural — the way a native speaker would name it in a budgeting app, not a word-for-word translation.",
@@ -199,32 +224,7 @@ export async function translateCategoryNames(
     JSON.stringify(groups),
   ].join("\n");
 
-  let raw: z.infer<typeof categoryTranslationSchema>;
-  if (ai.provider === "anthropic") {
-    const client = await anthropic(ai);
-    const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
-    const { extras, effort } = claudeExtras(ai.model, "low");
-    const res = await client.beta.messages.parse({
-      model: ai.model,
-      max_tokens: 16000,
-      system,
-      messages: [{ role: "user", content: ask }],
-      output_config: { format: betaZodOutputFormat(categoryTranslationSchema), ...(effort ? { effort } : {}) },
-      ...extras,
-    });
-    if (res.stop_reason === "refusal") throw new Error("the model declined this request");
-    if (!res.parsed_output) throw new Error("the model returned an unexpected format");
-    raw = res.parsed_output;
-  } else {
-    const client = await gemini(ai);
-    const res = await client.models.generateContent({
-      model: ai.model,
-      contents: ask,
-      config: { systemInstruction: system, responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(categoryTranslationSchema) },
-    });
-    raw = categoryTranslationSchema.parse(JSON.parse(res.text ?? "{}"));
-  }
-
+  const raw = await askForJson(ai, { schema: categoryTranslationSchema, ask, system: "You translate short labels for a personal-finance budgeting app.", effort: "low" });
   return new Map(
     raw.categories.map((c) => [
       c.name,
@@ -237,6 +237,7 @@ export async function translateCategoryNames(
 // Chat
 // ---------------------------------------------------------------------------
 
+/** Answers the last message, a piece at a time through `onText`. */
 export async function streamChat(
   ai: AiSettings,
   ds: Dataset,
@@ -246,25 +247,18 @@ export async function streamChat(
   signal: AbortSignal,
 ): Promise<void> {
   const context = buildFinanceContext(ds);
-  const today = `Today is ${todayISO()}.`;
+  // The (volatile) date goes on the latest user turn, so the cached system prefix stays the same.
+  const said = (turn: ChatTurn, i: number) => (i === history.length - 1 && turn.role === "user" ? `Today is ${todayISO()}.\n\n${turn.content}` : turn.content);
 
   if (ai.provider === "anthropic") {
     const client = await anthropic(ai);
     const { extras, effort } = claudeExtras(ai.model, "medium");
-    const messages: Anthropic.Beta.BetaMessageParam[] = history.map((m, i) => ({
-      role: m.role,
-      // Put the (volatile) date on the latest user turn so the cached system prefix stays stable.
-      content: i === history.length - 1 && m.role === "user" ? `${today}\n\n${m.content}` : m.content,
-    }));
     const stream = client.beta.messages.stream(
       {
         model: ai.model,
         max_tokens: 64000,
-        system: [
-          { type: "text", text: assistantInstructions(locale) },
-          { type: "text", text: context, cache_control: { type: "ephemeral" } },
-        ],
-        messages,
+        system: cachedSystem(assistantInstructions(locale), context),
+        messages: history.map((turn, i) => ({ role: turn.role, content: said(turn, i) })),
         ...(effort ? { output_config: { effort } } : {}),
         ...extras,
       },
@@ -281,10 +275,7 @@ export async function streamChat(
   const client = await gemini(ai);
   const stream = await client.models.generateContentStream({
     model: ai.model,
-    contents: history.map((m, i) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: i === history.length - 1 && m.role === "user" ? `${today}\n\n${m.content}` : m.content }],
-    })),
+    contents: history.map((turn, i) => ({ role: turn.role === "assistant" ? "model" : "user", parts: [{ text: said(turn, i) }] })),
     config: { systemInstruction: `${assistantInstructions(locale)}\n\n${context}`, abortSignal: signal },
   });
   for await (const chunk of stream) {
@@ -301,7 +292,7 @@ export async function streamChat(
 export const RECEIPT_FIELDS = ["amount", "date", "merchant", "description", "category", "subcategory", "payment", "priority"] as const;
 export type ReceiptField = (typeof RECEIPT_FIELDS)[number];
 
-export function receiptSchema(categories: string[], payments: string[]) {
+function receiptSchema(categories: string[], payments: string[]) {
   return z.object({
     amount: z.number().nullable().describe("Total actually paid, including taxes and tip. Positive number."),
     date: z.string().nullable().describe("Purchase date as YYYY-MM-DD"),
@@ -322,6 +313,7 @@ export interface ReceiptInput {
   mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "application/pdf";
 }
 
+/** What a receipt says, to fill in the form with */
 export async function parseReceipt(ai: AiSettings, input: ReceiptInput, ds: Dataset, locale: Locale): Promise<ReceiptResult> {
   const cats = ds.categories.filter((c) => !c.archived);
   const schema = receiptSchema(
@@ -329,7 +321,7 @@ export async function parseReceipt(ai: AiSettings, input: ReceiptInput, ds: Data
     ds.settings.paymentMethods,
   );
   const catalog = cats.map((c) => `- ${c.name}: ${c.subcategories.join("; ")}`).join("\n");
-  const instructions = [
+  const ask = [
     "Extract the purchase from this receipt or invoice for a personal expense tracker.",
     `Today is ${todayISO()}; the user's currency is ${ds.settings.currency}.`,
     "Pick the category and subcategory from this list (use the exact names):",
@@ -339,31 +331,5 @@ export async function parseReceipt(ai: AiSettings, input: ReceiptInput, ds: Data
     `Write the description in ${LANGUAGE_NAME[locale]}. Use null for anything you cannot find, and list every guessed field in "uncertain".`,
   ].join("\n");
 
-  if (ai.provider === "anthropic") {
-    const client = await anthropic(ai);
-    const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
-    const { extras, effort } = claudeExtras(ai.model, "low");
-    const media: Anthropic.Beta.BetaContentBlockParam =
-      input.mediaType === "application/pdf"
-        ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: input.base64 } }
-        : { type: "image", source: { type: "base64", media_type: input.mediaType, data: input.base64 } };
-    const res = await client.beta.messages.parse({
-      model: ai.model,
-      max_tokens: 16000,
-      messages: [{ role: "user", content: [media, { type: "text", text: instructions }] }],
-      output_config: { format: betaZodOutputFormat(schema), ...(effort ? { effort } : {}) },
-      ...extras,
-    });
-    if (res.stop_reason === "refusal") throw new Error("the model declined to read this file");
-    if (!res.parsed_output) throw new Error("the model returned an unexpected format");
-    return res.parsed_output;
-  }
-
-  const client = await gemini(ai);
-  const res = await client.models.generateContent({
-    model: ai.model,
-    contents: [{ role: "user", parts: [{ inlineData: { mimeType: input.mediaType, data: input.base64 } }, { text: instructions }] }],
-    config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(schema) },
-  });
-  return schema.parse(JSON.parse(res.text ?? "{}"));
+  return askForJson(ai, { schema, ask, file: input, effort: "low", refused: "the model declined to read this file" });
 }

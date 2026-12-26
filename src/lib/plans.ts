@@ -3,9 +3,9 @@
  * month. The schedule — each payment, how much of it is interest, what's still owed — is worked out from
  * the plan; nothing of it is stored. Pure, so it runs the same in demo and Google mode.
  */
-import { addDays, paidBy } from "./bill-match";
-import type { Dataset, Plan, PlanExtra, Prepayment, PrepayMode, Subscription, Transaction } from "./types";
-import { addMonths, daysInMonth, monthOf, round2, todayISO } from "./utils";
+import { paidBy } from "./bill-match";
+import type { Dataset, Plan, PlanExtra, Prepayment, PrepayMode, RateChange, Subscription, Transaction } from "./types";
+import { addDays, addMonths, byDate, compare, dayOf, daysBetween, daysInMonth, ISO_DATE, monthOf, pad, round2, sum, todayISO } from "./utils";
 
 export interface PlanPayment {
   /** 1-based */
@@ -23,9 +23,9 @@ export interface PlanPayment {
 export const financed = (p: Pick<Plan, "kind" | "price" | "downPayment">) => round2(Math.max(0, p.kind === "installments" ? p.price : p.price - p.downPayment));
 
 /** The same day `months` later, kept inside shorter months (31 January → 28 February) */
-export function shiftDate(iso: string, months: number, day = Number(iso.slice(8, 10))): string {
-  const m = addMonths(iso.slice(0, 7), months);
-  return `${m}-${String(Math.min(day, daysInMonth(m))).padStart(2, "0")}`;
+export function shiftDate(iso: string, months: number): string {
+  const month = addMonths(monthOf(iso), months);
+  return `${month}-${pad(Math.min(dayOf(iso), daysInMonth(month)))}`;
 }
 
 /**
@@ -45,114 +45,126 @@ export function extraIn(extras: PlanExtra[], month: string): number {
   return out;
 }
 
+/** Schedules already worked out, by plan and currency: every page asks for them many times */
 const schedules = new WeakMap<Plan, Map<string, PlanPayment[]>>();
 
 /** Every payment of a plan, first to last, with its extras and one-time payments. */
 export function planSchedule(p: Plan, currency = ""): PlanPayment[] {
-  const byCurrency = schedules.get(p) ?? new Map<string, PlanPayment[]>();
+  let byCurrency = schedules.get(p);
+  if (!byCurrency) schedules.set(p, (byCurrency = new Map()));
   let out = byCurrency.get(currency);
-  if (!out) {
-    out = buildSchedule(p, currency);
-    byCurrency.set(currency, out);
-    schedules.set(p, byCurrency);
-  }
+  if (!out) byCurrency.set(currency, (out = buildSchedule(p, currency)));
   return out;
 }
 
 function buildSchedule(p: Plan, currency: string): PlanPayment[] {
-  const out: PlanPayment[] = [];
-  const n = Math.max(1, Math.round(p.count));
+  if (financed(p) <= 0 || !ISO_DATE.test(p.firstDate)) return [];
+  return p.kind === "installments" ? installmentSchedule(p) : loanSchedule(p, currency);
+}
+
+const termOf = (p: Plan) => Math.max(1, Math.round(p.count));
+
+/** Interest-free parts of the total: equal, the last one taking the cents left over */
+function installmentSchedule(p: Plan): PlanPayment[] {
+  const n = termOf(p);
   let balance = financed(p);
-  if (balance <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(p.firstDate)) return out;
-  const day = Number(p.firstDate.slice(8, 10));
+  const part = round2(balance / n);
+  return Array.from({ length: n }, (_, i) => {
+    const amount = i === n - 1 ? balance : part;
+    balance = round2(balance - amount);
+    return { seq: i + 1, date: shiftDate(p.firstDate, i), amount, interest: 0, principal: amount, balance };
+  });
+}
 
-  if (p.kind === "installments") {
-    // interest-free parts of the total: equal, the last one taking the cents left over
-    const part = round2(balance / n);
-    for (let k = 1; k <= n; k++) {
-      const amount = k === n ? balance : part;
-      balance = round2(balance - amount);
-      out.push({ seq: k, date: shiftDate(p.firstDate, k - 1, day), amount, interest: 0, principal: amount, balance });
-    }
-    return out;
-  }
+/** 1200 months is the end of any loan */
+const LONGEST = 1200;
+/** Balances are in cents: under half of one, nothing is owed */
+const isPaidOff = (balance: number) => balance <= 0.005;
 
-  const sac = p.amortization === "sac";
-  const rateOf = (rate: number) => monthlyRate({ kind: p.kind, rate }, currency);
-  let r = monthlyRate(p, currency);
-  // the payment that clears `owed` in `left` equal payments at the rate in effect
-  const level = (owed: number, left: number, rr = r) => (left <= 0 ? owed : rr > 0 ? (owed * rr) / (1 - (1 + rr) ** -left) : owed / left);
-  // how many payments of `pay` (extras aside) it takes to clear `owed` at `rr`: where the loan is heading
-  const paymentsLeft = (owed: number, pay: number, rr = r) => {
-    if (owed <= 0.005) return 0;
-    if (sac) return Math.ceil(owed / share - 1e-9);
-    if (pay <= 0) return Infinity;
-    if (rr <= 0) return Math.ceil(owed / pay - 1e-9);
-    const x = 1 - (rr * owed) / pay;
-    return x <= 0 ? Infinity : Math.ceil(-Math.log(x) / Math.log(1 + rr) - 1e-9);
-  };
-  let payment = level(balance, n); // fixed payments (Price)
-  let share = balance / n; // decreasing payments (SAC): the same part of the debt every month
+/**
+ * A loan, payment by payment. Between payments, three things can change where it's heading: a one-time
+ * payment (payDown), a new rate (changeRate), and the extras on top of the payment. What it goes by from
+ * there on is kept in `balance`, `rate`, `payment` (or `share`) and `last`.
+ */
+function loanSchedule(p: Plan, currency: string): PlanPayment[] {
+  const decreasing = p.amortization === "sac";
+  let balance = financed(p);
+  /** per month, the one in effect */
+  let rate = monthlyRate(p, currency);
+
+  /** The payment that clears `owed` in `left` equal payments at `r` a month */
+  const levelPayment = (owed: number, left: number, r = rate) => (left <= 0 ? owed : r > 0 ? (owed * r) / (1 - (1 + r) ** -left) : owed / left);
+
   // the payment planned to be the last: the term, until a one-time payment or a new rate moves it
-  let last = n;
-  const oneTime = new Map<string, Prepayment[]>();
-  const firstMonth = p.firstDate.slice(0, 7);
-  for (const x of [...p.prepayments].sort((a, b) => (a.month < b.month ? -1 : 1))) {
-    if (x.month >= firstMonth) {
-      oneTime.set(x.month, [...(oneTime.get(x.month) ?? []), x]);
-      continue;
-    }
-    // paid before the first payment: straight off what's borrowed
-    balance = round2(balance - Math.min(balance, x.amount));
-    if (x.mode === "lower") {
-      payment = level(balance, last);
-      share = balance / last;
-    } else last = Math.max(1, Math.min(last, paymentsLeft(balance, payment)));
-  }
-  const changes = (p.rateChanges ?? []).filter((c) => /^\d{4}-\d{2}$/.test(c.from)).sort((a, b) => (a.from < b.from ? -1 : 1));
-  let next = 0; // the next rate change to apply
+  let last = termOf(p);
+  let payment = levelPayment(balance, last); // fixed payments (Price)
+  let share = balance / last; // decreasing payments (SAC): the same part of the debt every month
 
-  // 1200 months is the end of any loan
-  for (let k = 1; balance > 0.005 && k <= 1200; k++) {
-    const date = shiftDate(p.firstDate, k - 1, day);
-    const month = date.slice(0, 7);
-    // a new rate from this payment on: what's owed now is all it works on, earlier payments stay as they were
-    while (next < changes.length && changes[next].from <= month) {
-      const c = changes[next++];
-      const nr = rateOf(c.rate);
+  /** How many payments of `pay` (extras aside) it takes to clear `owed` at `r` a month. Infinity: it never would */
+  const paymentsLeft = (owed: number, pay: number, r = rate) => {
+    if (isPaidOff(owed)) return 0;
+    if (decreasing) return Math.ceil(owed / share - 1e-9);
+    if (pay <= 0) return Infinity;
+    if (r <= 0) return Math.ceil(owed / pay - 1e-9);
+    const x = 1 - (r * owed) / pay;
+    return x <= 0 ? Infinity : Math.ceil(-Math.log(x) / Math.log(1 + r) - 1e-9);
+  };
+
+  /** A one-time payment, made after payment `k` (0: before the first one, so straight off what's borrowed) */
+  const payDown = (x: Prepayment, k: number) => {
+    balance = round2(balance - Math.min(balance, x.amount));
+    if (isPaidOff(balance)) return;
+    if (x.mode === "lower") {
+      // keep the end date: spread what's left over the payments still to come
+      const left = Math.max(1, last - k);
+      payment = levelPayment(balance, left);
+      share = balance / left;
+    } else {
+      // same payment, fewer of them
+      last = Math.max(k + 1, Math.min(last, k + paymentsLeft(balance, payment)));
+    }
+  };
+
+  /** A new rate from payment `k` on: what's owed now is all it works on, earlier payments stay as they were */
+  const changeRate = (change: RateChange, k: number) => {
+    const newRate = monthlyRate({ kind: p.kind, rate: change.rate }, currency);
+    // decreasing payments: the same part of the debt every month, only the interest on it changes
+    if (!decreasing) {
       // where it's heading at the old rate (never past the term): the end date a renewal keeps
       const heading = Math.max(1, Math.min(last - k + 1, paymentsLeft(balance, payment)));
-      if (sac) {
-        // the same part of the debt every month: only the interest on it changes
-      } else if (c.keep === "payment" && payment > balance * nr + 0.005 && k - 1 + paymentsLeft(balance, payment, nr) <= 1200) {
+      const samePayment = paymentsLeft(balance, payment, newRate);
+      if (change.keep === "payment" && payment > balance * newRate + 0.005 && k - 1 + samePayment <= LONGEST) {
         // the payment stays, the end moves (later with a higher rate, sooner with a lower one)
-        last = k - 1 + paymentsLeft(balance, payment, nr);
+        last = k - 1 + samePayment;
       } else {
         // the end stays and the payment changes — also when the old payment wouldn't even cover the new
         // interest, or only just (it would take past a hundred years)
-        payment = level(balance, heading, nr);
+        payment = levelPayment(balance, heading, newRate);
         last = k - 1 + heading;
       }
-      r = nr;
     }
-    const interest = round2(balance * r);
-    // the last planned payment clears what's left (the cents rounding leaves behind)
+    rate = newRate;
+  };
+
+  const firstMonth = monthOf(p.firstDate);
+  const prepayments = [...p.prepayments].sort((a, b) => compare(a.month, b.month));
+  const rateChanges = (p.rateChanges ?? []).filter((c) => /^\d{4}-\d{2}$/.test(c.from)).sort((a, b) => compare(a.from, b.from));
+
+  for (const x of prepayments) if (x.month < firstMonth) payDown(x, 0);
+
+  const out: PlanPayment[] = [];
+  for (let k = 1; !isPaidOff(balance) && k <= LONGEST; k++) {
+    const date = shiftDate(p.firstDate, k - 1);
+    const month = monthOf(date);
+    while (rateChanges.length && rateChanges[0].from <= month) changeRate(rateChanges.shift()!, k);
+
+    const interest = round2(balance * rate);
+    // the last planned payment clears what's left (the cents rounding leaves behind);
     // in cents, so the payment is exactly its interest plus its principal
-    const principal = k >= last ? balance : round2(Math.min(balance, Math.max(0, (sac ? share : payment - interest) + extraIn(p.extras, month))));
+    const planned = (decreasing ? share : payment - interest) + extraIn(p.extras, month);
+    const principal = k >= last ? balance : round2(Math.min(balance, Math.max(0, planned)));
     balance = round2(balance - principal);
-    for (const x of oneTime.get(month) ?? []) {
-      balance = round2(balance - Math.min(balance, x.amount));
-      if (balance <= 0.005) break;
-      if (x.mode === "lower") {
-        // keep the end date: spread what's left over the payments still to come
-        const left = Math.max(1, last - k);
-        payment = level(balance, left);
-        share = balance / left;
-      } else {
-        // same payment, fewer of them
-        last = Math.max(k + 1, Math.min(last, k + paymentsLeft(balance, payment)));
-      }
-    }
+    for (const x of prepayments) if (x.month === month) payDown(x, k);
     out.push({ seq: k, date, amount: round2(interest + principal), interest, principal, balance });
   }
   return out;
@@ -166,25 +178,13 @@ export function yearlySplit(schedule: PlanPayment[]): { year: string; principal:
   const out: { year: string; principal: number; interest: number; balance: number }[] = [];
   for (const pay of schedule) {
     const year = pay.date.slice(0, 4);
-    let row = out[out.length - 1];
-    if (!row || row.year !== year) out.push((row = { year, principal: 0, interest: 0, balance: 0 }));
+    let row = out.at(-1);
+    if (row?.year !== year) out.push((row = { year, principal: 0, interest: 0, balance: 0 }));
     row.principal = round2(row.principal + pay.principal);
     row.interest = round2(row.interest + pay.interest);
     row.balance = pay.balance;
   }
   return out;
-}
-
-/** What the payments made (see planStanding's `made`) came to: paying the loan down (principal) and interest. */
-export function paidSoFar(schedule: PlanPayment[], made: boolean[]): { principal: number; interest: number } {
-  let principal = 0;
-  let interest = 0;
-  schedule.forEach((pay, i) => {
-    if (!made[i]) return;
-    principal += pay.principal;
-    interest += pay.interest;
-  });
-  return { principal: round2(principal), interest: round2(interest) };
 }
 
 /** Owed on `asOf`, after the payments made by then: what was borrowed before the first one. */
@@ -194,12 +194,11 @@ export function balanceAt(p: Plan, asOf = todayISO(), currency = ""): number {
   for (const pay of planSchedule(p, currency)) {
     if (pay.date > asOf) break;
     owed = pay.balance;
-    through = pay.date.slice(0, 7);
+    through = monthOf(pay.date);
   }
   // the schedule counts a one-time payment along with its month's payment: one made this month ahead of
   // that payment (or before the first one) is already off what's owed
-  const month = asOf.slice(0, 7);
-  const early = p.prepayments.filter((x) => x.month > through && x.month <= month).reduce((a, x) => a + x.amount, 0);
+  const early = sum(p.prepayments.filter((x) => x.month > through && x.month <= monthOf(asOf)), (x) => x.amount);
   return round2(Math.max(0, owed - early));
 }
 
@@ -253,7 +252,7 @@ export function loanPayments<T extends Pick<Transaction, "id" | "date" | "billId
   });
   // the rest of the payments logged for it (paid well ahead, or late): one payment each, in order
   const lo = addDays(tracked, -31);
-  for (const t of [...candidates].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+  for (const t of [...candidates].sort(byDate)) {
     if (used.has(t.id) || t.billId !== p.id || t.date < lo) continue;
     const i = made.indexOf(false);
     if (i < 0) break;
@@ -271,40 +270,45 @@ export function loanPayments<T extends Pick<Transaction, "id" | "date" | "billId
  */
 export function planStanding(p: Plan, ds: Pick<Dataset, "transactions"> & Partial<Pick<Dataset, "settings">>, today = todayISO()): PlanStanding {
   const schedule = planSchedule(p, ds.settings?.currency);
-  const start = schedule[0]?.date.slice(0, 7) ?? monthOf(p.firstDate || today);
-  if (p.kind === "installments") {
-    const parts = installmentsOf(p, ds.transactions);
-    const left = p.status === "cancelled" ? [] : parts.filter((t) => t.date > today);
-    const last = parts[parts.length - 1]?.date ?? schedule[schedule.length - 1]?.date ?? p.firstDate;
-    const owed = round2(left.reduce((a, t) => a + t.amount, 0));
-    return {
-      schedule,
-      paid: parts.length - left.length,
-      made: schedule.map((_, i) => i < parts.length - left.length),
-      next: left.length ? { seq: parts.length - left.length + 1, date: left[0].date, amount: left[0].amount, interest: 0, principal: left[0].amount, balance: round2(owed - left[0].amount) } : null,
-      owed,
-      start,
-      end: monthOf(last),
-      done: left.length === 0,
-      interestLeft: 0,
-    };
-  }
+  const start = monthOf(schedule[0]?.date ?? (p.firstDate || today));
+  return p.kind === "installments" ? installmentStanding(p, schedule, start, ds.transactions, today) : loanStanding(p, schedule, start, ds.transactions, today);
+}
+
+function installmentStanding(p: Plan, schedule: PlanPayment[], start: string, transactions: Transaction[], today: string): PlanStanding {
+  const parts = installmentsOf(p, transactions);
+  const left = p.status === "cancelled" ? [] : parts.filter((t) => t.date > today);
+  const paid = parts.length - left.length;
+  const owed = round2(sum(left, (t) => t.amount));
+  const [next] = left;
+  return {
+    schedule,
+    paid,
+    made: schedule.map((_, i) => i < paid),
+    next: next ? { seq: paid + 1, date: next.date, amount: next.amount, interest: 0, principal: next.amount, balance: round2(owed - next.amount) } : null,
+    owed,
+    start,
+    end: monthOf(parts.at(-1)?.date ?? schedule.at(-1)?.date ?? p.firstDate),
+    done: left.length === 0,
+    interestLeft: 0,
+  };
+}
+
+function loanStanding(p: Plan, schedule: PlanPayment[], start: string, transactions: Transaction[], today: string): PlanStanding {
   const cancelled = p.status === "cancelled";
-  const { made } = loanPayments(p, schedule, ds.transactions, today);
-  const nextIndex = made.indexOf(false);
-  const month = monthOf(today);
-  const paidDown = schedule.reduce((a, pay, i) => (made[i] ? a + pay.principal : a), 0);
-  const oneTime = p.prepayments.filter((x) => x.month <= month).reduce((a, x) => a + x.amount, 0);
+  const { made } = loanPayments(p, schedule, transactions, today);
+  const next = made.indexOf(false);
+  const paidDown = sum(schedule.filter((_, i) => made[i]), (pay) => pay.principal);
+  const oneTime = sum(p.prepayments.filter((x) => x.month <= monthOf(today)), (x) => x.amount);
   return {
     schedule,
     paid: made.filter(Boolean).length,
     made,
-    next: cancelled || nextIndex < 0 ? null : schedule[nextIndex],
+    next: cancelled || next < 0 ? null : schedule[next],
     owed: cancelled ? 0 : round2(Math.max(0, financed(p) - paidDown - oneTime)),
     start,
-    end: schedule[schedule.length - 1]?.date.slice(0, 7) ?? start,
-    done: cancelled || nextIndex < 0,
-    interestLeft: round2(schedule.reduce((a, pay, i) => (made[i] ? a : a + pay.interest), 0)),
+    end: schedule.length ? monthOf(schedule.at(-1)!.date) : start,
+    done: cancelled || next < 0,
+    interestLeft: round2(sum(schedule.filter((_, i) => !made[i]), (pay) => pay.interest)),
   };
 }
 
@@ -320,7 +324,11 @@ export function owedOn(p: Plan, ds: Pick<Dataset, "transactions"> & Partial<Pick
  * What links an extra payment's expense to its loan. Not the plan's id: an expense with that one is the
  * month's regular payment (see paidBy), and the extra would stand in for it.
  */
-export const extraPaymentLink = (planId: string) => `${planId}~extra`;
+const EXTRA = "~extra";
+export const extraPaymentLink = (planId: string) => `${planId}${EXTRA}`;
+const isExtraPayment = (t: Pick<Transaction, "billId">) => t.billId.endsWith(EXTRA);
+/** The plan an expense's link leads to, extra payment or not */
+const linkedPlanId = (t: Pick<Transaction, "billId">) => (isExtraPayment(t) ? t.billId.slice(0, -EXTRA.length) : t.billId);
 
 /**
  * Tells the expenses that pay a plan — its installments, loan payments and extra payments — from the
@@ -328,9 +336,11 @@ export const extraPaymentLink = (planId: string) => `${planId}~extra`;
  */
 export function planPaymentTest(plans: Pick<Plan, "id">[] | undefined): (t: Pick<Transaction, "billId">) => boolean {
   const ids = new Set((plans ?? []).map((p) => p.id));
-  if (!ids.size) return () => false;
-  return (t) => !!t.billId && (ids.has(t.billId) || (t.billId.endsWith("~extra") && ids.has(t.billId.slice(0, -"~extra".length))));
+  return (t) => ids.has(linkedPlanId(t));
 }
+
+/** The same amount, to the cent */
+const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 /**
  * Keeps a loan's extra payments in step with the expenses that record them (paid from the month's
@@ -344,34 +354,46 @@ export function linkedPlanChanges(
   after: Pick<Dataset, "transactions" | "plans">,
   modes: Map<string, PrepayMode>,
 ): { op: "upsertPlan"; plan: Plan }[] {
-  const extras = (txs: Transaction[]) => new Map(txs.filter((t) => t.billId.endsWith("~extra")).map((t) => [t.id, t]));
+  const extras = (txs: Transaction[]) => new Map(txs.filter(isExtraPayment).map((t) => [t.id, t]));
   const was = extras(before.transactions);
   const now = extras(after.transactions);
-  const same = (a: Transaction, b: Transaction) => a.billId === b.billId && monthOf(a.date) === monthOf(b.date) && Math.abs(a.amount - b.amount) < 0.005;
-  const removed = [...was.values()].filter((t) => !now.has(t.id) || !same(t, now.get(t.id)!));
-  const added = [...now.values()].filter((t) => !was.has(t.id) || !same(t, was.get(t.id)!));
+  const isIn = (others: Map<string, Transaction>) => (t: Transaction) => {
+    const other = others.get(t.id);
+    return !!other && other.billId === t.billId && monthOf(other.date) === monthOf(t.date) && sameMoney(other.amount, t.amount);
+  };
+  // one that was edited is both: its old self goes, its new one comes
+  const removed = [...was.values()].filter((t) => !isIn(now)(t));
+  const added = [...now.values()].filter((t) => !isIn(was)(t));
   if (!removed.length && !added.length) return [];
 
   const plans = new Map(after.plans.map((p) => [p.id, p]));
   const changed = new Map<string, Plan>();
-  const planOf = (t: Transaction) => {
-    const id = t.billId.slice(0, -"~extra".length);
-    return changed.get(id) ?? plans.get(id);
-  };
-  const matches = (t: Transaction) => (x: Prepayment) => x.month === monthOf(t.date) && Math.abs(x.amount - t.amount) < 0.005;
+  const planOf = (t: Transaction) => changed.get(linkedPlanId(t)) ?? plans.get(linkedPlanId(t));
+  const recordedAs = (t: Transaction) => (x: Prepayment) => x.month === monthOf(t.date) && sameMoney(x.amount, t.amount);
   for (const t of removed) {
     const p = planOf(t);
-    const i = p?.prepayments.findIndex(matches(t)) ?? -1;
+    const i = p?.prepayments.findIndex(recordedAs(t)) ?? -1;
     if (!p || i < 0) continue; // already gone (taken off in the plan itself)
     modes.set(t.id, p.prepayments[i].mode);
     changed.set(p.id, { ...p, prepayments: p.prepayments.filter((_, j) => j !== i) });
   }
   for (const t of added) {
     const p = planOf(t);
-    if (!p || p.kind === "installments" || p.prepayments.some(matches(t))) continue; // already there (recorded with the plan)
+    if (!p || p.kind === "installments" || p.prepayments.some(recordedAs(t))) continue; // already there (recorded with the plan)
     changed.set(p.id, { ...p, prepayments: [...p.prepayments, { month: monthOf(t.date), amount: round2(t.amount), mode: modes.get(t.id) ?? "shorten" }] });
   }
   return [...changed.values()].map((plan) => ({ op: "upsertPlan" as const, plan }));
+}
+
+/** How a payment is called where it's listed or logged: "Car loan · 3/60" */
+const paymentLabel = (p: Pick<Plan, "name">, seq: number, count: number) => `${p.name} · ${seq}/${count}`;
+
+/** Which of a loan's payments an expense was logged for: by its label, else the one due closest to it (within three weeks) */
+function paymentLogged(t: Transaction, p: Plan, schedule: PlanPayment[]): PlanPayment | undefined {
+  const byLabel = schedule.find((pay) => t.description === paymentLabel(p, pay.seq, schedule.length));
+  if (byLabel) return byLabel;
+  const gap = (pay: PlanPayment) => Math.abs(daysBetween(pay.date, t.date));
+  return schedule.filter((pay) => gap(pay) <= 21).sort((a, b) => gap(a) - gap(b))[0];
 }
 
 /**
@@ -392,31 +414,22 @@ export function linkedPaymentChanges(
   for (const p of after.plans) {
     const prev = previous.get(p.id);
     if (!prev || prev === p || p.kind === "installments") continue;
-    const was = planSchedule(prev, currency);
-    const is = planSchedule(p, currency);
-    const label = (plan: Plan, pay: PlanPayment, count: number) => `${plan.name} · ${pay.seq}/${count}`;
+    const oldSchedule = planSchedule(prev, currency);
+    const newSchedule = planSchedule(p, currency);
     for (const t of after.transactions) {
       if (t.billId !== p.id) continue;
-      // which payment it was: by its label, else the payment due closest to it (within three weeks)
-      const bySeq = was.find((pay) => t.description === label(prev, pay, was.length));
-      const near = bySeq ?? was.reduce<PlanPayment | undefined>((best, pay) => {
-        const gap = Math.abs(Date.parse(pay.date) - Date.parse(t.date));
-        return gap <= 21 * 86400000 && (!best || gap < Math.abs(Date.parse(best.date) - Date.parse(t.date))) ? pay : best;
-      }, undefined);
-      if (!near) continue;
-      const then = near;
-      const nowPay = is[then.seq - 1];
-      if (!nowPay) continue;
-      const atPlan = Math.abs(t.amount - then.amount) < 0.005;
-      const amount = atPlan ? nowPay.amount : t.amount;
+      const oldPay = paymentLogged(t, prev, oldSchedule);
+      const newPay = oldPay && newSchedule[oldPay.seq - 1];
+      if (!newPay) continue;
+      const amount = sameMoney(t.amount, oldPay.amount) ? newPay.amount : t.amount;
       // the label follows a new name, or a correction that reaches this payment — not a count that a
       // change starting later shortened
-      const relabel = prev.name !== p.name || Math.abs(nowPay.amount - then.amount) >= 0.005;
-      const description = relabel && t.description === label(prev, then, was.length) ? label(p, nowPay, is.length) : t.description;
+      const relabel = (prev.name !== p.name || !sameMoney(newPay.amount, oldPay.amount)) && t.description === paymentLabel(prev, oldPay.seq, oldSchedule.length);
+      const description = relabel ? paymentLabel(p, newPay.seq, newSchedule.length) : t.description;
       const moved = t.category === prev.category && prev.category !== p.category;
       const category = moved ? p.category : t.category;
       const subcategory = moved || (t.category === p.category && t.subcategory === prev.subcategory) ? p.subcategory : t.subcategory;
-      if (Math.abs(amount - t.amount) >= 0.005 || description !== t.description || category !== t.category || subcategory !== t.subcategory) {
+      if (!sameMoney(amount, t.amount) || description !== t.description || category !== t.category || subcategory !== t.subcategory) {
         out.push({ op: "updateTransaction", tx: { ...t, amount, description, category, subcategory, updatedAt: now } });
       }
     }
@@ -424,31 +437,37 @@ export function linkedPaymentChanges(
   return out;
 }
 
+type PlanData = Pick<Dataset, "transactions"> & Partial<Pick<Dataset, "settings">>;
+
+/** What falls in `month` by a plan's own dates: its installments, or the loan's payment */
+function dueIn(p: Plan, month: string, ds: PlanData): number {
+  const payments: { date: string; amount: number }[] = p.kind === "installments" ? installmentsOf(p, ds.transactions) : planSchedule(p, ds.settings?.currency);
+  return sum(payments.filter((x) => monthOf(x.date) === month), (x) => x.amount);
+}
+
+/** What a plan takes out of `month`: its installment(s) that month, or the loan's payment */
+export function planAmountIn(p: Plan, month: string, ds: PlanData): number {
+  return p.status === "active" ? round2(dueIn(p, month, ds)) : 0;
+}
+
 /**
  * The budget's Commitments line for `month`: what the plans take (installments falling in it, loan
  * payments due — from when each loan was added) and what's been logged against them. An extra payment
  * made from the month's money counts as planned too (`extra`): it was decided, not overspent.
  */
-export function commitmentsIn(ds: Partial<Pick<Dataset, "plans" | "settings">> & Pick<Dataset, "transactions">, month: string): { planned: number; paid: number; extra: number } {
-  let planned = 0;
-  for (const p of ds.plans ?? []) {
-    if (p.kind === "installments") planned += installmentsOf(p, ds.transactions).filter((t) => monthOf(t.date) === month).reduce((a, t) => a + t.amount, 0);
-    else if (p.status === "active" && month >= trackedFrom(p).slice(0, 7)) planned += planSchedule(p, ds.settings?.currency).filter((s) => s.date.slice(0, 7) === month).reduce((a, s) => a + s.amount, 0);
-  }
-  const pays = planPaymentTest(ds.plans);
-  let paid = 0;
-  let extra = 0;
-  for (const t of ds.transactions) {
-    if (monthOf(t.date) !== month || !pays(t)) continue;
-    paid += t.amount;
-    if (t.billId.endsWith("~extra")) extra += t.amount;
-  }
-  return { planned: round2(planned + extra), paid: round2(paid), extra: round2(extra) };
+export function commitmentsIn(ds: Partial<Pick<Dataset, "plans">> & PlanData, month: string): { planned: number; paid: number; extra: number } {
+  // a cancelled purchase keeps the installments already paid, and those still count
+  const counts = (p: Plan) => p.kind === "installments" || (p.status === "active" && month >= monthOf(trackedFrom(p)));
+  const planned = sum((ds.plans ?? []).filter(counts), (p) => dueIn(p, month, ds));
+  const paysPlan = planPaymentTest(ds.plans);
+  const payments = ds.transactions.filter((t) => monthOf(t.date) === month && paysPlan(t));
+  const extra = sum(payments.filter(isExtraPayment), (t) => t.amount);
+  return { planned: round2(planned + extra), paid: round2(sum(payments, (t) => t.amount)), extra: round2(extra) };
 }
 
 /** The expenses of an installment plan, by date */
 export function installmentsOf(p: Pick<Plan, "id">, transactions: Transaction[]): Transaction[] {
-  return transactions.filter((t) => t.billId === p.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return transactions.filter((t) => t.billId === p.id).sort(byDate);
 }
 
 /**
@@ -462,19 +481,16 @@ export function installmentTransactions(p: Plan, base: Omit<Transaction, "id" | 
     id: newId(),
     date: pay.date,
     amount: pay.amount,
-    description: `${p.name} · ${pay.seq}/${schedule.length}`,
+    description: paymentLabel(p, pay.seq, schedule.length),
     group: "",
     prices: [],
     billId: p.id,
   }));
 }
 
-/** Whether a plan's payment shows up as a bill: a loan still running, from the month it was added */
-const billed = (p: Plan) => p.kind !== "installments" && p.status === "active";
-
 /** From when a plan's payments are tracked: the month it was added (earlier ones happened before Gelbien knew of it) */
 export function trackedFrom(p: Plan): string {
-  const added = /^\d{4}-\d{2}/.test(p.createdAt) ? `${p.createdAt.slice(0, 7)}-01` : "";
+  const added = /^\d{4}-\d{2}/.test(p.createdAt) ? `${monthOf(p.createdAt)}-01` : "";
   return added > p.firstDate ? added : p.firstDate;
 }
 
@@ -482,11 +498,11 @@ export function trackedFrom(p: Plan): string {
 export function planBill(p: Plan, pay: PlanPayment, count: number): Subscription {
   return {
     id: p.id,
-    name: `${p.name} · ${pay.seq}/${count}`,
+    name: paymentLabel(p, pay.seq, count),
     category: p.category,
     amount: pay.amount,
     cycle: "monthly",
-    billingDay: Number(p.firstDate.slice(8, 10)),
+    billingDay: dayOf(p.firstDate),
     payment: p.payment,
     status: "active",
     trialEnd: "",
@@ -502,17 +518,11 @@ export function planBill(p: Plan, pay: PlanPayment, count: number): Subscription
 
 /** A loan's payments due between `from` and `to` (inclusive), as bills */
 export function planCharges(p: Plan, from: string, to: string, currency = ""): { sub: Subscription; date: string; plan: Plan }[] {
-  if (!billed(p)) return [];
+  // only a loan still running: installments log themselves
+  if (p.kind === "installments" || p.status !== "active") return [];
   const schedule = planSchedule(p, currency);
   const start = trackedFrom(p);
   return schedule.filter((s) => s.date >= from && s.date <= to && s.date >= start).map((s) => ({ sub: planBill(p, s, schedule.length), date: s.date, plan: p }));
-}
-
-/** What a plan takes out of `month`: its installment(s) that month, or the loan's payment */
-export function planAmountIn(p: Plan, month: string, ds: Pick<Dataset, "transactions"> & Partial<Pick<Dataset, "settings">>): number {
-  if (p.status !== "active") return 0;
-  if (p.kind === "installments") return round2(installmentsOf(p, ds.transactions).filter((t) => monthOf(t.date) === month).reduce((a, t) => a + t.amount, 0));
-  return round2(planSchedule(p, ds.settings?.currency).filter((s) => s.date.slice(0, 7) === month).reduce((a, s) => a + s.amount, 0));
 }
 
 /** Installments still to pay on `asOf` that count as a debt in net worth (from plans bought by then) */
@@ -520,7 +530,7 @@ export function installmentsOwed(ds: Partial<Pick<Dataset, "plans" | "transactio
   let owed = 0;
   for (const p of ds.plans ?? []) {
     if (p.kind !== "installments" || p.status !== "active" || !p.countAsDebt || (p.createdAt && p.createdAt.slice(0, 10) > asOf)) continue;
-    for (const t of installmentsOf(p, ds.transactions ?? [])) if (t.date > asOf) owed += t.amount;
+    for (const t of ds.transactions ?? []) if (t.billId === p.id && t.date > asOf) owed += t.amount;
   }
   return round2(owed);
 }
@@ -537,7 +547,7 @@ export interface Commitments {
 }
 
 /** The plans still running: what they take each month, what's still owed, when money frees up. */
-export function commitments(ds: Pick<Dataset, "plans" | "transactions"> & Partial<Pick<Dataset, "settings">>, today = todayISO()): Commitments {
+export function commitments(ds: Pick<Dataset, "plans"> & PlanData, today = todayISO()): Commitments {
   const month = monthOf(today);
   const lines = ds.plans
     .filter((p) => p.status === "active")
@@ -548,8 +558,8 @@ export function commitments(ds: Pick<Dataset, "plans" | "transactions"> & Partia
       return { plan, standing, monthly };
     })
     .filter((l) => !l.standing.done || planAmountIn(l.plan, month, ds) > 0)
-    .sort((a, b) => (a.standing.end < b.standing.end ? -1 : a.standing.end > b.standing.end ? 1 : 0));
-  const total = (m: string) => round2(lines.reduce((a, l) => a + planAmountIn(l.plan, m, ds), 0));
+    .sort((a, b) => compare(a.standing.end, b.standing.end));
+  const total = (m: string) => round2(sum(lines, (l) => planAmountIn(l.plan, m, ds)));
   const thisMonth = total(month);
   let change: Commitments["change"] = null;
   for (let i = 1; i <= 24 && !change; i++) {
@@ -562,7 +572,7 @@ export function commitments(ds: Pick<Dataset, "plans" | "transactions"> & Partia
   return {
     thisMonth,
     change,
-    owed: round2(lines.reduce((a, l) => a + l.standing.owed, 0)),
+    owed: round2(sum(lines, (l) => l.standing.owed)),
     lines,
     frees: lines
       .filter((l) => l.standing.end < horizon)

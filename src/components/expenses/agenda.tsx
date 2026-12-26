@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { FOLD_AWAY, REVEAL } from "@/lib/motion";
 import type { Category, MoneyIn, Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, monthOf, round2, todayISO } from "@/lib/utils";
+import { cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 
 const PAGE = 120;
 
@@ -125,7 +125,7 @@ export function Agenda({
               >
                 {/* stays in view beside a long day */}
                 <div aria-hidden className="sticky top-[calc(env(safe-area-inset-top)+5rem)] w-8 shrink-0 self-start pb-1 pt-2.5 text-center">
-                  <span className={cn("block text-xl font-semibold leading-none tabular-nums", d.date === today ? "text-gold-bright" : "text-ink")}>{Number(d.date.slice(8, 10))}</span>
+                  <span className={cn("block text-xl font-semibold leading-none tabular-nums", d.date === today ? "text-gold-bright" : "text-ink")}>{dayOf(d.date)}</span>
                   <span className="mt-1 block text-[11px] leading-none text-ink-3">{weekday(d.date, f.weekday)}</span>
                 </div>
                 {list(d)}
@@ -223,7 +223,7 @@ function ExpenseRow({ txs, date, category }: { txs: Transaction[]; date: string;
   const openExpense = useUi((s) => s.openExpense);
   const [tx] = txs;
   const split = txs.length > 1;
-  const total = round2(txs.reduce((a, x) => a + x.amount, 0));
+  const total = round2(sum(txs, (x) => x.amount));
   return (
     <Row
       icon={category?.icon ?? "Package"}

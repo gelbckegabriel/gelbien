@@ -3,7 +3,7 @@
 import { BellRing, CalendarPlus, ChevronDown, Landmark, Plus } from "lucide-react";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { balanceHistory, checkInMonths, checkInStatus, latestBalances, monthsBetween, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
+import { balanceHistory, checkInMonths, checkInStatus, latestBalances, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
 import { downloadFile } from "@/lib/files";
 import { monthlyReminderIcs } from "@/lib/ics";
 import { useI18n } from "@/lib/i18n";
@@ -13,7 +13,7 @@ import { useMutate } from "@/lib/data/hooks";
 import { inOrder } from "@/lib/reorder";
 import { useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { cn, currentMonth, monthOf, round2, todayISO } from "@/lib/utils";
+import { cn, currentMonth, monthOf, monthsBetween, round2, sum, todayISO } from "@/lib/utils";
 import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
 import { DayGrid } from "../entry/cells";
 import { Panel } from "../entry/panel";
@@ -254,9 +254,9 @@ export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; on
   const today = todayISO();
   const owing = ds.plans
     .filter((p) => p.kind === "installments" && p.status === "active" && p.countAsDebt)
-    .map((p) => ({ name: p.name, owed: round2(installmentsOf(p, ds.transactions).reduce((a, x) => a + (x.date > today ? x.amount : 0), 0)) }))
+    .map((p) => ({ name: p.name, owed: round2(sum(installmentsOf(p, ds.transactions), (x) => (x.date > today ? x.amount : 0))) }))
     .filter((p) => p.owed > 0);
-  const owed = round2(owing.reduce((a, p) => a + p.owed, 0));
+  const owed = round2(sum(owing, (p) => p.owed));
 
   const addReminder = () => {
     const ics = monthlyReminderIcs({

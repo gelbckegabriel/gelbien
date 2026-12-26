@@ -2,11 +2,11 @@
 
 import { CalendarClock, CalendarOff, Hourglass, Plus, SlidersHorizontal, Trophy } from "lucide-react";
 import { motion } from "motion/react";
-import { contributes, monthsBetween, type GoalPlan } from "@/lib/goals";
+import { contributes, type GoalPlan } from "@/lib/goals";
 import { useI18n, type Formatters, type TFn } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import type { Goal } from "@/lib/types";
-import { cn, currentMonth, monthOf } from "@/lib/utils";
+import { cn, currentMonth, monthOf, monthsBetween } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -49,13 +49,10 @@ export function HoldBadge({ hold }: { hold: NonNullable<ReturnType<typeof goalHo
   );
 }
 
-/** "Jul 2027" */
-const monthYear = (f: Formatters, month: string) => `${f.monthShort(month)} ${month.slice(0, 4)}`;
-
 /** When the goal is reached, with how that sits with its deadline (without one: how far off it is) */
 export function arrival(goal: Goal, plan: GoalPlan, t: TFn, f: Formatters): { date: string; note: string; tone?: string } {
   if (!plan.eta) return { date: t("goals.card.noDate"), note: t("goals.card.atThisPace"), tone: "text-warn" };
-  const date = monthYear(f, plan.eta);
+  const date = f.monthYear(plan.eta);
   if (!goal.targetDate || goal.status === "paused") return { date, note: durationText(t, f, plan.months) };
   const early = monthsBetween(plan.eta, monthOf(goal.targetDate));
   if (early === 0) return { date, note: t("goals.card.onTime"), tone: "text-good" };

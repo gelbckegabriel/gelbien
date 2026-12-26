@@ -1,5 +1,5 @@
 import type { MoneyIn, Priority, Transaction } from "./types";
-import { daysInMonth, monthOf, normalize, round2 } from "./utils";
+import { addTo, dayOf, daysInMonth, monthOf, normalize, round2 } from "./utils";
 
 /** What's picked in each filter. Several in one add up (either category); across filters they narrow (and that priority). */
 export interface Picked {
@@ -48,7 +48,7 @@ export function expenseList(transactions: Transaction[], { q, categories, priori
   );
   const matching = totalsBy(others, (tx) => tx.category);
   const uses = new Map<string, number>();
-  for (const tx of scope) if (tx.payment) uses.set(tx.payment, (uses.get(tx.payment) ?? 0) + 1);
+  for (const tx of scope) if (tx.payment) addTo(uses, tx.payment, 1);
   return {
     rows: categories.length ? others.filter((tx) => categories.includes(tx.category)) : others,
     /** how many expenses there are before filtering */
@@ -81,6 +81,6 @@ const withPicked = (names: string[], picked: string[]) => [...names, ...picked.f
 /** What was spent on each day of the month, first to last. */
 export function dailyTotals(rows: Transaction[], month: string): number[] {
   const out = Array.from({ length: daysInMonth(month) }, () => 0);
-  for (const tx of rows) if (monthOf(tx.date) === month) out[Number(tx.date.slice(8, 10)) - 1] += tx.amount;
+  for (const tx of rows) if (monthOf(tx.date) === month) out[dayOf(tx.date) - 1] += tx.amount;
   return out.map(round2);
 }

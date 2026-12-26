@@ -22,7 +22,7 @@ import { pagePreviews, paperFor, svgPaths, ticketImage, type IconPaths, type Pic
 import type { Dataset, Transaction } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { addDays, addMonths, cn, currentMonth, daysInMonth, monthOf, newestFirst, normalize, todayISO } from "@/lib/utils";
+import { addDays, addMonths, cn, currentMonth, lastDayOf, monthOf, newestFirst, normalize, todayISO } from "@/lib/utils";
 import { PickFilters, SearchBox } from "./filters";
 
 /** What the page shows as it's opened: the export starts from the same. */
@@ -72,11 +72,9 @@ interface Span {
   dates: [string, string];
 }
 
-const lastDay = (month: string) => `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
-
 function periodOf({ by, months, dates }: Span): Period {
   if (by === "all") return {};
-  return by === "months" ? { from: `${months[0]}-01`, to: lastDay(months[1]) } : { from: dates[0], to: dates[1] };
+  return by === "months" ? { from: `${months[0]}-01`, to: lastDayOf(months[1]) } : { from: dates[0], to: dates[1] };
 }
 
 function fileName({ by, months, dates }: Span): string {
@@ -100,7 +98,7 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
   const [span, setSpan] = useState<Span>(() => {
     const month = start.month ?? currentMonth();
     const today = todayISO();
-    return { by: start.month ? "months" : "all", months: [month, month], dates: [`${month}-01`, monthOf(today) === month ? today : lastDay(month)] };
+    return { by: start.month ? "months" : "all", months: [month, month], dates: [`${month}-01`, monthOf(today) === month ? today : lastDayOf(month)] };
   });
   const [picked, setPicked] = useState(start.picked);
   const [query, setQuery] = useState(start.query);
@@ -303,10 +301,10 @@ function PeriodPicker({ value, onChange, transactions }: { value: Span; onChange
               </>
             ) : (
               <>
-                <Cell title={t("exp.ex.from")} value={`${f.monthShort(value.months[0])} ${value.months[0].slice(0, 4)}`}>
+                <Cell title={t("exp.ex.from")} value={f.monthYear(value.months[0])}>
                   {(close) => <Months value={value.months[0]} marked={withData} onPick={(m) => (months(m, m > value.months[1] ? m : value.months[1]), close())} />}
                 </Cell>
-                <Cell title={t("exp.ex.to")} value={`${f.monthShort(value.months[1])} ${value.months[1].slice(0, 4)}`} end>
+                <Cell title={t("exp.ex.to")} value={f.monthYear(value.months[1])} end>
                   {(close) => <Months value={value.months[1]} marked={withData} onPick={(m) => (months(m < value.months[0] ? m : value.months[0], m), close())} />}
                 </Cell>
               </>

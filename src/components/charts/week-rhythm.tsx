@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { weekRhythm } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
-import { cn, daysInMonth, todayISO } from "@/lib/utils";
+import { cn, lastDayOf, todayISO } from "@/lib/utils";
 import { BAD, ChartArea, ChartCard, DataTable, Legend } from "./kit";
 
 /** what isn't superfluous, and the priciest day's (in the app's gold) */
@@ -19,7 +19,7 @@ const REST_TOP = "#9c7a30";
 export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
   const w = useMemo(() => {
-    const last = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+    const last = lastDayOf(month);
     const today = todayISO();
     return weekRhythm(ds, last < today ? last : today);
   }, [ds, month]);

@@ -1,4 +1,7 @@
 export type Locale = "pt" | "en" | "fr";
+export const LOCALE_IDS: Locale[] = ["pt", "en", "fr"];
+/** The language something asks for (a link, a cell in the sheet); null when it isn't one of ours */
+export const asLocale = (value: string | null): Locale | null => LOCALE_IDS.find((l) => l === value) ?? null;
 
 export type Priority = "essential" | "important" | "superfluous";
 export type ExpenseType = "fixed" | "variable";
@@ -143,8 +146,7 @@ export interface PaymentStyle {
 export interface Settings {
   currency: string;
   locale: Locale;
-  /** Emergency fund / savings available today, used for runway */
-  /** Legacy: the runway now uses the account balances (see accountsReserve). Kept so older sheets still load. */
+  /** Savings typed by hand. Legacy: the runway now uses the account balances (see accountsReserve). Kept so older sheets still load. */
   reserve: number;
   paymentMethods: string[];
   /** Icon + colour the user picked for a payment method, by name. Others use the built-in look (see paymentLook). */

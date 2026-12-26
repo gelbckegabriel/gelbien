@@ -5,18 +5,8 @@
 import { chargesBetween, committedBills, type BillsData } from "./bills";
 import { OTHER_COLOR, REST_COLOR } from "./defaults";
 import { commitmentsIn, planPaymentTest } from "./plans";
-import type {
-  BudgetLine,
-  Category,
-  Cycle,
-  Dataset,
-  IncomeLine,
-  MoneyIn,
-  Priority,
-  Subscription,
-  Transaction,
-} from "./types";
-import { addDays, addMonths, currentMonth, daysInMonth, monthOf, monthRange, normalize, round2, sum, todayISO } from "./utils";
+import type { BudgetLine, Category, Cycle, Dataset, IncomeLine, MoneyIn, Priority, Subscription, Transaction } from "./types";
+import { addDays, addMonths, addTo, dayOf, daysInMonth, lastDayOf, monthOf, monthRange, normalize, pad, round2, sum, todayISO } from "./utils";
 
 export type BudgetStatus = "within" | "attention" | "exact" | "over" | "none";
 
@@ -95,10 +85,11 @@ export function effectiveBudget(budgets: BudgetLine[], month: string): { lines: 
 
 /** A month's whole plan: its limits, with installments and loans on top. 0 without limits (no plan to keep to). */
 function planTotal(lines: Record<string, number>, commitments: number): number {
-  const limits = Object.values(lines).reduce((a, b) => a + b, 0);
+  const limits = sum(Object.values(lines), (limit) => limit);
   return limits > 0 ? round2(limits + commitments) : 0;
 }
 
+/** The month's own income when it has one, else the usual one */
 export function effectiveIncome(incomes: IncomeLine[], month: string): IncomeLine {
   return (
     incomes.find((i) => i.month === month) ??
@@ -106,6 +97,7 @@ export function effectiveIncome(incomes: IncomeLine[], month: string): IncomeLin
   );
 }
 
+/** How many times a month each cycle is charged */
 const CYCLE_FACTOR: Record<Cycle, number> = {
   weekly: 52 / 12,
   monthly: 1,
@@ -115,6 +107,7 @@ const CYCLE_FACTOR: Record<Cycle, number> = {
   annual: 1 / 12,
 };
 
+/** What a recurring payment comes to a month, whatever its cycle */
 export function monthlyCost(sub: Pick<Subscription, "amount" | "cycle">): number {
   return sub.amount * (CYCLE_FACTOR[sub.cycle] ?? 1);
 }
@@ -204,73 +197,80 @@ export function categoryLookup(categories: Category[]) {
   return (name: string) => map.get(name);
 }
 
-export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): MonthSummary {
+/** Where `month` stands as of `today`: over, going on or still to come. Today counts as one of the days left. */
+function monthPosition(month: string, today: string) {
   const days = daysInMonth(month);
   const thisMonth = monthOf(today);
-  const isCurrent = month === thisMonth;
-  const isPast = month < thisMonth;
-  const isFuture = month > thisMonth;
-  const elapsed = isPast ? days : isCurrent ? Number(today.slice(8, 10)) : 0;
-  const daysLeft = isCurrent ? days - elapsed + 1 : isFuture ? days : 0;
+  if (month < thisMonth) return { days, elapsed: days, daysLeft: 0, isCurrent: false, isPast: true, isFuture: false };
+  if (month > thisMonth) return { days, elapsed: 0, daysLeft: days, isCurrent: false, isPast: false, isFuture: true };
+  const elapsed = dayOf(today);
+  return { days, elapsed, daysLeft: days - elapsed + 1, isCurrent: true, isPast: false, isFuture: false };
+}
 
-  const txs = txInMonth(ds.transactions, month);
-  const total = round2(sum(txs, (t) => t.amount));
+/** Every category with spending or a limit, the most spent first. `txs` are the month's, `total` what they add up to. */
+function spendByCategory(ds: Dataset, txs: Transaction[], limits: Record<string, number>, total: number): CategorySpend[] {
   const lookup = categoryLookup(ds.categories);
-  const { lines: budgetLines, isOverride } = effectiveBudget(ds.budgets, month);
-  const warnAt = ds.settings.warnAt || 0.85;
-
   const paysPlan = planPaymentTest(ds.plans);
-  const spentByCat = new Map<string, { spent: number; committed: number; count: number }>();
+  const warnAt = ds.settings.warnAt || 0.85;
+  const by = new Map<string, { spent: number; committed: number; count: number }>();
   for (const t of txs) {
-    const cur = spentByCat.get(t.category) ?? { spent: 0, committed: 0, count: 0 };
+    const cur = by.get(t.category) ?? { spent: 0, committed: 0, count: 0 };
     cur.spent += t.amount;
     if (paysPlan(t)) cur.committed += t.amount;
     cur.count += 1;
-    spentByCat.set(t.category, cur);
+    by.set(t.category, cur);
   }
+  const names = new Set([...by.keys(), ...Object.keys(limits).filter((name) => limits[name] > 0)]);
+  return [...names]
+    .map((name): CategorySpend => {
+      const spent = round2(by.get(name)?.spent ?? 0);
+      const committed = round2(by.get(name)?.committed ?? 0);
+      const own = round2(spent - committed);
+      const budget = round2(limits[name] ?? 0);
+      return {
+        name,
+        color: lookup(name)?.color ?? OTHER_COLOR,
+        icon: lookup(name)?.icon ?? "Package",
+        spent,
+        committed,
+        own,
+        budget,
+        remaining: round2(budget - own),
+        used: budget > 0 ? own / budget : 0,
+        share: total > 0 ? spent / total : 0,
+        status: budgetStatus(own, budget, warnAt),
+        count: by.get(name)?.count ?? 0,
+      };
+    })
+    .sort((a, b) => b.spent - a.spent || b.budget - a.budget || a.name.localeCompare(b.name));
+}
 
-  const names = new Set<string>([...spentByCat.keys(), ...Object.keys(budgetLines).filter((k) => budgetLines[k] > 0)]);
-  const byCategory: CategorySpend[] = [...names].map((name) => {
-    const cat = lookup(name);
-    const spent = round2(spentByCat.get(name)?.spent ?? 0);
-    const committed = round2(spentByCat.get(name)?.committed ?? 0);
-    const own = round2(spent - committed);
-    const budget = round2(budgetLines[name] ?? 0);
-    return {
-      name,
-      color: cat?.color ?? OTHER_COLOR,
-      icon: cat?.icon ?? "Package",
-      spent,
-      committed,
-      own,
-      budget,
-      remaining: round2(budget - own),
-      used: budget > 0 ? own / budget : 0,
-      share: total > 0 ? spent / total : 0,
-      status: budgetStatus(own, budget, warnAt),
-      count: spentByCat.get(name)?.count ?? 0,
-    };
-  });
-  byCategory.sort((a, b) => b.spent - a.spent || b.budget - a.budget || a.name.localeCompare(b.name));
+/** One month, added up every way the pages need it. */
+export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): MonthSummary {
+  const position = monthPosition(month, today);
+  const { days, elapsed, daysLeft } = position;
+  const txs = txInMonth(ds.transactions, month);
+  const total = round2(sum(txs, (t) => t.amount));
 
   const byPriority: Record<Priority, number> = { essential: 0, important: 0, superfluous: 0 };
-  const payments = new Map<string, number>();
+  const byPayment = new Map<string, number>();
+  const daily = new Array<number>(days).fill(0);
   let fixed = 0;
   let variable = 0;
-  const daily = Array.from({ length: days }, () => 0);
   for (const t of txs) {
-    byPriority[t.priority] = (byPriority[t.priority] ?? 0) + t.amount;
-    payments.set(t.payment || "—", (payments.get(t.payment || "—") ?? 0) + t.amount);
+    byPriority[t.priority] += t.amount;
+    addTo(byPayment, t.payment || "—", t.amount);
     if (t.type === "fixed") fixed += t.amount;
     else variable += t.amount;
-    const d = Number(t.date.slice(8, 10));
-    if (d >= 1 && d <= days) daily[d - 1] += t.amount;
+    const day = dayOf(t.date);
+    if (day >= 1 && day <= days) daily[day - 1] += t.amount;
   }
+  const largestFirst = [...txs].sort((a, b) => b.amount - a.amount);
 
-  const sorted = [...txs].sort((a, b) => b.amount - a.amount);
+  const { lines: limits, isOverride } = effectiveBudget(ds.budgets, month);
   // installments and loans are a line of their own, on top of the categories' limits
   const commitments = commitmentsIn(ds, month);
-  const budgetTotal = planTotal(budgetLines, commitments.planned);
+  const budgetTotal = planTotal(limits, commitments.planned);
   const income = effectiveIncome(ds.incomes, month);
   const extra = round2(sum(moneyInFor(ds.moneyIn, month), (m) => m.amount));
   const received = round2(income.net + extra);
@@ -278,29 +278,18 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
 
   return {
     month,
-    days,
-    elapsed,
-    daysLeft,
-    isCurrent,
-    isPast,
-    isFuture,
+    ...position,
     total,
     count: txs.length,
     dailyAvg: elapsed > 0 ? total / elapsed : 0,
     fixed: round2(fixed),
     variable: round2(variable),
-    byCategory,
+    byCategory: spendByCategory(ds, txs, limits, total),
     commitments,
-    byPriority: {
-      essential: round2(byPriority.essential),
-      important: round2(byPriority.important),
-      superfluous: round2(byPriority.superfluous),
-    },
-    byPayment: [...payments.entries()]
-      .map(([name, amount]) => ({ name, amount: round2(amount) }))
-      .sort((a, b) => b.amount - a.amount),
-    top: sorted.slice(0, 10),
-    largest: sorted[0] ?? null,
+    byPriority: { essential: round2(byPriority.essential), important: round2(byPriority.important), superfluous: round2(byPriority.superfluous) },
+    byPayment: [...byPayment].map(([name, amount]) => ({ name, amount: round2(amount) })).sort((a, b) => b.amount - a.amount),
+    top: largestFirst.slice(0, 10),
+    largest: largestFirst[0] ?? null,
     daily: daily.map(round2),
     budgetTotal,
     budgetIsOverride: isOverride,
@@ -328,29 +317,26 @@ interface FixedCost {
  * due) and fixed costs typed by hand. Once the month is over, a charge nobody logged didn't happen.
  */
 function fixedCosts(ds: BillsData, month: string, today: string): FixedCost[] {
-  const last = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+  const last = lastDayOf(month);
   const out: FixedCost[] = [];
-  const counted = new Set<string>();
   const paysPlan = planPaymentTest(ds.plans);
-  const add = (date: string, amount: number, category: string | null) => out.push({ day: Number(date.slice(8, 10)), amount, category });
+  /** expenses already in `out`: one can pay two charges */
+  const counted = new Set<string>();
+  const addExpense = (t: Transaction, isPlan: boolean) => {
+    if (counted.has(t.id)) return;
+    counted.add(t.id);
+    out.push({ day: dayOf(t.date), amount: t.amount, category: isPlan ? null : t.category });
+  };
   for (const c of chargesBetween(ds, `${month}-01`, last)) {
     if (c.paid) {
-      if (monthOf(c.paid.date) === month && !counted.has(c.paid.id)) {
-        counted.add(c.paid.id);
-        add(c.paid.date, c.paid.amount, c.plan || paysPlan(c.paid) ? null : c.paid.category);
-      }
+      if (monthOf(c.paid.date) === month) addExpense(c.paid, !!c.plan || paysPlan(c.paid));
     } else if (last >= today) {
       // still to come, or due and not logged yet
-      add(c.date, c.sub.amount, c.plan ? null : c.sub.category);
+      out.push({ day: dayOf(c.date), amount: c.sub.amount, category: c.plan ? null : c.sub.category });
     }
   }
   // fixed costs and bill payments not matched above (rent typed in as a fixed expense, next month's bill paid early)
-  for (const t of txInMonth(ds.transactions, month)) {
-    if ((t.type === "fixed" || t.billId) && !counted.has(t.id)) {
-      counted.add(t.id);
-      add(t.date, t.amount, paysPlan(t) ? null : t.category);
-    }
-  }
+  for (const t of txInMonth(ds.transactions, month)) if (t.type === "fixed" || t.billId) addExpense(t, paysPlan(t));
   return out;
 }
 
@@ -365,14 +351,15 @@ function fixedCosts(ds: BillsData, month: string, today: string): FixedCost[] {
  */
 export function expectedPace(ds: BillsData, month: string, budget: Record<string, number>, today = todayISO()): number[] {
   const days = daysInMonth(month);
-  if (Object.values(budget).reduce((a, b) => a + Math.max(0, b), 0) <= 0) return [];
+  if (!Object.values(budget).some((limit) => limit > 0)) return [];
   const steps = new Array<number>(days).fill(0);
   const fixedBy = new Map<string, number>();
   for (const c of fixedCosts(ds, month, today)) {
     steps[c.day - 1] += c.amount;
-    if (c.category !== null) fixedBy.set(c.category, (fixedBy.get(c.category) ?? 0) + c.amount);
+    if (c.category !== null) addTo(fixedBy, c.category, c.amount);
   }
-  const even = Object.entries(budget).reduce((a, [category, limit]) => a + Math.max(0, limit - Math.max(0, fixedBy.get(category) ?? 0)), 0) / days;
+  // what the fixed costs leave of each limit, a bit every day
+  const even = sum(Object.entries(budget), ([category, limit]) => Math.max(0, limit - Math.max(0, fixedBy.get(category) ?? 0))) / days;
   let run = 0;
   return steps.map((step) => round2((run += step + even)));
 }
@@ -422,14 +409,12 @@ export interface TrendPoint {
   saved: number;
 }
 
+/** What was spent and what came in, month by month, for `count` months up to `endMonth` */
 export function trend(ds: Dataset, endMonth: string, count = 12): TrendPoint[] {
   const totals = new Map<string, number>();
-  for (const t of ds.transactions) {
-    const m = monthOf(t.date);
-    totals.set(m, (totals.get(m) ?? 0) + t.amount);
-  }
+  for (const t of ds.transactions) addTo(totals, monthOf(t.date), t.amount);
   const extras = new Map<string, number>();
-  for (const x of ds.moneyIn ?? []) extras.set(monthOf(x.date), (extras.get(monthOf(x.date)) ?? 0) + x.amount);
+  for (const m of ds.moneyIn ?? []) addTo(extras, monthOf(m.date), m.amount);
   return monthRange(endMonth, count).map((month) => {
     const spent = round2(totals.get(month) ?? 0);
     const extra = round2(extras.get(month) ?? 0);
@@ -440,21 +425,21 @@ export function trend(ds: Dataset, endMonth: string, count = 12): TrendPoint[] {
 
 /** Category × month matrix for a calendar year (the old "Resumo Anual" tab). */
 export function yearMatrix(ds: Dataset, year: number) {
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}`);
   const cells = new Map<string, number[]>();
   for (const t of ds.transactions) {
     if (!t.date.startsWith(`${year}-`)) continue;
-    const row = cells.get(t.category) ?? Array.from({ length: 12 }, () => 0);
+    const row = cells.get(t.category) ?? new Array<number>(12).fill(0);
     row[Number(t.date.slice(5, 7)) - 1] += t.amount;
     cells.set(t.category, row);
   }
   const order = new Map(ds.categories.map((c) => [c.name, c.order]));
   const rows = [...cells.entries()]
-    .map(([name, values]) => ({ name, values: values.map(round2), total: round2(values.reduce((a, b) => a + b, 0)) }))
+    .map(([name, values]) => ({ name, values: values.map(round2), total: round2(sum(values, (v) => v)) }))
     .sort((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
   const monthTotals = months.map((_, i) => round2(sum(rows, (r) => r.values[i])));
   const activeMonths = monthTotals.filter((v) => v > 0).length;
-  const yearTotal = round2(monthTotals.reduce((a, b) => a + b, 0));
+  const yearTotal = round2(sum(monthTotals, (v) => v));
   return {
     months,
     rows,
@@ -484,11 +469,11 @@ export function budgetStreak(ds: Pick<Dataset, "transactions" | "budgets" | "pla
   const spent = new Map<string, number>();
   let first = "";
   for (const t of ds.transactions) {
-    const m = monthOf(t.date);
-    spent.set(m, (spent.get(m) ?? 0) + t.amount);
+    addTo(spent, monthOf(t.date), t.amount);
     if (!first || t.date < first) first = t.date;
   }
-  const from = first && Number(first.slice(8, 10)) > 7 ? addMonths(monthOf(first), 1) : monthOf(first);
+  const from = first && dayOf(first) > 7 ? addMonths(monthOf(first), 1) : monthOf(first);
+  /** null: it can't be judged */
   const within = (m: string): boolean | null => {
     if (!first || m < from || !spent.has(m)) return null;
     const plan = planTotal(effectiveBudget(ds.budgets, m).lines, commitmentsIn(ds, m).planned);
@@ -553,6 +538,7 @@ export function runwayCost(ds: Dataset, month: string, s = summarizeMonth(ds, mo
     : { monthly: recentAverages(ds, month).spent, planned: false };
 }
 
+/** The reserve over the next `horizon` months, saving what's usually saved */
 export function projection(ds: Dataset, month: string, start: number, horizon = 12) {
   const avg = recentAverages(ds, month);
   return Array.from({ length: horizon + 1 }, (_, i) => ({
@@ -572,7 +558,7 @@ const dayToDay = (t: Transaction) => !t.billId && t.type !== "fixed";
 function dayToDayDays(ds: Pick<Dataset, "transactions">, month: string, upTo = daysInMonth(month)): number[] {
   const days = new Array<number>(upTo).fill(0);
   for (const t of txInMonth(ds.transactions, month)) {
-    const d = Number(t.date.slice(8, 10));
+    const d = dayOf(t.date);
     if (d <= upTo && dayToDay(t)) days[d - 1] += t.amount;
   }
   return days;
@@ -609,25 +595,24 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
   // this month alone says little until a few days have gone by
   const sample = history.length ? history.flatMap((m) => dayToDayDays(ds, m)) : s.elapsed >= 5 ? dayToDayDays(ds, month, s.elapsed) : [];
   if (!sample.length) return null;
-  const usual = sample.reduce((a, b) => a + b, 0) / sample.length;
-  const sd = Math.sqrt(sample.reduce((a, b) => a + (b - usual) ** 2, 0) / sample.length);
+  const usual = sum(sample, (v) => v) / sample.length;
+  const sd = Math.sqrt(sum(sample, (v) => (v - usual) ** 2) / sample.length);
 
   const bills = new Array<number>(s.days).fill(0);
   for (const c of committedBills(ds, month, today, skipped)) {
-    const day = Math.min(s.days, Math.max(Number(c.date.slice(8, 10)), s.elapsed + 1));
+    const day = Math.min(s.days, Math.max(dayOf(c.date), s.elapsed + 1));
     bills[day - 1] += c.sub.amount;
   }
   const path: MonthForecast["path"] = [];
   let run = s.total;
-  let fixed = s.total;
+  let certain = s.total; // spent, plus the bills
   for (let day = s.elapsed; day <= s.days; day++) {
     if (day > s.elapsed) {
       run += bills[day - 1] + usual;
-      fixed += bills[day - 1];
+      certain += bills[day - 1];
     }
     const spread = sd * Math.sqrt(day - s.elapsed);
-    // never below what's certain: spent, plus the bills
-    path.push({ day, value: round2(run), low: round2(Math.max(fixed, run - spread)), high: round2(run + spread) });
+    path.push({ day, value: round2(run), low: round2(Math.max(certain, run - spread)), high: round2(run + spread) });
   }
   const last = path[path.length - 1];
   return {
@@ -635,7 +620,7 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
     low: last.low,
     high: last.high,
     spent: s.total,
-    billsDue: round2(bills.reduce((a, b) => a + b, 0)),
+    billsDue: round2(sum(bills, (v) => v)),
     usualDaily: round2(usual),
     daysLeft: s.days - s.elapsed,
     path,
@@ -645,6 +630,9 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
 // ---------------------------------------------------------------------------
 // Your week, where the income goes (dashboard)
 // ---------------------------------------------------------------------------
+
+/** The day of the week of a date (0 = Sunday) */
+const dowOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 export interface WeekDay {
   /** 0 = Sunday */
@@ -679,15 +667,16 @@ export function weekRhythm(ds: Pick<Dataset, "transactions">, end: string, weeks
   const start = addDays(end, -(weeks * 7 - 1));
   const from = first > start ? first : start;
   if (from > end) return null;
-  const count = Array.from({ length: 7 }, () => 0);
+  /** how many of each weekday there were */
+  const count = new Array<number>(7).fill(0);
   let span = 0;
   for (let d = from; d <= end; d = addDays(d, 1)) {
     count[dowOf(d)] += 1;
     span += 1;
   }
   if (span < 14) return null;
-  const total = Array.from({ length: 7 }, () => 0);
-  const superfluous = Array.from({ length: 7 }, () => 0);
+  const total = new Array<number>(7).fill(0);
+  const superfluous = new Array<number>(7).fill(0);
   for (const t of ds.transactions) {
     if (t.date < from || t.date > end || !dayToDay(t) || t.recurring) continue;
     const w = dowOf(t.date);
@@ -700,13 +689,12 @@ export function weekRhythm(ds: Pick<Dataset, "transactions">, end: string, weeks
     const sup = round2(Math.max(0, superfluous[dow]) / count[dow]);
     return { dow, avg, superfluous: sup, rest: round2(Math.max(0, avg - sup)) };
   });
-  const top = (key: "avg" | "superfluous", dir: 1 | -1) => [...days].sort((a, b) => dir * (b[key] - a[key]) || a.dow - b.dow)[0].dow;
+  /** The weekday with the most (or least) of something; the earliest one, when two tie */
+  const most = (key: "avg" | "superfluous") => [...days].sort((a, b) => b[key] - a[key] || a.dow - b.dow)[0].dow;
+  const least = (key: "avg" | "superfluous") => [...days].sort((a, b) => a[key] - b[key] || a.dow - b.dow)[0].dow;
   const anySuper = days.some((d) => d.superfluous > 0);
-  return { from, to: end, weeks: Math.floor(span / 7), days, priciest: top("avg", 1), superPeak: anySuper ? top("superfluous", 1) : null, superLow: anySuper ? top("superfluous", -1) : null };
+  return { from, to: end, weeks: Math.floor(span / 7), days, priciest: most("avg"), superPeak: anySuper ? most("superfluous") : null, superLow: anySuper ? least("superfluous") : null };
 }
-
-/** 0 = Sunday, for a YYYY-MM-DD date */
-const dowOf = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 
 export interface IncomeMonth extends Record<Priority, number> {
   month: string;
@@ -776,7 +764,7 @@ export function topMerchants(ds: Pick<Dataset, "transactions">, month: string): 
     const g = groups.get(key) ?? { name: t.merchant.trim(), amount: 0, visits: 0, cats: new Map<string, number>() };
     g.amount += t.amount;
     if (t.amount > 0) g.visits += 1;
-    g.cats.set(t.category, (g.cats.get(t.category) ?? 0) + t.amount);
+    addTo(g.cats, t.category, t.amount);
     groups.set(key, g);
   }
   return [...groups.entries()]
@@ -799,7 +787,7 @@ export function suggestBudget(ds: Dataset, month: string, n = 3): Record<string,
   for (const t of ds.transactions) {
     // installments and loans have their own line, filled in by themselves
     if (!months.includes(monthOf(t.date)) || paysPlan(t)) continue;
-    totals.set(t.category, (totals.get(t.category) ?? 0) + t.amount);
+    addTo(totals, t.category, t.amount);
   }
   const out: Record<string, number> = {};
   for (const [name, total] of totals) {
@@ -829,6 +817,7 @@ export function suggestFromHistory(transactions: Transaction[], merchant: string
   };
 }
 
+/** Every merchant, the ones used most first */
 export function knownMerchants(transactions: Transaction[]): string[] {
   const counts = new Map<string, { name: string; n: number }>();
   for (const t of transactions) {
@@ -881,106 +870,3 @@ export function foldCategories<T extends { name: string; color: string; spent: n
   const rest = round2(sum(positive.slice(n), (i) => i.spent));
   return [...head, { name: "__other__", color: REST_COLOR, value: rest }];
 }
-
-export interface LocalInsight {
-  id: string;
-  tone: "good" | "warn" | "bad" | "info";
-  key: string;
-  vars: Record<string, string | number>;
-  weight: number;
-}
-
-/**
- * Rule-based insights: free, instant and always available. Values are left raw
- * (numbers) or pre-tagged so the UI can format them in the active locale.
- */
-export function localInsights(ds: Dataset, month: string, today = todayISO()): LocalInsight[] {
-  const s = summarizeMonth(ds, month, today);
-  const out: LocalInsight[] = [];
-  if (s.count === 0 && s.budgetTotal === 0) return out;
-
-  const fixedByCat = new Map<string, number>();
-  const paysPlan = planPaymentTest(ds.plans);
-  for (const t of txInMonth(ds.transactions, month)) if (t.type === "fixed" && !paysPlan(t)) fixedByCat.set(t.category, (fixedByCat.get(t.category) ?? 0) + t.amount);
-
-  for (const c of s.byCategory) {
-    // Rent & co. always land near their budget — only flag fixed-cost categories when actually over.
-    const mostlyFixed = c.own > 0 && (fixedByCat.get(c.name) ?? 0) / c.own >= 0.8;
-    if (c.status === "over") {
-      out.push({ id: `over-${c.name}`, tone: "bad", key: "over", weight: 90 + c.used, vars: { category: c.name, spent: c.own, budget: c.budget, pct: c.used } });
-    } else if (c.status === "attention" && s.daysLeft > 3 && !mostlyFixed) {
-      out.push({ id: `att-${c.name}`, tone: "warn", key: "attention", weight: 70 + c.used, vars: { category: c.name, pct: c.used, days: s.daysLeft } });
-    }
-  }
-
-  if (s.isCurrent && s.budgetTotal > 0 && s.elapsed >= 5) {
-    // against the planned pace, so a big bill early in the month isn't "spending ahead"
-    const expected = expectedPace(ds, month, effectiveBudget(ds.budgets, month).lines, today)[s.elapsed - 1] ?? 0;
-    const spentPct = s.total / s.budgetTotal;
-    const expectedPct = expected / s.budgetTotal;
-    if (spentPct > expectedPct + 0.1) {
-      out.push({ id: "pace-ahead", tone: "warn", key: "paceAhead", weight: 80, vars: { spentPct, expectedPct } });
-    } else if (spentPct < expectedPct - 0.15) {
-      out.push({ id: "pace-behind", tone: "good", key: "paceBehind", weight: 40, vars: { spentPct, expectedPct } });
-    }
-  }
-
-  // Spikes / drops vs. the previous three months' average (only for meaningful amounts)
-  const prevMonths = monthRange(addMonths(month, -1), 3);
-  const prevTotals = new Map<string, number>();
-  const monthsWithData = new Set<string>();
-  for (const t of ds.transactions) {
-    const m = monthOf(t.date);
-    if (!prevMonths.includes(m)) continue;
-    monthsWithData.add(m);
-    prevTotals.set(t.category, (prevTotals.get(t.category) ?? 0) + t.amount);
-  }
-  if (monthsWithData.size >= 2) {
-    const scale = s.isCurrent && s.elapsed > 0 ? s.days / s.elapsed : 1;
-    for (const c of s.byCategory) {
-      const avg = (prevTotals.get(c.name) ?? 0) / monthsWithData.size;
-      if (avg < 40) continue;
-      const projected = c.spent * scale;
-      const change = (projected - avg) / avg;
-      if (change > 0.4 && c.spent > avg * 0.6) {
-        out.push({ id: `spike-${c.name}`, tone: "warn", key: "spike", weight: 60 + Math.min(change, 3) * 5, vars: { category: c.name, pct: change, spent: c.spent, avg } });
-      } else if (change < -0.35 && s.elapsed >= s.days * 0.6) {
-        out.push({ id: `drop-${c.name}`, tone: "good", key: "drop", weight: 35, vars: { category: c.name, pct: -change, spent: c.spent, avg } });
-      }
-    }
-  }
-
-  if (s.total > 0 && s.superfluousShare >= 0.15) {
-    out.push({ id: "superfluous", tone: s.superfluousShare >= 0.25 ? "warn" : "info", key: "superfluous", weight: 50 + s.superfluousShare * 20, vars: { pct: s.superfluousShare, amount: s.byPriority.superfluous } });
-  }
-
-  if (s.income.net > 0 && s.count > 0) {
-    if (s.saved < 0) {
-      out.push({ id: "deficit", tone: "bad", key: "deficit", weight: 85, vars: { amount: -s.saved } });
-    } else if (s.isCurrent || s.isPast) {
-      out.push({ id: "saving", tone: "good", key: "saving", weight: 30, vars: { amount: s.saved, rate: s.savingsRate } });
-    }
-  }
-
-  for (const sub of ds.subscriptions) {
-    if (sub.status !== "trial" || !sub.trialEnd) continue;
-    const daysTo = (Date.parse(sub.trialEnd) - Date.parse(today)) / 86400000;
-    if (daysTo >= 0 && daysTo <= 14) {
-      out.push({ id: `trial-${sub.id}`, tone: "warn", key: "trial", weight: 75, vars: { name: sub.name, date: sub.trialEnd } });
-    }
-  }
-
-  // subscriptions only: rent and other bills aren't what this nudge is about
-  const subs = subscriptionTotals(ds.subscriptions);
-  if (subs.subscriptionCount >= 2) {
-    out.push({ id: "subs", tone: "info", key: "subs", weight: 20, vars: { amount: round2(subs.subscriptionsMonthly * 12), count: subs.subscriptionCount, monthly: subs.subscriptionsMonthly } });
-  }
-
-  if (s.largest && s.total > 0 && s.largest.amount / s.total >= 0.2 && s.count > 3) {
-    out.push({ id: "big", tone: "info", key: "big", weight: 25, vars: { description: s.largest.description || s.largest.merchant || s.largest.subcategory, amount: s.largest.amount, pct: s.largest.amount / s.total } });
-  }
-
-  return out.sort((a, b) => b.weight - a.weight).slice(0, 6);
-}
-
-export { currentMonth };

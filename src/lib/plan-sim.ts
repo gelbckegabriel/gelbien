@@ -2,7 +2,7 @@
 import { extraIn, financed, planSchedule, type PlanPayment } from "./plans";
 import type { Course } from "./plot";
 import type { Plan, PrepayMode } from "./types";
-import { addMonths, round2 } from "./utils";
+import { addMonths, monthOf, round2, sum } from "./utils";
 
 /** What's being tried on a loan */
 export interface PayMore {
@@ -20,7 +20,8 @@ export interface PayMore {
  * its month has gone by, and a past date would mean money already paid.
  */
 export function plannedDate(month: string, today: string): string {
-  return month > today.slice(0, 7) ? `${month}-01` : `${addMonths(today.slice(0, 7), 1)}-01`;
+  const now = monthOf(today);
+  return `${month > now ? month : addMonths(now, 1)}-01`;
 }
 
 /**
@@ -29,7 +30,7 @@ export function plannedDate(month: string, today: string): string {
  */
 export function payingMore(plan: Plan, more: PayMore, from: string): Plan {
   const extras = round2(more.extra) === extraIn(plan.extras, from) ? plan.extras : [...plan.extras.filter((e) => e.from < from), { from, amount: round2(Math.max(0, more.extra)) }];
-  const prepayments = more.oneTime > 0 ? [...plan.prepayments, { month: more.date.slice(0, 7), amount: round2(more.oneTime), mode: more.mode }] : plan.prepayments;
+  const prepayments = more.oneTime > 0 ? [...plan.prepayments, { month: monthOf(more.date), amount: round2(more.oneTime), mode: more.mode }] : plan.prepayments;
   return extras === plan.extras && prepayments === plan.prepayments ? plan : { ...plan, extras, prepayments };
 }
 
@@ -45,13 +46,12 @@ export interface LoanComparison {
 
 /** How the two compare from a payment on (`seq`, the first not made yet) */
 export function compareLoans(base: PlanPayment[], next: PlanPayment[], more: PayMore, seq = 1): LoanComparison {
-  const interest = (xs: PlanPayment[]) => round2(xs.reduce((a, p) => (p.seq >= seq ? a + p.interest : a), 0));
-  const month = more.date.slice(0, 7);
+  const interest = (payments: PlanPayment[]) => round2(sum(payments.filter((p) => p.seq >= seq), (p) => p.interest));
   return {
     sooner: base.length - next.length,
     interestBase: interest(base),
     interestNext: interest(next),
-    lowered: more.oneTime > 0 && more.mode === "lower" ? (next.find((p) => p.date.slice(0, 7) > month) ?? null) : null,
+    lowered: more.oneTime > 0 && more.mode === "lower" ? (next.find((p) => monthOf(p.date) > monthOf(more.date)) ?? null) : null,
   };
 }
 

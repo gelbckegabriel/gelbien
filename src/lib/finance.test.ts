@@ -8,7 +8,6 @@ import {
   effectiveBudget,
   effectiveIncome,
   foldCategories,
-  localInsights,
   monthlyCost,
   expectedPace,
   monthForecast,
@@ -31,6 +30,7 @@ import {
   yearMatrix,
 } from "./finance";
 import { applyMutationToDataset } from "./data/reducer";
+import { localInsights } from "./insights";
 import { monthReview } from "./review";
 import type { Dataset, MoneyIn, Transaction } from "./types";
 

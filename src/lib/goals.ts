@@ -9,11 +9,12 @@
 import { recentAverages, summarizeMonth } from "./finance";
 import { installmentsOwed } from "./plans";
 import { isDebt, isLongTerm, type Account, type BalanceSnapshot, type Dataset, type Goal } from "./types";
-import { addMonths, currentMonth, daysInMonth, monthOf, monthRange, round2, todayISO } from "./utils";
+import { addDays, addMonths, byDate, clamp, currentMonth, daysBetween, lastDayOf, monthOf, monthRange, monthsBetween, pad, round2, sum, todayISO } from "./utils";
 
 /** Cap projections at 50 years — anything later is "not reachable" for planning purposes. */
 export const MAX_MONTHS = 600;
 
+/** The monthly growth that adds up to `annualReturnPct` % in a year */
 export function monthlyRate(annualReturnPct: number): number {
   return Math.pow(1 + annualReturnPct / 100, 1 / 12) - 1;
 }
@@ -101,13 +102,6 @@ export function projectBalance(current: number, monthly: number, annualReturnPct
   return out;
 }
 
-/** Whole months from `fromMonth` (YYYY-MM) to `toMonth`. */
-export function monthsBetween(fromMonth: string, toMonth: string): number {
-  const [fy, fm] = fromMonth.split("-").map(Number);
-  const [ty, tm] = toMonth.split("-").map(Number);
-  return (ty - fy) * 12 + (tm - fm);
-}
-
 // ---------------------------------------------------------------------------
 // Accounts & balances
 // ---------------------------------------------------------------------------
@@ -128,6 +122,9 @@ export function latestBalances(balances: BalanceSnapshot[], asOf = todayISO()): 
   return out;
 }
 
+/** An account's check-ins up to `asOf`, oldest first */
+const checkInsOf = (balances: BalanceSnapshot[], accountId: string, asOf: string) => balances.filter((b) => b.accountId === accountId && b.date <= asOf).sort(byDate);
+
 /** What net worth reads: account balances, and the installments still to pay on purchases (a debt too) */
 type WorthData = Pick<Dataset, "accounts" | "balances"> & Partial<Pick<Dataset, "plans" | "transactions">>;
 
@@ -137,14 +134,14 @@ type WorthData = Pick<Dataset, "accounts" | "balances"> & Partial<Pick<Dataset, 
  * much it moved a month lately (over the last six months of check-ins; null with fewer than two months).
  */
 export function accountHistory(balances: BalanceSnapshot[], accountId: string, nowMonth = currentMonth(), asOf = todayISO()) {
-  const own = balances.filter((b) => b.accountId === accountId && b.date <= asOf).sort((a, b) => a.date.localeCompare(b.date));
+  const own = checkInsOf(balances, accountId, asOf);
   if (!own.length) return { start: null, values: [] as number[], checks: [] as number[], first: null, last: null, monthly: null };
   const first = own[0];
   const last = own[own.length - 1];
   const start = monthOf(first.date);
   const values: number[] = [];
   const checks: number[] = [];
-  let k = 0;
+  let k = 0; // the next check-in to go through
   let value = first.balance;
   for (let m = start, i = 0; m <= nowMonth; m = addMonths(m, 1), i++) {
     let checked = false;
@@ -191,7 +188,7 @@ export function checkInMonths(balances: BalanceSnapshot[]): Set<string> {
 
 /** An account's last `count` balances, oldest first, as typed (what's owed, for a debt), and the change since the one before the latest (null with a single balance). */
 export function balanceHistory(balances: BalanceSnapshot[], accountId: string, count = 12, asOf = todayISO()): { values: number[]; change: number | null } {
-  const own = balances.filter((b) => b.accountId === accountId && b.date <= asOf).sort((a, b) => a.date.localeCompare(b.date));
+  const own = checkInsOf(balances, accountId, asOf);
   const values = own.slice(-count).map((b) => b.balance);
   const change = own.length > 1 ? round2(own[own.length - 1].balance - own[own.length - 2].balance) : null;
   return { values, change };
@@ -249,8 +246,7 @@ export function netWorthSeries(ds: WorthData, endMonth = currentMonth(), count =
   const first = monthOf(ds.balances.reduce((m, b) => (b.date < m ? b.date : m), ds.balances[0].date));
   const months = monthRange(endMonth, count).filter((m) => m >= first);
   return months.map((m) => {
-    const end = `${m}-${String(daysInMonth(m)).padStart(2, "0")}`;
-    return { month: m, ...netWorth(ds, end) };
+    return { month: m, ...netWorth(ds, lastDayOf(m)) };
   });
 }
 
@@ -263,11 +259,12 @@ export function accountsMonthlyGrowth(ds: Pick<Dataset, "accounts" | "balances">
   for (const id of accountIds) {
     const account = ds.accounts.find((a) => a.id === id);
     if (!account) continue;
-    const snaps = ds.balances.filter((b) => b.accountId === id && b.date >= since && b.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1));
-    if (snaps.length < 2) continue;
-    const first = snaps[0];
-    const last = snaps[snaps.length - 1];
-    const days = (Date.parse(last.date) - Date.parse(first.date)) / 86400000;
+    const lately = checkInsOf(ds.balances, id, today).filter((b) => b.date >= since);
+    if (lately.length < 2) continue;
+    const first = lately[0];
+    const last = lately[lately.length - 1];
+    const days = daysBetween(first.date, last.date);
+    // two check-ins days apart say nothing about a month
     if (days < 20) continue;
     total += signedBalance(account, last.balance) - signedBalance(account, first.balance);
     span = Math.max(span, days / 30.44);
@@ -288,20 +285,21 @@ export interface CheckInStatus {
 }
 
 export function checkInStatus(ds: Pick<Dataset, "accounts" | "balances" | "settings">, today = todayISO()): CheckInStatus {
-  const day = Math.min(Math.max(ds.settings.checkInDay || 1, 1), 28);
+  const day = pad(clamp(ds.settings.checkInDay || 1, 1, 28));
   const month = monthOf(today);
-  const dueDate = `${month}-${String(day).padStart(2, "0")}`;
+  const dueDate = `${month}-${day}`;
   const active = ds.accounts.filter((a) => !a.archived);
   const latest = latestBalances(ds.balances, today);
-  const dates = active.map((a) => latest.get(a.id)?.date).filter((d): d is string => !!d);
-  const last = dates.length ? dates.reduce((m, d) => (d > m ? d : m)) : null;
-  const staleCutoff = new Date(`${today}T12:00:00`);
-  staleCutoff.setDate(staleCutoff.getDate() - 35);
-  const cutoff = todayISO(staleCutoff);
-  const stale = active.filter((a) => (latest.get(a.id)?.date ?? "") < cutoff);
-  const due = active.length > 0 && today >= dueDate && (last === null || last < dueDate);
-  const nextDate = today < dueDate ? dueDate : `${addMonths(month, 1)}-${String(day).padStart(2, "0")}`;
-  return { last, dueDate, due, stale, nextDate };
+  const dates = active.flatMap((a) => latest.get(a.id)?.date ?? []).sort();
+  const last = dates.at(-1) ?? null;
+  const cutoff = addDays(today, -35);
+  return {
+    last,
+    dueDate,
+    due: active.length > 0 && today >= dueDate && (last === null || last < dueDate),
+    stale: active.filter((a) => (latest.get(a.id)?.date ?? "") < cutoff),
+    nextDate: today < dueDate ? dueDate : `${addMonths(month, 1)}-${day}`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -381,7 +379,10 @@ export function planGoal(input: PlanInput, today = todayISO()): GoalPlan {
 export function goalSchedule(
   ds: Pick<Dataset, "accounts" | "balances" | "goals">,
   goal: Pick<Goal, "id" | "startMonth" | "afterGoalId" | "pausedMonths">,
-  today = todayISO(), seen: ReadonlySet<string> = new Set()): Schedule {
+  today = todayISO(),
+  /** the goals gone through on the way here: two waiting for each other never start */
+  seen: ReadonlySet<string> = new Set(),
+): Schedule {
   const nowMonth = monthOf(today);
   const paused = goal.pausedMonths;
   const other = goal.afterGoalId ? ds.goals.find((g) => g.id === goal.afterGoalId && g.id !== goal.id) : undefined;
@@ -395,6 +396,7 @@ export function goalSchedule(
   return { start: goal.startMonth > nowMonth ? goal.startMonth : nowMonth, paused };
 }
 
+/** A goal as it stands: what it has, and when it's reached at its contribution */
 export function goalPlanFor(ds: Pick<Dataset, "accounts" | "balances" | "goals">, goal: Goal, today = todayISO(), seen: ReadonlySet<string> = new Set()): GoalPlan {
   return planGoal(
     {
@@ -428,9 +430,8 @@ export function goalsWaitingFor(goals: Goal[], goalId: string): Set<string> {
 /** Average monthly spending marked "superfluous" over the previous `n` complete months. */
 export function avgSuperfluous(ds: Pick<Dataset, "transactions">, today = todayISO(), n = 3): number {
   const months = monthRange(addMonths(monthOf(today), -1), n);
-  let total = 0;
-  for (const t of ds.transactions) if (t.priority === "superfluous" && months.includes(monthOf(t.date))) total += t.amount;
-  return round2(Math.max(0, total / n));
+  const superfluous = ds.transactions.filter((t) => t.priority === "superfluous" && months.includes(monthOf(t.date)));
+  return round2(Math.max(0, sum(superfluous, (t) => t.amount) / n));
 }
 
 /**
@@ -450,7 +451,7 @@ export function savingsPlan(ds: Dataset, month = currentMonth(), today = todayIS
       const { start } = schedules.get(g.id)!;
       return { goal: g, from: start !== null && start > month ? start : null, skipping: start !== null && start <= month };
     });
-  const allocated = round2(active.reduce((a, g) => a + g.monthlyContribution, 0));
+  const allocated = round2(sum(active, (g) => g.monthlyContribution));
   const s = summarizeMonth(ds, month);
   const planned = s.budgetTotal > 0 && s.income.net > 0 ? { saved: round2(s.income.net - s.budgetTotal), income: s.income.net, spending: s.budgetTotal } : null;
   const r = recentAverages(ds, month);

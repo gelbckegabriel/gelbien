@@ -5,8 +5,6 @@
 import type { Subscription, Transaction } from "./types";
 import { addDays, monthOf, normalize } from "./utils";
 
-export { addDays };
-
 /** An expense logged by hand for this bill: same category, and the bill's name in merchant or description (or the bill's merchant). */
 export function looksLikeBill(t: Pick<Transaction, "category" | "merchant" | "description">, sub: Subscription): boolean {
   if (t.category !== sub.category) return false;

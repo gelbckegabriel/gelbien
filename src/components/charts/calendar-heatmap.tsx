@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import type { MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { cn, todayISO } from "@/lib/utils";
+import { cn, pad, todayISO } from "@/lib/utils";
 import { ChartCard, DataTable, GOLD_RAMP, rampColor, rampInk } from "./kit";
 
 export function CalendarHeatmap({ summary, className }: { summary: MonthSummary; className?: string }) {
@@ -15,7 +15,7 @@ export function CalendarHeatmap({ summary, className }: { summary: MonthSummary;
   const max = Math.max(...summary.daily, 0);
   const today = todayISO();
   const cells: (number | null)[] = [...Array.from({ length: firstDow }, () => null), ...summary.daily.map((_, i) => i + 1)];
-  const iso = (day: number) => `${summary.month}-${String(day).padStart(2, "0")}`;
+  const iso = (day: number) => `${summary.month}-${pad(day)}`;
 
   return (
     <ChartCard viewKey="dash.calendar"

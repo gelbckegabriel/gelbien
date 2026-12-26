@@ -6,7 +6,7 @@ import { categoryLookup } from "./finance";
 import { OTHER_COLOR } from "./defaults";
 import { netWorthSeries } from "./goals";
 import type { Dataset, MoneyInKind } from "./types";
-import { daysInMonth, monthOf, normalize, round2, sum, todayISO } from "./utils";
+import { addTo, daysBetween, lastDayOf, monthOf, normalize, pad, round2, sum, todayISO } from "./utils";
 
 export interface YearReview {
   year: number;
@@ -38,7 +38,7 @@ export function yearReview(ds: Dataset, year: number, today = todayISO()): YearR
   if (last < `${y}-01-01`) return null;
   const txs = ds.transactions.filter((t) => t.date.startsWith(`${y}-`) && t.date <= last);
   const months = Array.from({ length: Number(monthOf(last).slice(5, 7)) }, (_, i) => {
-    const month = `${y}-${String(i + 1).padStart(2, "0")}`;
+    const month = `${y}-${pad(i + 1)}`;
     return { month, spent: round2(sum(txs.filter((t) => t.date.startsWith(month)), (t) => t.amount)) };
   });
   const active = months.filter((m) => m.spent > 0);
@@ -47,7 +47,7 @@ export function yearReview(ds: Dataset, year: number, today = todayISO()): YearR
 
   const lookup = categoryLookup(ds.categories);
   const byCat = new Map<string, number>();
-  for (const t of txs) byCat.set(t.category, (byCat.get(t.category) ?? 0) + t.amount);
+  for (const t of txs) addTo(byCat, t.category, t.amount);
   const cats = [...byCat.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const top = cats.slice(0, 3).map(([name, v]) => ({ name, color: lookup(name)?.color ?? OTHER_COLOR, spent: round2(v), share: spent > 0 ? v / spent : 0 }));
 
@@ -61,9 +61,9 @@ export function yearReview(ds: Dataset, year: number, today = todayISO()): YearR
   }
   const most = [...visits.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))[0];
   const firstDay = txs.reduce((m, t) => (t.date < m ? t.date : m), last);
-  const daysSpan = Math.round((Date.parse(last) - Date.parse(firstDay)) / 86_400_000) + 1;
+  const daysSpan = daysBetween(firstDay, last) + 1;
 
-  const ended = active.filter((m) => `${m.month}-${String(daysInMonth(m.month)).padStart(2, "0")}` <= last);
+  const ended = active.filter((m) => lastDayOf(m.month) <= last);
   const biggest = [...active].sort((a, b) => b.spent - a.spent)[0] ?? null;
   const calmest = ended.length >= 2 ? [...ended].sort((a, b) => a.spent - b.spent)[0] : null;
 
@@ -72,7 +72,7 @@ export function yearReview(ds: Dataset, year: number, today = todayISO()): YearR
 
   const ins = (ds.moneyIn ?? []).filter((m) => m.date.startsWith(`${y}-`) && m.date <= last);
   const kinds = new Map<MoneyInKind, number>();
-  for (const m of ins) kinds.set(m.kind, (kinds.get(m.kind) ?? 0) + m.amount);
+  for (const m of ins) addTo(kinds, m.kind, m.amount);
 
   return {
     year,

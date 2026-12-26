@@ -3,7 +3,7 @@
  * which ones deserve a place at the top. Pure, so the page only has to draw it.
  */
 import type { BillCharge } from "./bills";
-import { round2 } from "./utils";
+import { round2, sum } from "./utils";
 
 /** Past this share of its limit, a category needs a look */
 export const LOOK_SHARE = 1.3;
@@ -71,6 +71,7 @@ export interface BudgetRowsInput {
   warnAt: number;
 }
 
+/** Every category as the Budget page shows it, in the group it belongs to */
 export function budgetRows({ categories, limits, spent, committed, covered, planned, pace, warnAt }: BudgetRowsInput): BudgetRows {
   const out: BudgetRows = { look: [], fine: [], open: [], empty: [] };
   for (const c of categories) {
@@ -78,7 +79,7 @@ export function budgetRows({ categories, limits, spent, committed, covered, plan
     const gone = spent.get(c.name) ?? 0;
     // a loan's payment is a commitment, whatever its category
     const due = committed.filter((x) => !x.plan && x.sub.category === c.name);
-    const bills = round2(due.reduce((a, x) => a + x.sub.amount, 0));
+    const bills = round2(sum(due, (x) => x.sub.amount));
     const used = round2(gone + bills);
     const over = round2(gone - limit);
     const paid = covered.get(c.name) ?? 0;

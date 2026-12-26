@@ -3,7 +3,7 @@
 import { useI18n } from "@/lib/i18n";
 import { planSchedule, shiftDate } from "@/lib/plans";
 import type { Plan } from "@/lib/types";
-import { cn, parseAmount, round2 } from "@/lib/utils";
+import { cn, monthOf, parseAmount, round2 } from "@/lib/utils";
 import { Field, MoneyInput, Segmented } from "../ui/form";
 import { MoneyText } from "../ui/misc";
 import { CountStepper } from "./count-stepper";
@@ -106,14 +106,14 @@ export function InstallmentsFields({ value, onChange, amount, date }: { value: I
           <ul className="mt-2 grid grid-cols-4 gap-1 sm:grid-cols-6">
             {preview.slice(0, 12).map((p) => (
               <li key={p.seq} className={cn("rounded-lg border px-1 py-1 text-center text-[11px] leading-tight", p.seq === 1 ? "border-gold/40 bg-gold-soft text-gold-bright" : "border-line text-ink-3")}>
-                {f.monthShort(p.date.slice(0, 7))}
+                {f.monthShort(monthOf(p.date))}
                 <span className="block">
                   {p.seq}/{preview.length}
                 </span>
               </li>
             ))}
           </ul>
-          {preview.length > 12 && <p className="mt-1 text-[11px] text-ink-3">… {f.monthLong(last.date.slice(0, 7))}</p>}
+          {preview.length > 12 && <p className="mt-1 text-[11px] text-ink-3">… {f.monthLong(monthOf(last.date))}</p>}
           <p className="mt-2 text-xs text-ink-3">{t("plans.sum.installmentsNote")}</p>
         </div>
       )}

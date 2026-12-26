@@ -36,7 +36,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, currentMonth, daysInMonth, round2, todayISO } from "@/lib/utils";
+import { addMonths, currentMonth, lastDayOf, round2, sum, todayISO } from "@/lib/utils";
 import { reviewYearFor, yearReview } from "@/lib/year-review";
 
 export default function DashboardPage() {
@@ -63,7 +63,7 @@ function Dashboard() {
     const today = todayISO();
     // the reserve is what's across the accounts (Goals), not a number typed in by hand — at the end of
     // the month shown, or today for this one
-    const end = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+    const end = lastDayOf(month);
     const reserve = accountsReserve(ds, end < today ? end : today);
     const cost = runwayCost(ds, month, s);
     return {
@@ -76,7 +76,7 @@ function Dashboard() {
       run: reserve === null ? null : runway(reserve, cost.monthly),
       runPlanned: cost.planned,
       // bills this month with nothing logged yet — taken out of what's left to spend
-      bills: round2(committedBills(ds, month, today, skipped).reduce((a, c) => a + c.sub.amount, 0)),
+      bills: round2(sum(committedBills(ds, month, today, skipped), (c) => c.sub.amount)),
       // where this month is heading (the current month only)
       forecast: monthForecast(ds, month, today, skipped),
       // where the planned pace (the pace chart's) is by today: the hero's coin

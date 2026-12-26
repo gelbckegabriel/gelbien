@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useDataset } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
+import { readLocal, writeLocal } from "@/lib/local";
 import { FOLD_AWAY, growX, REVEAL } from "@/lib/motion";
 import { monthReview, type CategoryRow, type MonthReview, type Suggestion } from "@/lib/review";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
-import { addMonths, cn, currentMonth, monthOf, todayISO } from "@/lib/utils";
+import { addMonths, cn, currentMonth, dayOf, monthOf, todayISO } from "@/lib/utils";
 import { BAD, ChartCard, DataTable, GOLD, INK, Legend, StatTile } from "./charts/kit";
 import { PaceChart } from "./charts/pace-chart";
 import { PrioritySplit } from "./dashboard/breakdowns";
@@ -356,27 +357,15 @@ function TopList({ r }: { r: MonthReview }) {
 const SEEN_KEY = "gelbien.review.seen";
 const PROMPT_DAYS = 10;
 
-function seenMonth() {
-  try {
-    return localStorage.getItem(SEEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
 export function ReviewPrompt({ ds, className }: { ds: Dataset; className?: string }) {
   const { t, f } = useI18n();
   const openReview = useUi((s) => s.openReview);
-  const [seen, setSeen] = useState(seenMonth);
+  const [seen, setSeen] = useState(() => readLocal(SEEN_KEY));
   const last = addMonths(currentMonth(), -1);
-  const show = Number(todayISO().slice(8, 10)) <= PROMPT_DAYS && seen !== last && ds.transactions.some((x) => monthOf(x.date) === last);
+  const show = dayOf(todayISO()) <= PROMPT_DAYS && seen !== last && ds.transactions.some((x) => monthOf(x.date) === last);
 
   const markSeen = () => {
-    try {
-      localStorage.setItem(SEEN_KEY, last);
-    } catch {
-      /* ignore */
-    }
+    writeLocal(SEEN_KEY, last);
     setSeen(last);
   };
 

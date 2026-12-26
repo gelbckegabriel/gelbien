@@ -12,7 +12,7 @@ import { applyMutationToDataset } from "./reducer";
 import type { Sent } from "./outbox";
 import { ApiError, demoSource, fetchSession, googleSource } from "./sources";
 
-export type AppMode = "loading" | "google" | "demo" | "signedOut";
+type AppMode = "loading" | "google" | "demo" | "signedOut";
 
 // When this page load started: a session answer from before it (the cached copy) isn't confirmed yet
 const LOADED_AT = Date.now();
@@ -38,17 +38,19 @@ export function useMode(recheck = false): { mode: AppMode; session: SessionInfo 
   return { mode: "signedOut", session: data };
 }
 
+/** Where the data comes from now (null while nobody is signed in), and the key its query is cached under */
 function useSource() {
   const { mode, session } = useMode();
+  const user = session?.user?.sub;
   const locale = usePrefs((s) => s.locale);
   return useMemo(() => {
-    const key = ["dataset", mode, session?.user?.sub ?? "local"] as const;
-    const user = session?.user?.sub;
+    const key = ["dataset", mode, user ?? "local"] as const;
     const source = mode === "google" && user ? googleSource(locale, user) : mode === "demo" ? demoSource(locale) : null;
     return { key, source, mode };
-  }, [mode, session?.user?.sub, locale]);
+  }, [mode, user, locale]);
 }
 
+/** Everything there is: the sheet, or the demo. Pages read it through PageGate, which waits for it. */
 export function useDataset() {
   const { key, source, mode } = useSource();
   return useQuery<Dataset>({
@@ -86,6 +88,7 @@ const followUps = new WeakMap<Vars, Mutation[]>();
 /** how removed extra payments affected their loan, so an undo puts them back as they were */
 const removedModes = new Map<string, PrepayMode>();
 
+/** The only way to change the data: shown at once, then sent through the outbox. */
 export function useMutate() {
   const qc = useQueryClient();
   const { key, source, mode } = useSource();
@@ -171,6 +174,7 @@ export function useSaving() {
   return [saving, run] as const;
 }
 
+/** Reads the sheet again */
 export function useRefresh() {
   const qc = useQueryClient();
   const { key } = useSource();

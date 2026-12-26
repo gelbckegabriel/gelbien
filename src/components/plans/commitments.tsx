@@ -2,17 +2,16 @@
 
 import { ArrowRight, Calculator, Plus } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { commitments, planAmountIn } from "@/lib/plans";
-import type { Dataset, Plan } from "@/lib/types";
-import { addMonths, cn, currentMonth, todayISO } from "@/lib/utils";
+import type { Dataset } from "@/lib/types";
+import { addMonths, clamp, cn, currentMonth, monthsBetween, todayISO } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { MoneyText } from "../ui/misc";
-import { PlanDialog } from "./plan-dialog";
+import { usePlanDialog } from "./plan-dialog";
 
 // the timeline's window: five years from this month
 const SPAN = 60;
@@ -26,14 +25,10 @@ export function Commitments({ ds }: { ds: Dataset }) {
   const today = todayISO();
   const month = currentMonth();
   const c = commitments(ds, today);
-  // kept mounted while it closes, so the sheet can animate out; the nonce starts a fresh form each time
-  const [editing, setEditing] = useState<{ plan: Plan | null; simulate: boolean; nonce: number; open: boolean }>({ plan: null, simulate: false, nonce: 0, open: false });
-  const edit = (plan: Plan | null, simulate = false) => setEditing({ plan, simulate, nonce: Date.now(), open: true });
+  const { edit, dialog } = usePlanDialog(ds);
   const cats = new Map(ds.categories.map((x) => [x.name, x]));
-  const monthsFrom = (m: string) => (Number(m.slice(0, 4)) - Number(month.slice(0, 4))) * 12 + Number(m.slice(5, 7)) - Number(month.slice(5, 7));
-  const pos = (m: string) => Math.max(0, Math.min(1, monthsFrom(m) / SPAN));
-  const years = Array.from({ length: 6 }, (_, i) => `${Number(month.slice(0, 4)) + i + 1}-01`).filter((m) => monthsFrom(m) <= SPAN);
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
+  const pos = (m: string) => clamp(monthsBetween(month, m) / SPAN, 0, 1);
+  const years = Array.from({ length: 6 }, (_, i) => `${Number(month.slice(0, 4)) + i + 1}-01`).filter((m) => monthsBetween(month, m) <= SPAN);
 
   return (
     <Card id="commitments">
@@ -76,7 +71,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
                 const color = cats.get(plan.category)?.color ?? "#6b6a72";
                 const left = pos(standing.start);
                 const right = pos(addMonths(standing.end, 1));
-                const beyond = monthsFrom(standing.end) >= SPAN;
+                const beyond = monthsBetween(month, standing.end) >= SPAN;
                 const count = standing.schedule.length;
                 // an extra every month starting next month (or a payment changing then): shown on the bar
                 const nextAmount = planAmountIn(plan, addMonths(month, 1), ds);
@@ -119,7 +114,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
                             </span>
                           )}
                           <span className={cn("ml-1.5 hidden sm:inline", right - left > 0.42 ? "text-white/80" : "text-ink-3")}>
-                            · {beyond ? t("plans.c.until", { date: ym(standing.end) }) : t("plans.c.endsOn", { date: ym(standing.end) })}
+                            · {beyond ? t("plans.c.until", { date: f.monthYear(standing.end) }) : t("plans.c.endsOn", { date: f.monthYear(standing.end) })}
                           </span>
                         </span>
                       </span>
@@ -137,7 +132,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
                 {c.frees.slice(0, 3).map((x, i) => (
                   <span key={x.plan.id}>
                     {i > 0 && " · "}
-                    <span className="tabular text-good">{t("plans.c.freesAmount", { amount: f.amount(x.amount) })}</span> {t("plans.c.freesWhen", { month: ym(x.month) })}
+                    <span className="tabular text-good">{t("plans.c.freesAmount", { amount: f.amount(x.amount) })}</span> {t("plans.c.freesWhen", { month: f.monthYear(x.month) })}
                   </span>
                 ))}
               </p>
@@ -149,7 +144,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
         </>
       )}
 
-      <PlanDialog key={`plan-${editing.nonce}`} ds={ds} open={editing.open} plan={editing.plan} simulate={editing.simulate} onClose={() => setEditing((e) => ({ ...e, open: false }))} />
+      {dialog}
     </Card>
   );
 }

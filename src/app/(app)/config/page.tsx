@@ -20,7 +20,7 @@ import type { Category, Dataset, PaymentStyle } from "@/lib/types";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { cn, normalize, uid } from "@/lib/utils";
+import { addTo, cn, normalize, uid } from "@/lib/utils";
 
 // order-insensitive, so a re-keyed map (after a translation) doesn't read as an unsaved change
 const stylesKey = (st: Record<string, PaymentStyle>) => JSON.stringify(Object.keys(st).sort().map((k) => [k, st[k].icon, st[k].color]));
@@ -76,11 +76,10 @@ function ConfigEditor({ ds, onTranslate, startOpen, onSaved }: { ds: Dataset; on
   const [uses, paymentUses] = useMemo(() => {
     const byCategory: Uses = new Map();
     const byPayment: Uses = new Map();
-    const count = (m: Uses, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
     for (const tx of ds.transactions) {
-      count(byCategory, tx.category);
-      if (tx.subcategory) count(byCategory, `${tx.category}\n${tx.subcategory}`);
-      if (tx.payment) count(byPayment, tx.payment);
+      addTo(byCategory, tx.category, 1);
+      if (tx.subcategory) addTo(byCategory, `${tx.category}\n${tx.subcategory}`, 1);
+      if (tx.payment) addTo(byPayment, tx.payment, 1);
     }
     return [byCategory, byPayment];
   }, [ds.transactions]);

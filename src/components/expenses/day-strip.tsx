@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { GOLD_RAMP, rampIndex } from "@/components/charts/kit";
 import { useI18n } from "@/lib/i18n";
-import { cn, todayISO } from "@/lib/utils";
+import { cn, pad, todayISO } from "@/lib/utils";
 
 const EMPTY = "#ffffff0f";
 const FUTURE = "#ffffff08";
@@ -19,7 +19,7 @@ export function DayStrip({ month, totals, color, onPick }: { month: string; tota
   const days = totals.length;
   const max = Math.max(...totals, 0);
   const today = todayISO();
-  const iso = (i: number) => `${month}-${String(i + 1).padStart(2, "0")}`;
+  const iso = (i: number) => `${month}-${pad(i + 1)}`;
   const now = totals.findIndex((_, i) => iso(i) === today);
   const middle = (i: number) => ((i + 0.5) / days) * 100;
   // centred on its day, but never past either end

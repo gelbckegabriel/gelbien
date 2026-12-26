@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { cn, currentMonth } from "@/lib/utils";
+import { cn, currentMonth, pad } from "@/lib/utils";
 
 /** Year switcher + 12-month grid, shared by the top-bar month picker and MonthField. Months are "YYYY-MM". */
 export function MonthGrid({
@@ -43,7 +43,7 @@ export function MonthGrid({
       {/* the months cascade in, and again when the year changes */}
       <div key={year} className="rise-list grid grid-cols-3 gap-1.5">
         {Array.from({ length: 12 }, (_, i) => {
-          const m = `${year}-${String(i + 1).padStart(2, "0")}`;
+          const m = `${year}-${pad(i + 1)}`;
           const selected = m === value;
           return (
             <button

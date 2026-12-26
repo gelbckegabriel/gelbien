@@ -6,10 +6,11 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { friendlyAiError, generateInsights, type AiInsight } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
-import { localInsights, type LocalInsight } from "@/lib/finance";
+import { localInsights, type LocalInsight } from "@/lib/insights";
 import { useI18n, type Formatters, type MessageKey, type TFn } from "@/lib/i18n";
+import { readLocalJson, writeLocal } from "@/lib/local";
 import type { Dataset } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, sum } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { Skeleton } from "../ui/misc";
@@ -58,8 +59,9 @@ function InsightRow({ tone, title, body, index }: { tone: keyof typeof TONE; tit
   );
 }
 
+/** The AI's insights are kept for as long as the expenses they're about stay the same */
 const cacheKey = (month: string, provider: string, ds: Dataset) =>
-  `gelbien.insights.${provider}.${month}.${ds.transactions.length}.${ds.transactions.reduce((a, t) => a + t.amount, 0).toFixed(2)}`;
+  `gelbien.insights.${provider}.${month}.${ds.transactions.length}.${sum(ds.transactions, (t) => t.amount).toFixed(2)}`;
 
 export function Insights({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f, locale } = useI18n();
@@ -69,15 +71,7 @@ export function Insights({ ds, month, className }: { ds: Dataset; month: string;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ key: string; msg: string } | null>(null);
   const key = ai ? `${cacheKey(month, ai.provider, ds)}.${locale}` : null;
-  const cached = useMemo(() => {
-    if (!key) return null;
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as AiInsight[]) : null;
-    } catch {
-      return null;
-    }
-  }, [key]);
+  const cached = useMemo(() => (key ? readLocalJson<AiInsight[]>(key) : null), [key]);
   const aiItems = key ? (fresh?.key === key ? fresh.items : cached) : null;
   const errorText = error?.key === key ? error.msg : null;
 
@@ -88,11 +82,7 @@ export function Insights({ ds, month, className }: { ds: Dataset; month: string;
     try {
       const items = await generateInsights(ai, ds, month, locale);
       setFresh({ key, items });
-      try {
-        localStorage.setItem(key, JSON.stringify(items));
-      } catch {
-        /* ignore */
-      }
+      writeLocal(key, items);
     } catch (err) {
       setError({ key, msg: friendlyAiError(err) });
     } finally {

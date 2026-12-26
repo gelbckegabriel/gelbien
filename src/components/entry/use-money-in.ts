@@ -1,0 +1,97 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { useMutate } from "@/lib/data/hooks";
+import type { EntryPrefill } from "@/lib/entry-link";
+import { useI18n } from "@/lib/i18n";
+import type { MoneyIn, MoneyInKind } from "@/lib/types";
+import { useUi } from "@/lib/ui-store";
+import { isValidISODate, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+
+export interface MoneyInDraft {
+  amount: string;
+  date: string;
+  kind: MoneyInKind;
+  from: string;
+  description: string;
+  notes: string;
+}
+
+function moneyInDraft(entry: MoneyIn | null, prefill: EntryPrefill | null): MoneyInDraft {
+  if (entry) return { amount: String(entry.amount), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes };
+  const blank: MoneyInDraft = { amount: "", date: todayISO(), kind: "gift", from: "", description: "", notes: "" };
+  return prefill?.moneyIn ? { ...blank, amount: prefill.amount, date: prefill.date, from: prefill.merchant } : blank;
+}
+
+/** Money in on the add sheet: what's typed, and saving or deleting it. Not an expense at all (see MoneyIn), so it has its own fields. */
+export function useMoneyIn({ editing, draft, prefill }: {
+  editing: MoneyIn | null;
+  /** typed before a save that failed (same id, so retrying can't add it twice) */
+  draft: MoneyIn | null;
+  prefill: EntryPrefill | null;
+}) {
+  const { t, f } = useI18n();
+  const mutate = useMutate();
+  const [value, setValue] = useState(() => moneyInDraft(draft ?? editing, prefill));
+  const [error, setError] = useState<string | undefined>();
+  const amountRef = useRef<HTMLInputElement>(null);
+  const describe = (m: MoneyIn) => `+${f.money(m.amount)} · ${m.description || m.from || t(`in.kind.${m.kind}`)}`;
+
+  return {
+    value,
+    error,
+    amountRef,
+    /** the entry it's about: its old amount isn't counted twice in the preview */
+    id: editing?.id ?? draft?.id,
+    change: (patch: Partial<MoneyInDraft>) => {
+      setValue((v) => ({ ...v, ...patch }));
+      if (patch.amount !== undefined) setError(undefined);
+    },
+    /** false when there's something missing */
+    save: (): boolean => {
+      const amount = round2(parseAmount(value.amount));
+      if (!(amount > 0)) {
+        setError(t("form.requiredAmount"));
+        amountRef.current?.focus();
+        return false;
+      }
+      const now = new Date().toISOString();
+      const entry: MoneyIn = {
+        id: editing?.id ?? draft?.id ?? uid("in"),
+        date: isValidISODate(value.date) ? value.date : todayISO(),
+        amount,
+        kind: value.kind,
+        from: value.from.trim(),
+        description: value.description.trim(),
+        notes: value.notes.trim(),
+        createdAt: editing?.createdAt || draft?.createdAt || now,
+        updatedAt: now,
+      };
+      mutate.mutate({ op: "upsertMoneyIn", entry }, { onFailure: () => reopenAfterFailure(t("err.review"), (open) => open({ editingIn: editing, draftIn: entry })) });
+      toast.success(editing ? t("in.updated") : t("in.saved"), {
+        description: describe(entry),
+        action: { label: t("common.undo"), onClick: () => mutate.mutate(editing ? { op: "upsertMoneyIn", entry: editing } : { op: "deleteMoneyIn", id: entry.id }) },
+      });
+      return true;
+    },
+    /** false when it was left there after all */
+    remove: (): boolean => {
+      if (!editing || !window.confirm(t("in.deleteConfirm"))) return false;
+      mutate.mutate({ op: "deleteMoneyIn", id: editing.id });
+      toast(t("in.deleted"), { description: describe(editing), action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertMoneyIn", entry: editing }) } });
+      return true;
+    },
+  };
+}
+
+/**
+ * A save failed after its form had closed: it opens again with what was typed. If the user is already
+ * entering the next one, that isn't clobbered: the error offers "Review" instead.
+ */
+export function reopenAfterFailure(review: string, reopen: (open: ReturnType<typeof useUi.getState>["openExpense"]) => void) {
+  const ui = useUi.getState();
+  const again = () => reopen(ui.openExpense);
+  if (!ui.expense.open) return again();
+  return { label: review, onClick: again };
+}

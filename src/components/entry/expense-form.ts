@@ -1,0 +1,172 @@
+/** What the expense form holds, and the rules it goes by, apart from how it looks (expense-dialog.tsx). */
+import { RECEIPT_FIELDS, type ReceiptField, type ReceiptResult } from "@/lib/ai/client";
+import { suggestFromHistory } from "@/lib/finance";
+import { readLocal } from "@/lib/local";
+import { keptPrices, partTotal, type SplitPart } from "@/lib/split";
+import { PRIORITIES, type Dataset, type ExpenseType, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
+import { addTo, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+
+export interface FormState {
+  amount: string;
+  refund: boolean;
+  date: string;
+  category: string;
+  subcategory: string;
+  description: string;
+  merchant: string;
+  payment: string;
+  type: ExpenseType;
+  priority: Priority;
+  recurring: boolean;
+  notes: string;
+  receiptUrl: string;
+}
+
+/** The fields chosen by hand: nothing fills those in anymore */
+export type Touched = ReadonlySet<keyof FormState>;
+
+export const LAST_PAYMENT_KEY = "gelbien.lastPayment";
+
+/** The form for an expense, or a blank one paid as the last one was */
+export function initialForm(ds: Dataset, from: Transaction | null): FormState {
+  if (from) {
+    const { date, category, subcategory, description, merchant, payment, type, priority, recurring, notes, receiptUrl } = from;
+    return { amount: String(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, type, priority, recurring, notes, receiptUrl };
+  }
+  const methods = ds.settings.paymentMethods;
+  return {
+    amount: "",
+    refund: false,
+    date: todayISO(),
+    category: "",
+    subcategory: "",
+    description: "",
+    merchant: "",
+    payment: methods.find((m) => m === readLocal(LAST_PAYMENT_KEY)) ?? methods[0] ?? "",
+    type: "variable",
+    priority: "important",
+    recurring: false,
+    notes: "",
+    receiptUrl: "",
+  };
+}
+
+/** Most common priority/type the user picked for a category before. */
+function habitsFor(ds: Dataset, category: string) {
+  const priorities = new Map<Priority, number>();
+  const types = new Map<ExpenseType, number>();
+  for (const t of ds.transactions) {
+    if (t.category !== category) continue;
+    addTo(priorities, t.priority, 1);
+    addTo(types, t.type, 1);
+  }
+  const top = <K,>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { priority: top(priorities), type: top(types) };
+}
+
+/**
+ * What usually goes with a category just picked, except what's been chosen by hand: the last time at this
+ * shop, if it was in this category, else what this category mostly is. `start` is for one without a history.
+ */
+export function usualFor(ds: Dataset, category: string, last: ReturnType<typeof suggestFromHistory>, start: FormState, touched: Touched): Partial<FormState> {
+  const habits = habitsFor(ds, category);
+  const usual: Partial<FormState> = { subcategory: last?.subcategory ?? "" };
+  if (!touched.has("priority")) usual.priority = last?.priority ?? habits.priority ?? start.priority;
+  if (!touched.has("type")) usual.type = last?.type ?? habits.type ?? start.type;
+  if (!touched.has("payment") && last?.payment) usual.payment = last.payment;
+  return usual;
+}
+
+/**
+ * A shop you've been to fills in what it was the last time, except what's been chosen by hand. The
+ * categories come first in the form, so one is often picked already: then it's the last time there in that
+ * category, or, when there wasn't one, only how it was paid. null when there's nothing to fill in.
+ */
+export function fromHistory(ds: Dataset, merchant: string, form: FormState, touched: Touched, isSplit: boolean): { patch: Partial<FormState>; merchant: string } | null {
+  const any = suggestFromHistory(ds.transactions, merchant);
+  if (!any) return null;
+  const chosen = isSplit || touched.has("category") ? form.category : "";
+  const last = isSplit ? null : chosen ? suggestFromHistory(ds.transactions, merchant, chosen) : any;
+  const patch: Partial<FormState> = {};
+  if (last) {
+    if (!chosen) patch.category = last.category;
+    if (!chosen || !touched.has("subcategory")) patch.subcategory = last.subcategory;
+    if (!touched.has("priority")) patch.priority = last.priority;
+    if (!touched.has("type")) patch.type = last.type;
+  }
+  const payment = last?.payment || any.payment;
+  if (!touched.has("payment") && payment) patch.payment = payment;
+  return Object.keys(patch).length ? { patch, merchant: any.merchant } : null;
+}
+
+/** What a recurring expense picked from the list fills in: only what's still empty */
+export function fromBill(ds: Dataset, sub: Subscription, form: FormState, touched: Touched): Partial<FormState> {
+  const patch: Partial<FormState> = {};
+  if (!parseAmount(form.amount)) patch.amount = String(sub.amount);
+  if (!form.category && ds.categories.some((c) => c.name === sub.category)) Object.assign(patch, { category: sub.category, subcategory: sub.subcategory });
+  if (!form.merchant.trim() && sub.merchant) patch.merchant = sub.merchant;
+  if (!form.description.trim()) patch.description = sub.name;
+  if (!touched.has("payment") && sub.payment) patch.payment = sub.payment;
+  return patch;
+}
+
+/** What the AI read on a receipt, for the fields not typed already, and the ones it wasn't sure of */
+export function fromReceipt(ds: Dataset, read: ReceiptResult, touched: Touched): { patch: Partial<FormState>; uncertain: ReceiptField[] } {
+  const patch: Partial<FormState> = {};
+  const put = <K extends keyof FormState>(field: K, value: FormState[K] | null | undefined) => {
+    if (value && !touched.has(field)) patch[field] = value;
+  };
+  if (read.amount !== null) put("amount", String(round2(Math.abs(read.amount))));
+  if (read.date && isValidISODate(read.date) && read.date <= todayISO()) put("date", read.date);
+  put("merchant", read.merchant);
+  put("description", read.description);
+  // The model's answers are matched to real names here (accent/case-insensitive) — never trusted verbatim.
+  const named = (names: readonly string[], said: string | null) => names.find((n) => normalize(n) === normalize(said));
+  const category = read.category ? ds.categories.find((c) => normalize(c.name) === normalize(read.category)) : undefined;
+  if (category) {
+    put("category", category.name);
+    put("subcategory", named(category.subcategories, read.subcategory));
+  }
+  put("payment", named(ds.settings.paymentMethods, read.payment));
+  put("priority", PRIORITIES.find((p) => p === normalize(read.priority)));
+  return { patch, uncertain: RECEIPT_FIELDS.filter((f) => read.uncertain.includes(f)) };
+}
+
+/** What a part of a split purchase keeps from how it was saved: the form has one priority and type for all of them */
+function keptPart(was: Transaction | undefined, touched: Touched): Partial<Pick<Transaction, "priority" | "type">> {
+  if (!was) return {};
+  return { ...(touched.has("priority") ? {} : { priority: was.priority }), ...(touched.has("type") ? {} : { type: was.type }) };
+}
+
+/**
+ * The expenses a form is saved as: one, or — for a purchase split across categories — one per part, sharing
+ * a group id, so budgets and charts need nothing special.
+ */
+export function expensesOf(base: Transaction, parts: SplitPart[] | null, loaded: Transaction[] | null, touched: Touched): Transaction[] {
+  if (!parts) return [base];
+  const group = parts.length > 1 ? loaded?.[0].group || uid("g") : "";
+  const sign = base.amount < 0 ? -1 : 1;
+  return parts.map((p) => ({
+    ...base,
+    // one that was already there keeps its own, unless it was changed here for all of them
+    ...keptPart(loaded?.find((x) => x.id === p.txId), touched),
+    id: p.txId ?? uid("t"),
+    category: p.category,
+    subcategory: p.subcategory,
+    description: p.what.trim() || base.merchant,
+    amount: round2(sign * partTotal(p)),
+    prices: keptPrices(p.prices),
+    group,
+  }));
+}
+
+/** The change that saves `txs` over what was there before (`previous`: nothing, one expense, or a split's parts), and the one that undoes it */
+export function saveChange(txs: Transaction[], previous: Transaction[] | null): { save: Mutation; undo: Mutation } {
+  const wasSplit = !!previous && previous.length > 1;
+  // Group writes also delete the parts that were removed (or all but one, when merged back)
+  const group = txs[0].group || (wasSplit ? previous[0].group : "");
+  if (group) return { save: { op: "saveTransactionGroup", group, txs }, undo: previous ? { op: "saveTransactionGroup", group, txs: previous } : { op: "deleteTransactionGroup", group } };
+  const [tx] = txs;
+  if (previous) return { save: { op: "updateTransaction", tx }, undo: { op: "updateTransaction", tx: previous[0] } };
+  return { save: { op: "addTransaction", tx }, undo: { op: "deleteTransaction", id: tx.id } };
+}

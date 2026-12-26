@@ -3,7 +3,7 @@
 import { animate } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { BudgetStatus } from "@/lib/finance";
-import { cn } from "@/lib/utils";
+import { clamp, cn, sum } from "@/lib/utils";
 import { Sweep } from "./sweep";
 
 /** Counts up/down to `value` whenever it changes. */
@@ -26,7 +26,7 @@ export function MoneyText({ text }: { text: string }) {
 
 // widths in em of the app font's semibold tabular figures: digits 0.6, separators 0.2, spaces ~0.25, anything else ~0.65
 const charEm = (c: string) => (/\d/.test(c) ? 0.6 : c === "." || c === "," ? 0.2 : /\s/.test(c) ? 0.25 : 0.65);
-const em = (s: string) => [...s].reduce((a, c) => a + charEm(c), 0);
+const em = (s: string) => sum([...s], charEm);
 
 /** How wide `text` is, in em, drawn by MoneyText (smaller cents) — to size a number to its box */
 export function moneyTextWidth(text: string): number {
@@ -93,7 +93,7 @@ export function Progress({
   delay?: number;
   children?: React.ReactNode;
 }) {
-  const pct = Math.max(0, Math.min(1, value));
+  const pct = clamp(value, 0, 1);
   const fill = { gold: "bg-gold", good: "bg-good", warn: "bg-warn", bad: "bg-bad" }[tone];
   const track = { gold: "bg-gold/15", good: "bg-good/15", warn: "bg-warn/15", bad: "bg-bad/15" }[tone];
   return (

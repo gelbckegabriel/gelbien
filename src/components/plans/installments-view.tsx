@@ -6,7 +6,7 @@ import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import { installmentsOf, planStanding } from "@/lib/plans";
 import type { Dataset, Plan } from "@/lib/types";
-import { cn, todayISO } from "@/lib/utils";
+import { cn, monthOf, todayISO } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { ToggleCard } from "../ui/form";
 import { Sheet } from "../ui/sheet";
@@ -64,7 +64,7 @@ export function InstallmentsView({ ds, open, plan, onClose }: { ds: Dataset; ope
             return (
               <li key={p.id} className={cn("rounded-xl border px-2.5 py-2 text-xs", paid ? "border-line bg-white/[0.03] text-ink-3" : "border-gold/25 bg-gold-soft/40 text-ink-2")}>
                 <span className="block">
-                  {f.monthShort(p.date.slice(0, 7))} {p.date.slice(2, 4) !== today.slice(2, 4) ? `’${p.date.slice(2, 4)}` : ""} · {i + 1}/{parts.length}
+                  {f.monthShort(monthOf(p.date))} {p.date.slice(2, 4) !== today.slice(2, 4) ? `’${p.date.slice(2, 4)}` : ""} · {i + 1}/{parts.length}
                 </span>
                 <span className={cn("tabular block text-[13px]", paid ? "text-ink-2" : "text-ink")}>{f.amount(p.amount)}</span>
               </li>

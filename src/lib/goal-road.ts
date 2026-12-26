@@ -4,9 +4,9 @@
  * waiting for another goal, or a later start), runs solid until the goal is reached, and a flag marks
  * the date it's wanted by. Pure, so it can be unit-tested; drawn by `components/goals/road.tsx`.
  */
-import { contributes, MAX_MONTHS, monthsBetween, type GoalPlan } from "./goals";
+import { contributes, MAX_MONTHS, type GoalPlan } from "./goals";
 import type { Goal } from "./types";
-import { addMonths, monthOf } from "./utils";
+import { addMonths, monthOf, monthsBetween } from "./utils";
 
 export interface RoadLane {
   id: string;

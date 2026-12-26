@@ -4,6 +4,9 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { cn, parseAmount, round2 } from "@/lib/utils";
 
+/** Where a slider ends to have room for `v`: a whole number of `step`s */
+export const sliderMax = (v: number, step: number) => Math.max(step, Math.ceil(v / step) * step);
+
 /**
  * Labelled range slider whose value can also be typed: the readout is a small field
  * (e.g. "$ 1,250 /mo"). Dragging moves in `step`s within min–max; a typed value is exact

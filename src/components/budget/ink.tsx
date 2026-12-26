@@ -1,5 +1,6 @@
 "use client";
 
+import { clamp } from "@/lib/utils";
 import { Sweep } from "../ui/sweep";
 
 const mix = (color: string, share: number) => `color-mix(in srgb, ${color} ${share}%, transparent)`;
@@ -36,7 +37,7 @@ export function Ink({
 }) {
   const gone = Math.max(0, spent);
   const all = Math.max(limit, gone + bills, 0.01);
-  const at = (amount: number) => Math.max(0, Math.min(100, (amount / all) * 100));
+  const at = (amount: number) => clamp((amount / all) * 100, 0, 100);
   const solid = at(Math.min(gone, limit));
   const edge = at(limit);
   const striped = Math.min(edge - solid, at(bills));

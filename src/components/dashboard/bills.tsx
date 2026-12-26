@@ -5,13 +5,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
-import { addDays, billTransaction, chargeKey, dueBills, priceRises, upcomingBills, type BillCharge, type LoggedCharge } from "@/lib/bills";
+import { billTransaction, chargeKey, dueBills, priceRises, upcomingBills, type BillCharge, type LoggedCharge } from "@/lib/bills";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n, type Formatters } from "@/lib/i18n";
+import { readLocalJson, writeLocal } from "@/lib/local";
 import { commitments } from "@/lib/plans";
 import type { Dataset, Mutation } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, round2, todayISO } from "@/lib/utils";
+import { addDays, cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
@@ -23,21 +24,9 @@ import { FOLD_AWAY } from "@/lib/motion";
 const SKIPPED_KEY = "gelbien.bills.skipped";
 
 function readSkipped(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SKIPPED_KEY) ?? "[]") as string[];
-    const cutoff = addDays(todayISO(), -45);
-    return new Set(raw.filter((k) => k.split("|")[1] >= cutoff));
-  } catch {
-    return new Set();
-  }
-}
-
-function writeSkipped(keys: Set<string>) {
-  try {
-    localStorage.setItem(SKIPPED_KEY, JSON.stringify([...keys]));
-  } catch {
-    /* ignore */
-  }
+  const cutoff = addDays(todayISO(), -45);
+  // each is a chargeKey: the bill's id and the date
+  return new Set((readLocalJson<string[]>(SKIPPED_KEY) ?? []).filter((key) => key.split("|")[1] >= cutoff));
 }
 
 // shared, so skipping a bill on the "due" card also updates what's left to spend
@@ -45,7 +34,7 @@ const useSkipped = create<{ keys: ReadonlySet<string>; skip: (key: string) => vo
   keys: readSkipped(),
   skip: (key) => {
     const next = new Set(get().keys).add(key);
-    writeSkipped(next);
+    writeLocal(SKIPPED_KEY, [...next]);
     set({ keys: next });
   },
 }));
@@ -63,7 +52,7 @@ export function useLogBills(ds: Dataset) {
   return (charges: BillCharge[], paidOn?: string, amounts?: ReadonlyMap<string, number>) => {
     const txs = charges.map((c) => billTransaction(c, ds, undefined, paidOn, amounts?.get(chargeKey(c))));
     mutate.mutate(txs.length > 1 ? { op: "addTransactions", txs } : { op: "addTransaction", tx: txs[0] });
-    const total = f.money(round2(txs.reduce((a, x) => a + x.amount, 0)));
+    const total = f.money(round2(sum(txs, (x) => x.amount)));
     toast.success(txs.length > 1 ? t("bills.paidMany", { count: txs.length }) : t("bills.paidOne", { name: charges[0].sub.name }), {
       // the date too, when it isn't the charge date shown on the row
       description: paidOn && txs.length === 1 ? `${total} · ${f.dateShort(txs[0].date)}` : total,
@@ -209,7 +198,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
   const today = todayISO();
   // paid-early ones stay, ticked green, so they can be seen (and undone)
   const items = useMemo(() => upcomingBills(ds, today, 30), [ds, today]);
-  const total = round2(items.filter((c) => !c.paid).reduce((a, c) => a + c.sub.amount, 0));
+  const total = round2(sum(items.filter((c) => !c.paid), (c) => c.sub.amount));
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   // active bills we can't place on a calendar (no billing day / next charge date)
   const unscheduled = ds.subscriptions.filter((s) => s.status === "active" && !(s.cycle === "monthly" && s.billingDay) && !s.nextCharge).length;
@@ -231,8 +220,8 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
             return (
               <li key={chargeKey(c)} className="flex max-h-16 flex-auto items-center gap-3 rounded-xl px-1 py-2">
                 <span className="grid w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2/60 py-1 leading-none">
-                  <span className="text-[15px] font-semibold text-ink">{Number(c.date.slice(8, 10))}</span>
-                  <span className="mt-0.5 text-[10px] uppercase text-ink-3">{f.monthShort(c.date.slice(0, 7))}</span>
+                  <span className="text-[15px] font-semibold text-ink">{dayOf(c.date)}</span>
+                  <span className="mt-0.5 text-[10px] uppercase text-ink-3">{f.monthShort(monthOf(c.date))}</span>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={cn("block truncate text-sm", c.paid ? "text-ink-2" : "text-ink")}>{c.sub.name}</span>

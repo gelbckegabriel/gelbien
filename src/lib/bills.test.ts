@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, paidBy, priceRises, upcomingBills, withCycle, yearAhead } from "./bills";
+import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, priceRises, upcomingBills, withCycle, yearAhead } from "./bills";
+import { paidBy } from "./bill-match";
 import { defaultSettings } from "./defaults";
 import type { Subscription, Transaction } from "./types";
 

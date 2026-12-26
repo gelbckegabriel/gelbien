@@ -9,7 +9,7 @@ import { useI18n, type Formatters } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import type { Dataset, Goal } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { cn, currentMonth, round2 } from "@/lib/utils";
+import { cn, currentMonth, monthOf, round2, sum } from "@/lib/utils";
 import { DataTable } from "../charts/kit";
 import { CategoryIcon, ICONS } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
@@ -35,8 +35,8 @@ export function RoadCard({ ds, goals, onOpen }: { ds: Dataset; goals: Item[]; on
   const road = buildRoad(goals, currentMonth());
   const [view, setView] = useView("goals.road.table", "chart", ["chart", "table"] as const);
   const table = view === "table";
-  const saved = round2(goals.reduce((a, g) => a + g.plan.current, 0));
-  const target = round2(goals.reduce((a, g) => a + g.plan.target, 0));
+  const saved = round2(sum(goals, (g) => g.plan.current));
+  const target = round2(sum(goals, (g) => g.plan.target));
 
   return (
     <Card className="border-gold/20 p-0" style={{ background: "radial-gradient(110% 130% at 0% 0%, #d9b45f1c, transparent 60%), linear-gradient(180deg, #16161a, var(--color-surface))" }}>
@@ -75,7 +75,7 @@ export function RoadCard({ ds, goals, onOpen }: { ds: Dataset; goals: Item[]; on
                   goal.name,
                   `${f.amount(plan.current)} / ${f.amount(plan.target)}`,
                   goal.status === "paused" ? t("goals.status.paused") : `${a.date} · ${a.note}`,
-                  goal.targetDate ? `${f.monthShort(goal.targetDate.slice(0, 7))} ${goal.targetDate.slice(0, 4)}` : "—",
+                  goal.targetDate ? f.monthYear(monthOf(goal.targetDate)) : "—",
                   f.amount(goal.monthlyContribution),
                 ];
               })}

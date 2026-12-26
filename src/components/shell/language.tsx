@@ -148,3 +148,18 @@ export function LanguageRow({ icon }: { icon: React.ReactNode }) {
     </DropdownMenu.RadioGroup>
   );
 }
+
+/** Before signing in (the login page, the public guide): PT, EN, FR side by side */
+export function LanguageChips() {
+  const { locale } = useI18n();
+  const setLocale = usePrefs((s) => s.setLocale);
+  return (
+    <div className="flex rounded-lg border border-line p-0.5">
+      {LANGUAGES.map((l) => (
+        <button key={l} onClick={() => setLocale(l)} className={cn("rounded-md px-2 py-1 text-xs font-medium uppercase", l === locale ? "bg-gold-soft text-gold-bright" : "text-ink-3 hover:text-ink")}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}

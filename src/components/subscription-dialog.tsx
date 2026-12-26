@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, Trash2, TrendingUpDown } from "lucide-react";
+import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, TrendingUpDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { billPayments, withCycle, yearAhead, type YearAhead } from "@/lib/bills";
@@ -8,26 +8,24 @@ import { BRAND } from "@/lib/brand";
 import { useDataset, useMutate, useSaving } from "@/lib/data/hooks";
 import { knownMerchants } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { CYCLES, PRIORITIES, type Cycle, type Dataset, type Priority, type SubKind, type SubStatus, type Subscription } from "@/lib/types";
+import { CYCLES, type Cycle, type Dataset, type Priority, type SubKind, type SubStatus, type Subscription } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { addDays, cn, parseAmount, round2, todayISO, uid } from "@/lib/utils";
-import { PRIORITY_COLORS } from "./charts/kit";
+import { addDays, cn, daysBetween, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
 import { AmountField } from "./entry/amount";
 import { DateField, DayField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
+import { EntrySheet, StubActions } from "./entry/entry-sheet";
 import { Detail, Extras, type Extra } from "./entry/extras";
 import { useEntryLayout } from "./entry/layout";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "./entry/picker";
 import { PillPanel, PillSelect } from "./entry/pills";
-import { SaveButton, Ticket } from "./entry/ticket";
+import { Ticket } from "./entry/ticket";
 import { CoinSwitch, LILAC } from "./entry-switch";
-import { PaymentIcon } from "./pickers";
-import { Button } from "./ui/button";
+import { paymentOptions, priorityOptions } from "./pickers";
 import { Calendar } from "./ui/calendar";
 import { Collapse } from "./ui/collapse";
 import { Textarea } from "./ui/form";
-import { ColorDot, MoneyText } from "./ui/misc";
-import { Sheet } from "./ui/sheet";
+import { MoneyText } from "./ui/misc";
 
 export function SubscriptionDialog() {
   const state = useUi((s) => s.subscription);
@@ -90,7 +88,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
 
   // what it has come to so far, for one that changes: a year of it, so winter doesn't count for more
   const past = useMemo(() => (editing ? billPayments(editing, ds.transactions).slice(0, 12) : []), [editing, ds.transactions]);
-  const average = past.length > 1 ? round2(past.reduce((a, x) => a + x.amount, 0) / past.length) : null;
+  const average = past.length > 1 ? round2(sum(past, (x) => x.amount) / past.length) : null;
 
   const setKind = (kind: SubKind) =>
     set({
@@ -138,10 +136,13 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
     ...(editing ? [{ key: "cancelled", label: t("status.cancelled"), hint: t("rec.pausedHint"), icon: <Ban strokeWidth={1.8} />, on: s.status === "cancelled", onToggle: () => setStatus("cancelled") }] : []),
   ];
 
+  const actions = { onSave: () => onSave(), onRemove: editing ? remove : undefined, saving };
   return (
-    <Sheet
+    <EntrySheet
+      wide={wide}
       open={open}
-      onOpenChange={(o) => !o && !saving && onClose()}
+      onClose={onClose}
+      keepOpen={saving}
       title={editing ? t("budget.subs.edit") : t("budget.subs.new")}
       header={
         <CoinSwitch
@@ -154,19 +155,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
           ]}
         />
       }
-      className={cn("sm:bg-bg", wide ? "max-w-[1080px]" : "sm:max-w-xl")}
-      footer={
-        !wide && (
-          <div className="flex items-center gap-2">
-            {editing && (
-              <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")} className="h-12 w-12">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-            <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="flex-1" />
-          </div>
-        )
-      }
+      actions={actions}
     >
       <div data-entry style={{ ["--entry-tint" as string]: currentCat?.color }}>
         <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: t("form.allCategories") }} />
@@ -213,18 +202,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
               ) : (
                 <DateField wide={wide} phone={swipe} title={wide ? t("budget.subs.nextCharge") : t("form.when")} value={s.nextCharge} onChange={(nextCharge) => set({ nextCharge })} />
               )}
-              <SelectField
-                wide={wide}
-                title={t("form.paidWith")}
-                value={s.payment}
-                onChange={(payment) => set({ payment })}
-                options={[...new Set([...ds.settings.paymentMethods, s.payment].filter(Boolean))].map((m) => ({
-                  value: m,
-                  label: m,
-                  icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} />,
-                  fieldIcon: wide ? undefined : <PaymentIcon name={m} styles={ds.settings.paymentStyles} className="h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5" />,
-                }))}
-              />
+              <SelectField wide={wide} title={t("form.paidWith")} value={s.payment} onChange={(payment) => set({ payment })} options={paymentOptions(ds.settings, s.payment, wide)} />
               {/* what every payment of it is logged as */}
               <SelectField
                 wide={wide}
@@ -234,7 +212,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
                   priorityPicked.current = true;
                   set({ priority: v as Priority });
                 }}
-                options={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`), icon: <ColorDot color={PRIORITY_COLORS[p]} className="h-2 w-2" /> }))}
+                options={priorityOptions(t)}
               />
             </>
           }
@@ -279,18 +257,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
               </Detail>
             </>
           }
-          actions={
-            wide && (
-              <div className="text-center">
-                <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="w-full rounded-[15px]" />
-                {editing && (
-                  <button type="button" onClick={remove} disabled={saving} className="mt-1 min-h-9 w-full rounded-lg px-1 text-[13px] leading-tight text-ink-3 transition-colors hover:text-bad disabled:opacity-50">
-                    {t("common.delete")}
-                  </button>
-                )}
-              </div>
-            )
-          }
+          actions={wide && <StubActions {...actions} />}
         />
         <datalist id="gelbien-sub-merchants">
           {merchants.map((m) => (
@@ -298,7 +265,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
           ))}
         </datalist>
       </div>
-    </Sheet>
+    </EntrySheet>
   );
 }
 
@@ -350,7 +317,7 @@ function Punches({ ahead, status }: { ahead: YearAhead; status: SubStatus }) {
 function NextCharge({ ahead, status, amount, today }: { ahead: YearAhead; status: SubStatus; amount: number; today: string }) {
   const { t, f } = useI18n();
   const off = status === "paused" || status === "cancelled";
-  const days = ahead.next ? Math.round((Date.parse(ahead.next) - Date.parse(today)) / 86400000) : 0;
+  const days = ahead.next ? daysBetween(today, ahead.next) : 0;
   return (
     <div className="rounded-[14px] bg-white/[0.04] px-3.5 py-3">
       <p className="text-[12.5px] text-ink-3">{t("budget.subs.nextCharge")}</p>

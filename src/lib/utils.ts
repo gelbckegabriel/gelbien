@@ -14,7 +14,15 @@ export function uid(prefix = "t"): string {
   return `${prefix}_${rand}`;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
+// ---------- dates: always text, "YYYY-MM-DD" for a day and "YYYY-MM" for a month, so they compare and sort as they are ----------
+
+export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const ISO_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const DAY_MS = 86_400_000;
+
+/** Two digits: 7 → "07" */
+export const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Local-time YYYY-MM-DD for "today" (never UTC — a 9pm expense in Calgary is still today). */
 export function todayISO(now = new Date()): string {
@@ -25,10 +33,17 @@ export function currentMonth(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
 }
 
+/** "2026-12-25" → "2026-12" */
 export function monthOf(date: string): string {
   return date.slice(0, 7);
 }
 
+/** "2026-12-25" → 25 */
+export function dayOf(date: string): number {
+  return Number(date.slice(8, 10));
+}
+
+/** "2026-12", 2 → "2027-02" */
 export function addMonths(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
   const idx = y * 12 + (m - 1) + delta;
@@ -41,6 +56,18 @@ export function addDays(date: string, delta: number): string {
   return todayISO(new Date(y, m - 1, d + delta));
 }
 
+/** Days from one date to another (negative when the second comes first) */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+}
+
+/** Months from one to another, by the calendar. Takes months or dates. */
+export function monthsBetween(from: string, to: string): number {
+  const index = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7));
+  return index(to) - index(from);
+}
+
+/** `count` months in a row, the last one being `endMonth` */
 export function monthRange(endMonth: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addMonths(endMonth, i - count + 1));
 }
@@ -50,12 +77,13 @@ export function daysInMonth(month: string): number {
   return new Date(y, m, 0).getDate();
 }
 
-export function isValidISODate(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+/** "2026-02" → "2026-02-28" */
+export function lastDayOf(month: string): string {
+  return `${month}-${pad(daysInMonth(month))}`;
 }
 
-export function isValidMonth(s: string): boolean {
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+export function isValidISODate(s: string): boolean {
+  return ISO_DATE.test(s) && !Number.isNaN(Date.parse(s));
 }
 
 /** Excel / Google Sheets serial date → YYYY-MM-DD (epoch 1899-12-30). */
@@ -64,6 +92,8 @@ export function serialToISO(serial: number): string {
   const d = new Date(ms);
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
+
+// ---------- numbers ----------
 
 /** Parse numbers typed by humans: "12,50", "$1,234.50", "1.234,50", 12 */
 export function parseAmount(v: unknown): number {
@@ -86,6 +116,7 @@ export function parseAmount(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** To the cent */
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -96,30 +127,37 @@ export function sum<T>(items: T[], pick: (t: T) => number): number {
   return total;
 }
 
-export function groupBy<T, K extends string>(items: T[], key: (t: T) => K): Record<K, T[]> {
-  const out = {} as Record<K, T[]>;
-  for (const item of items) {
-    const k = key(item);
-    (out[k] ||= []).push(item);
-  }
-  return out;
+/** Adds `n` to what `totals` has for `key` (nothing yet: starts from 0). */
+export function addTo<K>(totals: Map<K, number>, key: K, n: number): void {
+  totals.set(key, (totals.get(key) ?? 0) + n);
 }
 
 export function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-// tolerates a missing value: a field added later can be absent from data cached by an older version
+// ---------- text and order ----------
+
+/** Without accents or capitals, to compare names. A missing value is "": a field added later can be absent from data cached by an older version. */
 export function normalize(s: string | null | undefined): string {
   return (s ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
 }
 
-/** Expenses newest first: by date, and within a day the one added last on top. */
+/** Order for sort(): dates and codes from first to last. (Names people read go by localeCompare.) */
+export function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Order for sort(): the oldest first */
+export function byDate(a: { date: string }, b: { date: string }): number {
+  return compare(a.date, b.date);
+}
+
+/** Order for sort(): newest first, and within a day the one added last on top */
 export function newestFirst(a: { date: string; createdAt: string }, b: { date: string; createdAt: string }): number {
-  if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-  return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+  return compare(b.date, a.date) || compare(b.createdAt, a.createdAt);
 }

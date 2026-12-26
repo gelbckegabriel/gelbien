@@ -4,14 +4,13 @@ import { CircleHelp, CloudCheck, CloudOff, FileUp, MessageCircle, RefreshCw } fr
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { useDataset, useMode, useRefresh } from "@/lib/data/hooks";
-import { receiptFromTransfer } from "@/lib/files";
-import { LOCALES, useI18n, usePrefs } from "@/lib/i18n";
+import { useI18n, usePrefs } from "@/lib/i18n";
 import { useIntroDelay } from "@/lib/motion";
-import type { Locale } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
+import { useFileDrop, useFilePaste } from "@/lib/use-file-drop";
 import { cn } from "@/lib/utils";
 import { BillAmountsDialog } from "../dashboard/bill-amounts";
 import { ExpenseDialog } from "../expense-dialog";
@@ -22,7 +21,7 @@ import { buttonClasses } from "../ui/button";
 import { WelcomeTour } from "../welcome-tour";
 import { MonthPicker } from "./month-picker";
 import { KeptLink, keepLink } from "./entry-link";
-import { LanguageMenu } from "./language";
+import { LanguageChips, LanguageMenu } from "./language";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
 import { LoadError, WriteBlocked } from "./load-error";
 import { OfflineCopy } from "./offline-copy";
@@ -130,62 +129,25 @@ function isTypingTarget(el: EventTarget | null) {
 /** Paste or drop a receipt anywhere to start a new expense; press N to add one. */
 function GlobalReceiptCapture() {
   const openExpense = useUi((s) => s.openExpense);
+  // the form takes its own while it's open
+  const adding = useUi((s) => s.expense.open);
   const { t } = useI18n();
-  const [dragging, setDragging] = useState(false);
+  useFilePaste(!adding, (file) => {
+    toast(t("paste.hint"));
+    openExpense({ file });
+  });
+  const dragging = useFileDrop(!adding, (file) => openExpense({ file }));
 
   useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      if (useUi.getState().expense.open) return; // the dialog handles its own paste
-      const file = receiptFromTransfer(e.clipboardData);
-      if (!file) return;
-      e.preventDefault();
-      toast(t("paste.hint"));
-      openExpense({ file });
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
       if (useUi.getState().expense.open || document.querySelector("[role=dialog]")) return;
       e.preventDefault();
       openExpense();
     };
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e) || useUi.getState().expense.open) return;
-      depth++;
-      setDragging(true);
-    };
-    const onLeave = () => {
-      depth = Math.max(0, depth - 1);
-      if (!depth) setDragging(false);
-    };
-    const onOver = (e: DragEvent) => {
-      if (hasFiles(e) && !useUi.getState().expense.open) e.preventDefault();
-    };
-    const onDrop = (e: DragEvent) => {
-      depth = 0;
-      setDragging(false);
-      if (useUi.getState().expense.open) return;
-      const file = receiptFromTransfer(e.dataTransfer);
-      if (!file) return;
-      e.preventDefault();
-      openExpense({ file });
-    };
-    window.addEventListener("paste", onPaste);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("dragenter", onEnter);
-    window.addEventListener("dragleave", onLeave);
-    window.addEventListener("dragover", onOver);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("paste", onPaste);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("dragenter", onEnter);
-      window.removeEventListener("dragleave", onLeave);
-      window.removeEventListener("dragover", onOver);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, [openExpense, t]);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openExpense]);
 
   return (
     <AnimatePresence>
@@ -212,8 +174,7 @@ function GlobalReceiptCapture() {
 
 /** The guide for someone not signed in yet (linked from the login page): just the text, a language switch and a way in. */
 function PublicShell({ children }: { children: React.ReactNode }) {
-  const { t, locale } = useI18n();
-  const setLocale = usePrefs((s) => s.setLocale);
+  const { t } = useI18n();
   return (
     <div className="relative min-h-dvh">
       <div className="app-aura" />
@@ -223,17 +184,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
             <Logo />
           </Link>
           <div className="ml-auto flex items-center gap-2">
-            <div className="flex rounded-lg border border-line p-0.5">
-              {(Object.keys(LOCALES) as Locale[]).map((l) => (
-                <button
-                  key={l}
-                  onClick={() => setLocale(l)}
-                  className={cn("rounded-md px-2 py-1 text-xs font-medium uppercase", l === locale ? "bg-gold-soft text-gold-bright" : "text-ink-3 hover:text-ink")}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
+            <LanguageChips />
             <Link href="/login" className={buttonClasses("primary", "sm")}>
               {t("guide.public.cta")}
             </Link>

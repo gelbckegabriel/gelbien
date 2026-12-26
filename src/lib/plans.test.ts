@@ -3,7 +3,7 @@ import { chargesBetween, dueBills } from "./bills";
 import { defaultCategories, defaultSettings } from "./defaults";
 import { expectedPace, suggestBudget, summarizeMonth } from "./finance";
 import { netWorth } from "./goals";
-import { balanceAt, commitments, commitmentsIn, extraPaymentLink, linkedPlanChanges, installmentTransactions, installmentsOwed, monthlyRate, paidSoFar, planSchedule, planStanding, yearlySplit } from "./plans";
+import { balanceAt, commitments, commitmentsIn, extraPaymentLink, linkedPlanChanges, installmentTransactions, installmentsOwed, monthlyRate, planSchedule, planStanding, yearlySplit } from "./plans";
 import type { Dataset, Plan, Transaction } from "./types";
 import { round2 } from "./utils";
 
@@ -131,14 +131,6 @@ describe("where the payments go", () => {
     // it all adds up: principal is what was borrowed, interest the plan's interest
     expect(sum(years.map((y) => y.principal))).toBeCloseTo(384000, 1);
     expect(sum(years.map((y) => y.interest))).toBeCloseTo(interest(plan({})), 1);
-  });
-
-  it("adds up the payments made so far", () => {
-    const schedule = planSchedule(plan({}));
-    expect(paidSoFar(schedule, schedule.map(() => false))).toEqual({ principal: 0, interest: 0 });
-    const two = paidSoFar(schedule, schedule.map((_, i) => i < 2));
-    expect(two.principal).toBeCloseTo(schedule[0].principal + schedule[1].principal, 2);
-    expect(two.interest).toBeCloseTo(schedule[0].interest + schedule[1].interest, 2);
   });
 });
 

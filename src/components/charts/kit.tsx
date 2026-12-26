@@ -11,8 +11,6 @@ import { AnimatedNumber, fitFont } from "../ui/misc";
 
 export const INK = { primary: "#f4f1ea", secondary: "#bdb8ad", muted: "#85817a", grid: "#ffffff0f", axis: "#ffffff1f", surface: "#131316" };
 export const GOLD = "#d9b45f";
-/** Hatching for money planned that isn't there (more than income, more than there is to save): red stripes over what's beneath */
-export const OVER_STRIPES = "repeating-linear-gradient(135deg, #f2605fe6 0 3px, #14141899 3px 6px)";
 export const GOOD = "#36c47c";
 /** Money in (gifts, side jobs…), kept apart from the income green */
 export const EXTRA = "#7ff5e0";

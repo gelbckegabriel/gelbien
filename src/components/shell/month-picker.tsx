@@ -64,7 +64,7 @@ export function MonthPicker({ className }: { className?: string }) {
               transition={{ type: "spring", stiffness: 500, damping: 36 }}
             >
               {/* short label on phones so the top bar never wraps */}
-              <span className="sm:hidden">{allTime ? t("exp.allTimeShort") : `${f.monthShort(month)} ${month.slice(0, 4)}`}</span>
+              <span className="sm:hidden">{allTime ? t("exp.allTimeShort") : f.monthYear(month)}</span>
               <span className="hidden sm:inline">{allTime ? t("exp.allTime") : f.monthLong(month)}</span>
             </motion.span>
           </AnimatePresence>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, CreditCard, History, PiggyBank, StickyNote, Trash2 } from "lucide-react";
+import { Archive, CreditCard, History, PiggyBank, StickyNote } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useMutate, useSaving } from "@/lib/data/hooks";
@@ -11,24 +11,22 @@ import { useI18n } from "@/lib/i18n";
 import type { Course } from "@/lib/plot";
 import { ACCOUNT_TYPES, DEBT_TYPES, isDebt, type Account, type AccountType, type Dataset } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addMonths, clamp, currentMonth, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 import { DataTable, GOLD, GOOD } from "../charts/kit";
 import { CourseChart, CourseSpark, WAS_COLOR } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
 import { NumberField, PanelField, TextField } from "../entry/cells";
+import { EntrySheet, StubActions } from "../entry/entry-sheet";
 import { Detail, type Extra } from "../entry/extras";
 import { useEntryLayout } from "../entry/layout";
 import type { PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
-import { SaveButton } from "../entry/ticket";
 import { CoinSwitch } from "../entry-switch";
 import { ACCOUNT_TYPE_ICON, ICONS } from "../icons";
-import { Button } from "../ui/button";
 import { Collapse } from "../ui/collapse";
 import { ColorPicker } from "../ui/color-picker";
 import { Textarea } from "../ui/form";
-import { Sheet } from "../ui/sheet";
 
 /** Each kind of account comes with a colour; one picked by hand stays when the kind changes */
 const TYPE_COLOR: Record<AccountType, string> = {
@@ -90,7 +88,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const typed = balance.trim() === "" ? null : round2(parseAmount(balance));
   const current = typed ?? last?.balance ?? 0;
   const changed = !!last && typed !== null && typed !== last.balance;
-  const depValue = type === "property" ? Math.max(0, Math.min(100, round2(parseAmount(depreciation)))) : 0;
+  const depValue = type === "property" ? clamp(round2(parseAmount(depreciation)), 0, 100) : 0;
   const history = accountHistory(account ? ds.balances : [], account?.id ?? "", now);
   // a loan from the Budget page keeps what it owes here: it's paid off when its last payment is
   const loan = account && owe ? ds.plans.find((p) => p.accountId === account.id && p.status === "active") : undefined;
@@ -146,12 +144,11 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   };
 
   // ——— the path: since the first check-in, lately, and where that leads ———
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   const path: PlanPath = {
     icon: ICONS[ACCOUNT_TYPE_ICON[type]] ?? ICONS.Landmark,
-    start: { label: history.start ? t("acc.path.since", { month: ym(history.start) }) : t("acc.path.firstNone"), value: history.first ? f.amount(history.first.balance) : "—" },
+    start: { label: history.start ? t("acc.path.since", { month: f.monthYear(history.start) }) : t("acc.path.firstNone"), value: history.first ? f.amount(history.first.balance) : "—" },
     each: { label: t("acc.path.each"), value: history.monthly === null ? "—" : `${history.monthly > 0 ? "+" : ""}${f.amount(history.monthly)}` },
-    end: ahead && "paidOff" in ahead ? { label: t("acc.path.paidOff"), value: ym(ahead.paidOff) } : { label: t("acc.path.inYear"), value: ahead ? f.amount(ahead.inYear) : "—" },
+    end: ahead && "paidOff" in ahead ? { label: t("acc.path.paidOff"), value: f.monthYear(ahead.paidOff) } : { label: t("acc.path.inYear"), value: ahead ? f.amount(ahead.inYear) : "—" },
     note: last ? { text: t(stale ? "acc.path.stale" : "acc.path.last", { date: f.dateShort(last.date) }), tone: stale ? "warn" : undefined } : { text: t("acc.path.new") },
   };
 
@@ -271,10 +268,13 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
         }
       : undefined;
 
+  const actions = { onSave: () => onSave(), onRemove: account ? remove : undefined, saving };
   return (
-    <Sheet
+    <EntrySheet
+      wide={wide}
       open={open}
-      onOpenChange={(o) => !o && !saving && onClose()}
+      onClose={onClose}
+      keepOpen={saving}
       title={account ? account.name : t("acc.add")}
       header={
         <CoinSwitch
@@ -289,19 +289,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
           ]}
         />
       }
-      className={cn("sm:bg-bg", wide ? "max-w-[1080px]" : "sm:max-w-xl")}
-      footer={
-        !wide && (
-          <div className="flex items-center gap-2">
-            {account && (
-              <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")} className="h-12 w-12">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-            <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="flex-1" />
-          </div>
-        )
-      }
+      actions={actions}
     >
       <div data-entry style={{ ["--entry-tint" as string]: color }}>
         <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: t("acc.type") }} />
@@ -339,16 +327,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
           details={details}
           path={path}
           simulate={simulation}
-          actions={
-            <div className="text-center">
-              <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="w-full rounded-[15px]" />
-              {account && (
-                <button type="button" onClick={remove} disabled={saving} className="mt-1 min-h-9 w-full rounded-lg px-1 text-[13px] leading-tight text-ink-3 transition-colors hover:text-bad disabled:opacity-50">
-                  {t("common.delete")}
-                </button>
-              )}
-            </div>
-          }
+          actions={<StubActions {...actions} />}
         />
         <datalist id="gelbien-institutions">
           {INSTITUTIONS.map((i) => (
@@ -356,6 +335,6 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
           ))}
         </datalist>
       </div>
-    </Sheet>
+    </EntrySheet>
   );
 }

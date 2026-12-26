@@ -4,14 +4,15 @@ import { GoogleApiError, googleErrorCode, refreshAccessToken } from "./google";
 import { clearSession, readSession, writeSession, type Session } from "./session";
 import { ensureSpreadsheet, explainRefusal } from "./sheets";
 
-export class AuthError extends Error {}
+/** Nobody is signed in, or Google doesn't accept the login anymore */
+class AuthError extends Error {}
 
-export interface GoogleContext {
-  session: Session;
+interface GoogleContext {
   accessToken: string;
   spreadsheetId: string;
 }
 
+/** The session with an access token that works: the one it has while it lasts, else (or with `force`) a new one */
 async function freshToken(session: Session, force = false): Promise<Session> {
   const now = Math.floor(Date.now() / 1000);
   if (!force && session.at && session.atExp - 60 > now) return session;
@@ -47,31 +48,32 @@ export async function withGoogle<T>(locale: Locale, fn: (ctx: GoogleContext) => 
 }
 
 async function withSession<T>(locale: Locale, fn: (ctx: GoogleContext) => Promise<T>): Promise<T> {
-  let session = await readSession();
-  if (!session) throw new AuthError("Not signed in");
-  const original = JSON.stringify(session);
+  const stored = await readSession();
+  if (!stored) throw new AuthError("Not signed in");
 
-  session = await freshToken(session);
-  if (!session.sid) session = { ...session, sid: await ensureSpreadsheet(session.at, locale, session.name) };
+  // never changed in place: a new object means there's something new for the cookie
+  let session = await freshToken(stored);
+  const locateSheet = async () => ({ ...session, sid: await ensureSpreadsheet(session.at, locale, session.name) });
+  const run = () => fn({ accessToken: session.at, spreadsheetId: session.sid });
+  if (!session.sid) session = await locateSheet();
 
-  const run = () => fn({ session: session!, accessToken: session!.at, spreadsheetId: session!.sid });
   try {
     return await run();
   } catch (err) {
     if (!(err instanceof GoogleApiError)) throw err;
-    if (err.status === 401) {
-      session = await freshToken(session, true);
-    } else if (err.status === 404) {
-      session = { ...session, sid: await ensureSpreadsheet(session.at, locale, session.name) };
-    } else {
-      throw await explainRefusal(session.at, session.sid, err);
-    }
+    if (err.status === 401) session = await freshToken(session, true);
+    else if (err.status === 404) session = await locateSheet();
+    else throw await explainRefusal(session.at, session.sid, err);
     return await run();
   } finally {
-    if (JSON.stringify(session) !== original) await writeSession(session);
+    if (session !== stored) await writeSession(session);
   }
 }
 
+/** Cheap CSRF guard on top of SameSite=Lax: the app sends this header with every write, and cross-site forms can't. */
+export const isFromApp = (request: Request): boolean => request.headers.get("x-gelbien") === "1";
+
+/** What a route answers when something went wrong. The app words it for the user by its `code` (errors.ts). */
 export function errorResponse(err: unknown): Response {
   if (err instanceof AuthError) return Response.json({ error: err.message, code: "auth" }, { status: 401 });
   if (err instanceof GoogleApiError) {

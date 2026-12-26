@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { planSchedule } from "@/lib/plans";
 import type { Plan, RateChange, RateKeep } from "@/lib/types";
-import { cn, parseAmount, round2 } from "@/lib/utils";
+import { cn, compare, monthOf, parseAmount, round2 } from "@/lib/utils";
 import { Panel } from "../entry/panel";
 import { Button } from "../ui/button";
 import { ChoiceCards, Field, Input, MonthField } from "../ui/form";
@@ -24,13 +24,14 @@ export function NewRate({ plan, currency, phone, nextMonth, onAdd }: { /** the l
   const [rate, setRate] = useState("");
   const [keep, setKeep] = useState<RateKeep>("end");
   const sac = plan.amortization === "sac";
-  const firstMonth = plan.firstDate.slice(0, 7);
+  const firstMonth = monthOf(plan.firstDate);
 
   const schedule = planSchedule(plan, currency);
-  const end = schedule.at(-1)?.date.slice(0, 7);
-  const payIn = (s: typeof schedule, m: string) => s.find((p) => p.date.slice(0, 7) >= m);
+  const lastMonth = (s: typeof schedule) => (s.length ? monthOf(s.at(-1)!.date) : undefined);
+  const end = lastMonth(schedule);
+  const payIn = (s: typeof schedule, m: string) => s.find((p) => monthOf(p.date) >= m);
   // the current rate at a month: the plan's, or the latest change on or before it
-  const rateAt = (m: string) => [...value].filter((c) => c.from <= m).sort((a, b) => (a.from < b.from ? -1 : 1)).at(-1)?.rate ?? plan.rate;
+  const rateAt = (m: string) => [...value].filter((c) => c.from <= m).sort((a, b) => compare(a.from, b.from)).at(-1)?.rate ?? plan.rate;
 
   // what the change being typed would do
   const newRate = parseAmount(rate);
@@ -40,13 +41,13 @@ export function NewRate({ plan, currency, phone, nextMonth, onAdd }: { /** the l
   const tried = valid ? planSchedule({ ...plan, rateChanges: [...value.filter((c) => c.from !== from), draft] }, currency) : [];
   const before = payIn(schedule, from);
   const after = payIn(tried, from);
-  const triedEnd = tried.at(-1)?.date.slice(0, 7);
+  const triedEnd = lastMonth(tried);
   // keeping the payment, but it wouldn't cover the interest: it went up instead
   const raised = valid && !sac && keep === "payment" && !!before && !!after && after.amount > before.amount + 0.005 && after.interest >= before.amount - 0.005;
 
   const add = () => {
     if (!valid) return;
-    onAdd([...value.filter((c) => c.from !== from), draft].sort((a, b) => (a.from < b.from ? -1 : 1)));
+    onAdd([...value.filter((c) => c.from !== from), draft].sort((a, b) => compare(a.from, b.from)));
     setOpen(false);
     setRate("");
   };
@@ -97,7 +98,7 @@ export function NewRate({ plan, currency, phone, nextMonth, onAdd }: { /** the l
             {raised
               ? t("plans.rates.raised", { rate: f.rate(newRate), payment: f.amount(before.amount), amount: f.amount(after.amount) })
               : sac || keep === "end"
-                ? t("plans.rates.resultEnd", { month: f.monthLong(after.date.slice(0, 7)), was: f.amount(before.amount), amount: f.amount(after.amount) })
+                ? t("plans.rates.resultEnd", { month: f.monthLong(monthOf(after.date)), was: f.amount(before.amount), amount: f.amount(after.amount) })
                 : t("plans.rates.resultPayment", { amount: f.amount(after.amount), date: f.monthLong(triedEnd ?? from), was: f.monthLong(end ?? from) })}{" "}
             {t("plans.rates.past")}
           </p>

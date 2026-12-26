@@ -7,7 +7,7 @@ import { estimatedValue, latestBalances, netWorth, signedBalance } from "@/lib/g
 import { owedOn } from "@/lib/plans";
 import { useI18n } from "@/lib/i18n";
 import { isDebt, type Account, type BalanceSnapshot, type Dataset, type Goal } from "@/lib/types";
-import { cn, isValidISODate, parseAmount, round2, todayISO } from "@/lib/utils";
+import { cn, isValidISODate, monthOf, parseAmount, round2, todayISO } from "@/lib/utils";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
 import { Field, Input, MoneyInput } from "../ui/form";
@@ -71,7 +71,7 @@ export function CheckInDialog({ ds, open, onClose }: { ds: Dataset; open: boolea
   const estimated = (id: string) => {
     const plan = plans.get(id);
     const last = latest.get(id);
-    return plan && (!last || last.date.slice(0, 7) < date.slice(0, 7)) ? plan : null;
+    return plan && (!last || monthOf(last.date) < monthOf(date)) ? plan : null;
   };
   // something that loses value (a car) starts from its last value less the time since
   const depreciating = (a: Account) => {

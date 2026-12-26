@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { DayItem } from "@/lib/month-days";
 import type { Category, Dataset } from "@/lib/types";
-import { cn, daysInMonth, todayISO } from "@/lib/utils";
+import { cn, dayOf, daysBetween, daysInMonth, monthOf, sum, todayISO } from "@/lib/utils";
 import { usePayBills, useUnpayBill } from "../dashboard/bills";
 import { CategoryIcon, ICONS } from "../icons";
 import { Button } from "../ui/button";
@@ -41,7 +41,7 @@ export function Days(props: DaysProps) {
 function byDay(items: DayItem[]) {
   const days = new Map<number, DayItem[]>();
   for (const item of items) {
-    const d = Number(item.date.slice(8, 10));
+    const d = dayOf(item.date);
     days.set(d, [...(days.get(d) ?? []), item]);
   }
   return days;
@@ -50,7 +50,7 @@ function byDay(items: DayItem[]) {
 /** What day of `month` it is today: 0 before it, past its end after it */
 function todayIn(month: string, count: number) {
   const today = todayISO();
-  return today.slice(0, 7) === month ? Number(today.slice(8, 10)) : today > month ? count + 1 : 0;
+  return monthOf(today) === month ? dayOf(today) : today > month ? count + 1 : 0;
 }
 
 function Line(props: DaysProps) {
@@ -66,7 +66,7 @@ function Line(props: DaysProps) {
   const owed = new Map<number, { amount: number; late: boolean; about: boolean }>();
   for (const [day, list] of days) {
     const due = list.filter((x) => x.state === "late" || x.state === "today" || x.state === "soon");
-    if (due.length) owed.set(day, { amount: due.reduce((a, x) => a + x.amount, 0), late: due.some((x) => x.state === "late"), about: due.some((x) => x.charge?.sub.varies) });
+    if (due.length) owed.set(day, { amount: sum(due, (x) => x.amount), late: due.some((x) => x.state === "late"), about: due.some((x) => x.charge?.sub.varies) });
   }
   for (const day of [...owed.keys()].sort((a, b) => Number(owed.get(b)!.late) - Number(owed.get(a)!.late) || a - b)) {
     if (!owed.has(day)) continue;
@@ -204,7 +204,7 @@ function DayCard({ ds, item, looks, onDone }: { ds: Dataset; item: DayItem; look
   const pay = usePayBills(ds);
   const unpay = useUnpayBill(ds);
   const { state, charge } = item;
-  const days = Math.round((Date.parse(item.date) - Date.parse(todayISO())) / 86400000);
+  const days = daysBetween(todayISO(), item.date);
   const cycle = ds.subscriptions.find((s) => s.id === item.id)?.cycle ?? "monthly";
   const note =
     state === "trial"

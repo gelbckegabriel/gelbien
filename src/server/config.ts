@@ -4,13 +4,9 @@ export const SESSION_COOKIE = "gelbien_session";
 export const OAUTH_COOKIE = "gelbien_oauth";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-export const GOOGLE_SCOPES = [
-  "openid",
-  "email",
-  "profile",
-  // Non-sensitive: only files this app creates (or the user opens with it). No Google verification needed.
-  "https://www.googleapis.com/auth/drive.file",
-];
+/** Non-sensitive: only files this app creates (or the user opens with it). No Google verification needed. */
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+export const GOOGLE_SCOPES = ["openid", "email", "profile", DRIVE_SCOPE];
 
 export interface GoogleConfig {
   clientId: string;
@@ -18,6 +14,7 @@ export interface GoogleConfig {
   authSecret: string;
 }
 
+/** null when the deployment isn't set up for Google sign-in: only the demo works then */
 export function googleConfig(): GoogleConfig | null {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;

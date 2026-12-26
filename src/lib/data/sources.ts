@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { buildDemoDataset, DEMO_VERSION } from "../demo";
-import { todayISO } from "../utils";
+import { daysBetween, todayISO } from "../utils";
 import type { Dataset, Locale, Mutation, SessionInfo } from "../types";
 import { ApiError } from "./api-error";
 import { createOutbox, type Held, type Sent } from "./outbox";
@@ -15,6 +15,7 @@ export { ApiError };
 /** Long enough for a slow save, short enough that a form isn't left hanging where there's hardly a signal */
 const SEND_MS = 20_000;
 
+/** What the server answered, or an ApiError with its reason */
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, body.error || res.statusText, body.code);
@@ -29,14 +30,15 @@ export async function signOut(): Promise<void> {
   await fetch("/api/auth/logout", { method: "POST" });
 }
 
-export interface DataSource {
+/** Where the data is read from and written to: the user's sheet, or the demo in this browser */
+interface DataSource {
   load(): Promise<Dataset>;
   /** One change by the user: its mutations in order (see useMutate's follow-ups) */
   apply(ms: Mutation[]): Promise<Sent>;
 }
 
 /** Writes one change to the sheet of `user`: refused (409) if someone else has signed in here since it was made. */
-export async function sendToSheet(m: Mutation, user: string, locale: Locale): Promise<{ syncedAt: string }> {
+async function sendToSheet(m: Mutation, user: string, locale: Locale): Promise<{ syncedAt: string }> {
   const res = await json<{ syncedAt?: string }>(
     await fetch(`/api/data?locale=${locale}`, {
       method: "POST",
@@ -81,7 +83,6 @@ export function googleSource(locale: Locale, user: string): DataSource {
 
 const DEMO_KEY = "gelbien.demo.v2";
 const OLD_DEMO_KEYS = ["gelbien.demo.v1"];
-export const MODE_KEY = "gelbien.mode";
 
 /** The demo as kept in this browser: which version of it, the day it was built, and whether it's been changed since */
 interface StoredDemo {
@@ -99,7 +100,7 @@ interface StoredDemo {
 function stillFresh(d: StoredDemo, today = todayISO()): boolean {
   if (d.version !== DEMO_VERSION || !d.data) return false;
   if (!d.edited) return d.builtOn === today;
-  return (Date.parse(today) - Date.parse(d.builtOn)) / 86400000 <= 3;
+  return daysBetween(d.builtOn, today) <= 3;
 }
 
 function readStored(): StoredDemo | null {
@@ -122,14 +123,15 @@ function writeDemo(data: Dataset, edited: boolean, builtOn: string) {
   }
 }
 
+/** The demo in use, for a browser that won't store it */
 let memoryDemo: StoredDemo | null = null;
 
-function fresh(locale: Locale): StoredDemo {
+function buildDemo(locale: Locale): StoredDemo {
   return { version: DEMO_VERSION, builtOn: todayISO(), edited: false, data: buildDemoDataset(locale) };
 }
 
 export function demoSource(locale: Locale): DataSource {
-  const current = () => (memoryDemo && stillFresh(memoryDemo) ? memoryDemo : (readStored() ?? fresh(locale)));
+  const current = () => (memoryDemo && stillFresh(memoryDemo) ? memoryDemo : (readStored() ?? buildDemo(locale)));
   return {
     load: async () => {
       const d = current();
@@ -149,7 +151,7 @@ export function demoSource(locale: Locale): DataSource {
 }
 
 export function resetDemo(locale: Locale): Dataset {
-  memoryDemo = fresh(locale);
+  memoryDemo = buildDemo(locale);
   writeDemo(memoryDemo.data, false, memoryDemo.builtOn);
   return memoryDemo.data;
 }

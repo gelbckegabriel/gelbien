@@ -2,7 +2,7 @@ import { MONEY_IN_LOOK, REST_COLOR } from "./defaults";
 import type { Picked, Scope } from "./expense-list";
 import type { Formatters, TFn } from "./i18n";
 import type { Category, MoneyIn, Transaction } from "./types";
-import { addDays, addMonths, daysInMonth, monthOf, round2 } from "./utils";
+import { addDays, addMonths, compare, dayOf, daysBetween, lastDayOf, monthOf, monthsBetween, round2, sum } from "./utils";
 
 /** The days an export covers, both included; an end left out is open (all time has neither). */
 export type Period = Pick<Scope, "from" | "to">;
@@ -58,15 +58,17 @@ export interface Statement {
 /** past this many days the strip shows months instead */
 const MOST_DAYS = 62;
 
-const dayCount = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00Z`) - Date.parse(`${from}T12:00Z`)) / 86_400_000) + 1;
-const monthCount = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
-const wholeMonths = (from: string, to: string) => from.endsWith("-01") && Number(to.slice(8)) === daysInMonth(monthOf(to));
+// both ends counted
+const dayCount = (from: string, to: string) => daysBetween(from, to) + 1;
+const monthCount = (from: string, to: string) => monthsBetween(from, to) + 1;
+const wholeMonths = (from: string, to: string) => from.endsWith("-01") && to === lastDayOf(monthOf(to));
 
 /** "December 2026", "October – December 2026", "Dec 3 – 15, 2026" */
 export function periodName(from: string, to: string, f: Formatters): string {
   return wholeMonths(from, to) ? f.monthRange(monthOf(from), monthOf(to)) : f.dateRange(from, to);
 }
 
+/** Words a list of expenses for an export: what each part says, already formatted */
 export function buildStatement({
   rows,
   ins,
@@ -97,31 +99,36 @@ export function buildStatement({
   const first = dates[0] ?? today;
   const end = dates.at(-1) ?? today;
   const from = period.from ?? (allTime ? `${monthOf(first)}-01` : first);
-  const to = period.to ?? (allTime ? `${monthOf(end)}-${String(daysInMonth(monthOf(end))).padStart(2, "0")}` : end);
+  const to = period.to ?? (allTime ? lastDayOf(monthOf(end)) : end);
   const years = from.slice(0, 4) !== to.slice(0, 4);
-  const total = round2(rows.reduce((a, x) => a + x.amount, 0));
+  const total = round2(sum(rows, (x) => x.amount));
 
   // ——— by category, the largest first ———
   const groups = new Map<string, Transaction[]>();
-  for (const tx of rows) groups.set(tx.category, [...(groups.get(tx.category) ?? []), tx]);
-  const sums = [...groups.entries()].map(([cat, txs]) => ({ cat, txs, sum: round2(txs.reduce((a, x) => a + x.amount, 0)) })).sort((a, b) => b.sum - a.sum);
-  const largest = Math.max(0, sums[0]?.sum ?? 0);
+  for (const tx of rows) {
+    const group = groups.get(tx.category);
+    if (group) group.push(tx);
+    else groups.set(tx.category, [tx]);
+  }
+  const sums = [...groups].map(([cat, txs]) => ({ cat, txs, spent: round2(sum(txs, (x) => x.amount)) })).sort((a, b) => b.spent - a.spent);
+  const largest = Math.max(0, sums[0]?.spent ?? 0);
   const date = (d: string) => (years ? f.date(d) : f.dateShort(d));
-  const share = (sum: number) => (total <= 0 || sum <= 0 ? "" : sum / total < 0.01 ? `<${f.pct(0.01)}` : f.pct(sum / total));
+  const share = (spent: number) => (total <= 0 || spent <= 0 ? "" : spent / total < 0.01 ? `<${f.pct(0.01)}` : f.pct(spent / total));
 
   // ——— over time ———
   const byMonth = dayCount(from, to) > MOST_DAYS;
-  const values = Array.from({ length: byMonth ? monthCount(from, to) : dayCount(from, to) }, () => 0);
+  const count = byMonth ? monthCount : dayCount;
+  const values = new Array<number>(count(from, to)).fill(0);
   for (const tx of rows) {
-    const i = byMonth ? monthCount(from, tx.date) - 1 : dayCount(from, tx.date) - 1;
+    const i = count(from, tx.date) - 1;
     if (i in values) values[i] += tx.amount;
   }
   const at = (i: number) => (byMonth ? addMonths(monthOf(from), i) : addDays(from, i));
   const monthName = (m: string) => `${f.monthShort(m)}${years ? ` ${m.slice(0, 4)}` : ""}`;
   const peak = values.indexOf(Math.max(...values));
   // an average over the days there have been: a month isn't over until its last one (or its last expense)
-  const last = [today < to ? today : to, rows.reduce((a, x) => (x.date > a ? x.date : a), from)].sort()[1];
-  const units = byMonth ? monthCount(from, last) : dayCount(from, last);
+  const last = [today < to ? today : to, from, ...rows.map((x) => x.date)].sort(compare).at(-1)!;
+  const units = count(from, last);
   // a month reads 1 to 31; anything else by its dates
   const oneMonth = wholeMonths(from, to) && monthOf(from) === monthOf(to);
 
@@ -131,29 +138,29 @@ export function buildStatement({
     picked.payments.join(", "),
     query.trim() && `“${query.trim()}”`,
   ].filter(Boolean);
-  const count = rows.length === 1 ? t("exp.countOne") : t("exp.count", { count: rows.length });
+  const expenses = rows.length === 1 ? t("exp.countOne") : t("exp.count", { count: rows.length });
 
   return {
     title: t("st.title"),
     period: periodName(from, to, f),
     byline: [t("st.title"), name, `${t("st.issued")} ${f.date(today)}`].filter(Boolean).join(" · "),
     only: only.length > 0 ? t("st.only", { filters: only.join(" · ") }) : null,
-    total: { label: t("st.total"), amount: f.money(total), note: sums.length === 1 ? t("st.inCategory", { expenses: count }) : t("st.inCategories", { expenses: count, n: sums.length }) },
+    total: { label: t("st.total"), amount: f.money(total), note: sums.length === 1 ? t("st.inCategory", { expenses }) : t("st.inCategories", { expenses, n: sums.length }) },
     strip: {
       values: values.map((v) => Math.max(0, round2(v))),
-      ends: byMonth ? [monthName(monthOf(from)), monthName(monthOf(to))] : oneMonth ? ["1", String(Number(to.slice(8)))] : [date(from), date(to)],
+      ends: byMonth ? [monthName(monthOf(from)), monthName(monthOf(to))] : oneMonth ? ["1", String(dayOf(to))] : [date(from), date(to)],
     },
     facts: [
       { label: t("st.expenses"), value: String(rows.length) },
       { label: t(byMonth ? "st.perMonth" : "st.perDay"), value: f.money(round2(total / Math.max(1, units))) },
       { label: t(byMonth ? "st.topMonth" : "st.topDay"), value: byMonth ? monthName(at(peak)) : f.dateShort(at(peak)) },
     ],
-    categories: sums.map(({ cat, txs, sum }) => ({
+    categories: sums.map(({ cat, txs, spent }) => ({
       name: cat,
       look: { icon: looks.get(cat)?.icon ?? "Package", color: looks.get(cat)?.color ?? REST_COLOR },
-      amount: f.money(sum),
-      share: share(sum),
-      part: largest > 0 ? Math.max(0, sum / largest) : 0,
+      amount: f.money(spent),
+      share: share(spent),
+      part: largest > 0 ? Math.max(0, spent / largest) : 0,
       rows: txs.map((tx) => {
         const title = tx.description || tx.merchant || tx.subcategory || tx.category;
         return { date: date(tx.date), title, merchant: tx.merchant === title ? "" : tx.merchant, payment: tx.payment, amount: tx.amount < 0 ? f.moneySigned(-tx.amount) : f.money(tx.amount), positive: tx.amount < 0 };
@@ -161,7 +168,7 @@ export function buildStatement({
     })),
     others: (shown) => {
       const rest = sums.slice(shown);
-      return { label: t("st.moreCategories", { n: rest.length }), amount: f.money(round2(rest.reduce((a, c) => a + c.sum, 0))) };
+      return { label: t("st.moreCategories", { n: rest.length }), amount: f.money(round2(sum(rest, (c) => c.spent))) };
     },
     moneyIn:
       ins.length === 0
@@ -169,7 +176,7 @@ export function buildStatement({
         : {
             label: t("in.row"),
             note: t("st.apart"),
-            amount: f.moneySigned(round2(ins.reduce((a, m) => a + m.amount, 0))),
+            amount: f.moneySigned(round2(sum(ins, (m) => m.amount))),
             rows: ins.map((m) => {
               const kind = t(`in.kind.${m.kind}`);
               const title = m.description || m.from || kind;

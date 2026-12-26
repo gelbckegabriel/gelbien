@@ -24,7 +24,7 @@ import { useUi, useView } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, parseAmount, round2, todayISO } from "@/lib/utils";
+import { addMonths, currentMonth, parseAmount, round2, sum, todayISO } from "@/lib/utils";
 
 /** The month as it goes, or the plan behind it */
 type Side = "month" | "plan";
@@ -92,7 +92,7 @@ function Budget() {
             value={side}
             onChange={turn}
             sides={[
-              { value: "month", label: month === todayISO().slice(0, 7) ? t("month.thisMonth") : f.monthName(month), icon: CalendarDays, color: BRAND.gold },
+              { value: "month", label: month === currentMonth() ? t("month.thisMonth") : f.monthName(month), icon: CalendarDays, color: BRAND.gold },
               { value: "plan", label: t("budget.side.plan"), icon: SlidersHorizontal, color: LILAC },
             ]}
           />
@@ -135,7 +135,7 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
   const limits = Object.fromEntries(categories.map((c) => [c.name, parseAmount(draft.lines[c.name])]));
   const net = parseAmount(draft.net);
   // what installments and loans take this month is planned already: it counts without being typed in
-  const planned = round2(Object.values(limits).reduce((a, n) => a + n, 0) + summary.commitments.planned);
+  const planned = round2(sum(Object.values(limits), (n) => n) + summary.commitments.planned);
   // the month's money in covers what went over, the biggest first
   const cover = coverOverspending(
     categories.filter((c) => limits[c.name] > 0).map((c) => ({ name: c.name, over: round2((spentBy.get(c.name) ?? 0) - limits[c.name]) })),
@@ -240,7 +240,7 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
         s={summary}
         planned={planned}
         net={net}
-        unplanned={round2(rows.open.reduce((a, r) => a + r.spent, 0))}
+        unplanned={round2(sum(rows.open, (r) => r.spent))}
         committed={committed}
         extra={summary.extra}
         cover={cover}

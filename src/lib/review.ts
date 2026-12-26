@@ -3,12 +3,12 @@
  * and what to change. Pure (built on summarizeMonth) so it is unit-tested and identical in demo
  * and Google mode.
  */
-import { COMMITMENTS_STYLE } from "./defaults";
-import { monthlyCost, summarizeMonth, type MonthSummary } from "./finance";
+import { COMMITMENTS_STYLE, REST_COLOR } from "./defaults";
+import { monthlyCost, summarizeMonth, type CategorySpend, type MonthSummary } from "./finance";
 import { accountsReserve } from "./goals";
 import { planPaymentTest } from "./plans";
 import type { Dataset, Transaction } from "./types";
-import { addMonths, daysInMonth, round2, todayISO } from "./utils";
+import { addMonths, lastDayOf, round2, sum, todayISO } from "./utils";
 
 export interface ReviewLine {
   name: string;
@@ -59,10 +59,8 @@ export type Suggestion = { impact: number } & (
 );
 
 const roundUp = (n: number, to = 10) => Math.ceil(n / to) * to;
-const spentIn = (s: MonthSummary, name: string) => s.byCategory.find((c) => c.name === name)?.spent ?? 0;
-// against a limit: without installments and loans, which have their own line
-const ownIn = (s: MonthSummary, name: string) => s.byCategory.find((c) => c.name === name)?.own ?? 0;
-const budgetIn = (s: MonthSummary, name: string) => s.byCategory.find((c) => c.name === name)?.budget ?? 0;
+/** One figure of a category in a month: `own` is what counts against its limit (without installments and loans, which have their own line) */
+const figureIn = (s: MonthSummary, name: string, figure: "spent" | "own" | "budget") => s.byCategory.find((c) => c.name === name)?.[figure] ?? 0;
 
 /** The Commitments line first (when there are any), then the top `n` categories by spending against their limits, the rest folded into one row */
 export function categoryRows(s: MonthSummary, n = 6): CategoryRow[] {
@@ -77,7 +75,7 @@ export function categoryRows(s: MonthSummary, n = 6): CategoryRow[] {
   return [
     ...commitments,
     ...rows.slice(0, n),
-    { name: "", rest: true, color: "#46454c", icon: "Package", spent: round2(rest.reduce((a, r) => a + r.spent, 0)), budget: round2(rest.reduce((a, r) => a + r.budget, 0)) },
+    { name: "", rest: true, color: REST_COLOR, icon: "Package", spent: round2(sum(rest, (r) => r.spent)), budget: round2(sum(rest, (r) => r.budget)) },
   ];
 }
 
@@ -88,8 +86,8 @@ export function movers(s: MonthSummary, prior: MonthSummary[], n = 4): Mover[] {
   const cat = new Map([...prior, s].flatMap((x) => x.byCategory.map((c) => [c.name, c] as const)));
   return [...names]
     .map((name) => {
-      const usual = round2(prior.reduce((a, p) => a + spentIn(p, name), 0) / prior.length);
-      const spent = spentIn(s, name);
+      const usual = round2(sum(prior, (p) => figureIn(p, name, "spent")) / prior.length);
+      const spent = figureIn(s, name, "spent");
       const c = cat.get(name)!;
       return { name, color: c.color, icon: c.icon, spent, usual, delta: round2(spent - usual) };
     })
@@ -103,66 +101,77 @@ export function movers(s: MonthSummary, prior: MonthSummary[], n = 4): Mover[] {
  * that have spending — patterns across them say whether a limit is off or the month was a one-off.
  */
 export function suggestions(ds: Dataset, s: MonthSummary, recent: MonthSummary[], n = 4): Suggestion[] {
-  const out: Suggestion[] = [];
-  const paysPlan = planPaymentTest(ds.plans);
-  for (const c of s.byCategory.filter((x) => x.budget > 0)) {
-    const window = recent.filter((r) => budgetIn(r, c.name) > 0);
-    const overMonths = window.filter((r) => ownIn(r, c.name) > budgetIn(r, c.name)).length;
-    const average = round2(window.reduce((a, r) => a + ownIn(r, c.name), 0) / Math.max(1, window.length));
-    if (c.own > c.budget && overMonths >= 2) {
-      const suggested = roundUp(average);
-      if (suggested > c.budget) {
-        out.push({ kind: "raiseLimit", category: c.name, limit: c.budget, average, suggested, months: overMonths, impact: round2(c.own - c.budget) });
-        continue;
-      }
-    }
-    // a few dollars over isn't worth a suggestion
-    if (c.own - c.budget >= Math.max(20, 0.05 * c.budget)) {
-      const biggest = ds.transactions.filter((t) => t.category === c.name && t.date.startsWith(s.month) && !paysPlan(t)).sort((a, b) => b.amount - a.amount)[0] ?? null;
-      out.push({ kind: "overspent", category: c.name, over: round2(c.own - c.budget), biggest, impact: round2(c.own - c.budget) });
-      continue;
-    }
-    if (c.own > c.budget) continue;
-    // a limit that's barely touched, three months running
-    if (window.length >= 3 && window.every((r) => ownIn(r, c.name) <= 0.6 * budgetIn(r, c.name))) {
-      const suggested = Math.max(10, roundUp(average * 1.1));
-      if (c.budget - suggested >= 20) out.push({ kind: "lowerLimit", category: c.name, limit: c.budget, average, suggested, impact: c.budget - suggested });
-    }
+  const all = [...s.byCategory.flatMap((c) => limitSuggestion(ds, s, c, recent) ?? []), ...spendingSuggestions(ds, s)];
+  // what went wrong first, then what could be better; the bigger amount first within each
+  const isProblem = (x: Suggestion) => x.kind === "raiseLimit" || x.kind === "overspent";
+  const ranked = all.sort((a, b) => Number(isProblem(b)) - Number(isProblem(a)) || b.impact - a.impact).slice(0, n);
+  // a good month says so (last), so the list never reads as only criticism
+  if (!ranked.some(isProblem) && s.budgetTotal > s.total && ranked.length < n) ranked.push({ kind: "wellDone", under: round2(s.budgetTotal - s.total), impact: 0 });
+  return ranked;
+}
+
+/** What to do about one category's limit: raise it, watch it or lower it. null when it's fine as it is (or there's none). */
+function limitSuggestion(ds: Dataset, s: MonthSummary, c: CategorySpend, recent: MonthSummary[]): Suggestion | null {
+  if (c.budget <= 0) return null;
+  const months = recent.map((r) => ({ own: figureIn(r, c.name, "own"), budget: figureIn(r, c.name, "budget") })).filter((r) => r.budget > 0);
+  const average = round2(sum(months, (r) => r.own) / Math.max(1, months.length));
+  const overMonths = months.filter((r) => r.own > r.budget).length;
+  const over = round2(c.own - c.budget);
+  if (c.own > c.budget && overMonths >= 2 && roundUp(average) > c.budget) {
+    return { kind: "raiseLimit", category: c.name, limit: c.budget, average, suggested: roundUp(average), months: overMonths, impact: over };
   }
-  const unplanned = s.byCategory.filter((x) => x.budget <= 0 && x.own >= 50);
+  // a few dollars over isn't worth a suggestion
+  if (c.own - c.budget >= Math.max(20, 0.05 * c.budget)) {
+    const paysPlan = planPaymentTest(ds.plans);
+    const biggest = ds.transactions.filter((t) => t.category === c.name && t.date.startsWith(s.month) && !paysPlan(t)).sort((a, b) => b.amount - a.amount)[0] ?? null;
+    return { kind: "overspent", category: c.name, over, biggest, impact: over };
+  }
+  // a limit that's barely touched, three months running
+  if (c.own <= c.budget && months.length >= 3 && months.every((r) => r.own <= 0.6 * r.budget)) {
+    const suggested = Math.max(10, roundUp(average * 1.1));
+    if (c.budget - suggested >= 20) return { kind: "lowerLimit", category: c.name, limit: c.budget, average, suggested, impact: c.budget - suggested };
+  }
+  return null;
+}
+
+/** What to do about spending no limit says anything about */
+function spendingSuggestions(ds: Dataset, s: MonthSummary): Suggestion[] {
+  const out: Suggestion[] = [];
+  const unplanned = s.byCategory.filter((c) => c.budget <= 0 && c.own >= 50);
   if (unplanned.length) {
-    const spent = round2(unplanned.reduce((a, c) => a + c.own, 0));
+    const spent = round2(sum(unplanned, (c) => c.own));
     out.push({ kind: "unplanned", categories: unplanned.map((c) => c.name), spent, impact: spent });
   }
   // recurring payments marked superfluous: the easiest money to free up
   const doubtful = ds.subscriptions.filter((x) => (x.status === "active" || x.status === "trial") && x.priority === "superfluous");
   if (doubtful.length) {
-    const monthly = round2(doubtful.reduce((a, x) => a + monthlyCost(x), 0));
+    const monthly = round2(sum(doubtful, monthlyCost));
     out.push({ kind: "subscriptions", names: doubtful.map((x) => x.name), monthly, impact: monthly });
   }
   if (s.superfluousShare >= 0.15 && s.byPriority.superfluous >= 100) {
     const amount = round2(s.byPriority.superfluous);
-    out.push({ kind: "superfluous", amount, share: s.superfluousShare, half: round2(amount / 2), impact: round2(amount / 2) });
+    const half = round2(amount / 2);
+    out.push({ kind: "superfluous", amount, share: s.superfluousShare, half, impact: half });
   }
-  // what went wrong first, then what could be better; the bigger amount first within each
-  const problem = (x: Suggestion) => (x.kind === "raiseLimit" || x.kind === "overspent" ? 0 : 1);
-  const ranked = out.sort((a, b) => problem(a) - problem(b) || b.impact - a.impact).slice(0, n);
-  const troubled = ranked.some((x) => x.kind === "raiseLimit" || x.kind === "overspent");
-  // a good month says so (last), so the list never reads as only criticism
-  if (!troubled && s.budgetTotal > s.total && ranked.length < n) ranked.push({ kind: "wellDone", under: round2(s.budgetTotal - s.total), impact: 0 });
-  return ranked;
+  return out;
 }
 
+/** Everything the month-end review says */
 export function monthReview(ds: Dataset, month: string, today = todayISO()) {
   const s = summarizeMonth(ds, month, today);
   const prev = summarizeMonth(ds, addMonths(month, -1), today);
   // the three months before, with spending: "usual" levels and repeating patterns
   const prior = [1, 2, 3].map((i) => summarizeMonth(ds, addMonths(month, -i), today)).filter((x) => x.count > 0);
   const budgeted = s.byCategory.filter((c) => c.budget > 0);
-  const line = (c: (typeof s.byCategory)[number], amount: number): ReviewLine => ({ name: c.name, spent: c.own, budget: c.budget, amount: round2(amount) });
-  const monthEnd = (m: string) => `${m}-${String(daysInMonth(m)).padStart(2, "0")}`;
-  const nwStart = accountsReserve(ds, monthEnd(addMonths(month, -1)));
-  const nwEnd = accountsReserve(ds, monthEnd(month));
+  /** The three furthest from their limit, by `amount` (those where it's above 0) */
+  const furthest = (amount: (c: CategorySpend) => number) =>
+    budgeted
+      .filter((c) => amount(c) > 0)
+      .map((c): ReviewLine => ({ name: c.name, spent: c.own, budget: c.budget, amount: round2(amount(c)) }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 3);
+  const start = accountsReserve(ds, lastDayOf(addMonths(month, -1)));
+  const end = accountsReserve(ds, lastDayOf(month));
 
   return {
     month,
@@ -176,14 +185,14 @@ export function monthReview(ds: Dataset, month: string, today = todayISO()) {
     prevTotal: prev.total,
     change: prev.total > 0 ? (s.total - prev.total) / prev.total : null,
     /** up to 3 categories that went over, biggest overrun first */
-    over: budgeted.filter((c) => c.own > c.budget).map((c) => line(c, c.own - c.budget)).sort((a, b) => b.amount - a.amount).slice(0, 3),
+    over: furthest((c) => c.own - c.budget),
     /** up to 3 categories with the most left over */
-    under: budgeted.filter((c) => c.own < c.budget).map((c) => line(c, c.budget - c.own)).sort((a, b) => b.amount - a.amount).slice(0, 3),
+    under: furthest((c) => c.budget - c.own),
     /** spending in categories without a limit (installments and loans have their own line) */
-    unplanned: round2(s.byCategory.filter((c) => c.budget <= 0).reduce((a, c) => a + c.own, 0)),
+    unplanned: round2(sum(s.byCategory.filter((c) => c.budget <= 0), (c) => c.own)),
     largest: s.largest,
-    /** net worth at the end of the previous month vs. the end of this one, when balances exist for both */
-    netWorth: nwStart !== null && nwEnd !== null ? { start: nwStart, end: nwEnd, change: round2(nwEnd - nwStart) } : null,
+    /** what there is to live on (see accountsReserve) at the end of the previous month vs. the end of this one, when balances exist for both */
+    netWorth: start !== null && end !== null ? { start, end, change: round2(end - start) } : null,
     count: s.count,
     /** the full summary, for charts that take one (pace, priorities) */
     summary: s,

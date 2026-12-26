@@ -5,7 +5,7 @@ import type { BillCharge } from "@/lib/bills";
 import type { MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
-import { cn, round2 } from "@/lib/utils";
+import { clamp, cn, round2, sum } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { RiseSection, Section } from "../ui/card";
 import { FactIcon } from "../ui/fact-line";
@@ -47,7 +47,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
   const { t, f } = useI18n();
   const openReview = useUi((st) => st.openReview);
   const spent = s.total;
-  const bills = round2(committed.reduce((a, c) => a + c.sub.amount, 0));
+  const bills = round2(sum(committed, (c) => c.sub.amount));
   // what's free once the bills still to pay are set aside
   const left = round2(planned - spent - bills);
   // without a plan's "· 15/57": this is just to say which ones
@@ -81,7 +81,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
 
   // of everything the card stands for: the plan, or what's used when that's more
   const all = Math.max(planned, spent + bills, 0.01);
-  const at = (amount: number) => Math.max(0, Math.min(100, (amount / all) * 100));
+  const at = (amount: number) => clamp((amount / all) * 100, 0, 100);
   const mark = expected === null ? null : at(expected);
 
   const facts: Fact[] = [];

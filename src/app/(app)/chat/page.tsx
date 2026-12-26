@@ -15,26 +15,15 @@ import { friendlyAiError, streamChat, type ChatTurn } from "@/lib/ai/client";
 import { ANTHROPIC_MODELS, GEMINI_MODELS, useActiveAi } from "@/lib/ai/config";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
+import { readLocalJson, writeLocal } from "@/lib/local";
 import type { Dataset } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_TURNS = 30;
 
 function useChatHistory(key: string) {
-  const [turns, setTurns] = useState<ChatTurn[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "[]") as ChatTurn[];
-    } catch {
-      return [];
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(turns.slice(-MAX_TURNS)));
-    } catch {
-      /* ignore */
-    }
-  }, [key, turns]);
+  const [turns, setTurns] = useState(() => readLocalJson<ChatTurn[]>(key) ?? []);
+  useEffect(() => writeLocal(key, turns.slice(-MAX_TURNS)), [key, turns]);
   return [turns, setTurns] as const;
 }
 

@@ -7,19 +7,12 @@ import { useState } from "react";
 import { checkInStatus } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
-import { cn, monthOf, todayISO } from "@/lib/utils";
+import { readLocal, writeLocal } from "@/lib/local";
+import { cn, currentMonth } from "@/lib/utils";
 import { FOLD_AWAY, REVEAL } from "@/lib/motion";
 import { buttonClasses } from "../ui/button";
 
 const DISMISS_KEY = "gelbien.checkin.dismissed";
-
-function dismissedThisMonth(): boolean {
-  try {
-    return localStorage.getItem(DISMISS_KEY) === monthOf(todayISO());
-  } catch {
-    return false;
-  }
-}
 
 /**
  * "Time for your monthly check-in" — shown once the check-in day has passed without new balances.
@@ -27,15 +20,11 @@ function dismissedThisMonth(): boolean {
  */
 export function CheckInBanner({ ds, onUpdate, className }: { ds: Dataset; onUpdate?: () => void; className?: string }) {
   const { t } = useI18n();
-  const [hidden, setHidden] = useState(dismissedThisMonth);
+  const [hidden, setHidden] = useState(() => readLocal(DISMISS_KEY) === currentMonth());
   const show = checkInStatus(ds).due && !hidden;
 
   const dismiss = () => {
-    try {
-      localStorage.setItem(DISMISS_KEY, monthOf(todayISO()));
-    } catch {
-      /* ignore */
-    }
+    writeLocal(DISMISS_KEY, currentMonth());
     setHidden(true);
   };
 

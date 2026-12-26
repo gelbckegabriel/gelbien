@@ -1,5 +1,5 @@
 import type { Transaction } from "./types";
-import { parseAmount, round2, uid } from "./utils";
+import { parseAmount, round2, sum, uid } from "./utils";
 
 /** One category of a purchase split across several. Its prices add up to its amount. */
 export interface SplitPart {
@@ -31,20 +31,22 @@ export interface Split {
 
 export const newPart = (category = "", subcategory = "", prices: number[] = [], what = "", txId?: string): SplitPart => ({ key: uid("p"), txId, category, subcategory, what, prices });
 
-const add = (prices: number[]) => round2(prices.reduce((a, n) => a + n, 0));
+const add = (prices: number[]) => round2(sum(prices, (n) => n));
 export const partTotal = (p: SplitPart) => add(p.prices);
-export const sumOfParts = (parts: SplitPart[]) => round2(parts.reduce((a, p) => a + partTotal(p), 0));
+export const sumOfParts = (parts: SplitPart[]) => round2(sum(parts, partTotal));
+/** What the parts other than the one that takes the rest add up to */
+const sumOfOthers = (parts: SplitPart[], total: SplitTotal) => sumOfParts(parts.filter((p) => p.key !== total.key));
 
 /** How much the other parts add up to past the total: 0 when they fit in it. */
 export function overTotal(parts: SplitPart[], total: SplitTotal | null): number {
   if (!total) return 0;
-  return Math.max(0, round2(sumOfParts(parts.filter((p) => p.key !== total.key)) - parseAmount(total.text)));
+  return Math.max(0, round2(sumOfOthers(parts, total) - parseAmount(total.text)));
 }
 
 /** The parts, with the one that takes the rest brought up to date. */
 export function withRest(parts: SplitPart[], total: SplitTotal | null): SplitPart[] {
   if (!total) return parts;
-  const rest = Math.max(0, round2(parseAmount(total.text) - sumOfParts(parts.filter((p) => p.key !== total.key))));
+  const rest = Math.max(0, round2(parseAmount(total.text) - sumOfOthers(parts, total)));
   return parts.map((p) => (p.key === total.key ? { ...p, prices: rest ? [rest] : [] } : p));
 }
 

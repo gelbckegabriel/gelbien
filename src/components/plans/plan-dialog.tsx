@@ -1,46 +1,43 @@
 "use client";
 
-import { CalendarDays, CalendarRange, Landmark, Percent, Scale, StickyNote, Trash2, TrendingDown, X } from "lucide-react";
+import { CalendarDays, CalendarRange, Landmark, Percent, Scale, StickyNote, TrendingDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BRAND } from "@/lib/brand";
 import { useMutate, useSaving } from "@/lib/data/hooks";
-import { CATEGORY_COLORS } from "@/lib/defaults";
 import { summarizeMonth } from "@/lib/finance";
-import { estimatedValue } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
+import { readLocalJson, writeLocal } from "@/lib/local";
 import { compareLoans, loanCourse, payingMore, plannedDate, type PayMore } from "@/lib/plan-sim";
-import { extraIn, extraPaymentLink, financed, installmentTransactions, owedOn, planSchedule, planStanding, shiftDate, yearlySplit } from "@/lib/plans";
-import { LOAN_KINDS, type Account, type Amortization, type Dataset, type Plan, type PlanKind, type PrepayMode, type Transaction } from "@/lib/types";
+import { extraIn, financed, owedOn, planSchedule, planStanding, shiftDate, yearlySplit } from "@/lib/plans";
+import { LOAN_KINDS, type Amortization, type Dataset, type Mutation, type Plan, type PlanKind, type PrepayMode } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addMonths, clamp, cn, currentMonth, monthOf, monthsBetween, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 import { DataTable, GOLD } from "../charts/kit";
-import { CourseChart, CourseSpark, INTEREST_COLOR, PRINCIPAL_COLOR, SplitChart, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
+import { CourseSpark, INTEREST_COLOR, PRINCIPAL_COLOR, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
 import { CategoryPill } from "../entry/category-pill";
 import { NumberField, PanelField, SelectField, TextField } from "../entry/cells";
 import { SubcategoryChips } from "../entry/chips";
+import { EntrySheet, StubActions } from "../entry/entry-sheet";
 import { Detail, type Extra } from "../entry/extras";
 import { useEntryLayout } from "../entry/layout";
 import type { PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
 import { PillPanel, PillSelect } from "../entry/pills";
-import { SaveButton } from "../entry/ticket";
 import { CoinSwitch, LILAC } from "../entry-switch";
-import { PaymentIcon } from "../pickers";
-import { Button } from "../ui/button";
+import { paymentOptions } from "../pickers";
 import { Calendar } from "../ui/calendar";
 import { Collapse } from "../ui/collapse";
 import { Field, Input, MoneyInput, Textarea } from "../ui/form";
 import { MoneyText } from "../ui/misc";
-import { Sheet } from "../ui/sheet";
-import { Slider } from "../ui/slider";
+import { Slider, sliderMax } from "../ui/slider";
+import { dropExtraPayments, extraPaymentExpense, hasAccounts, installmentChanges, withAccounts } from "./changes";
 import { InstallmentsView } from "./installments-view";
-import { CATEGORY_ICON, DOWN, NO_DOWN, OWNED, PLAN_LOOK, TERMS, termText } from "./kinds";
-import { NewRate } from "./new-rate";
+import { CATEGORY_ICON, DOWN, NO_DOWN, PLAN_LOOK, TERMS, termText } from "./kinds";
+import { AlongTheLoan, InterestChart, OneTimeSlider, OwedChart, type PaidFrom } from "./loan-simulation";
 
-const niceMax = (v: number, step: number) => Math.max(step, Math.ceil(v / step) * step);
 const PART_COUNTS = Array.from({ length: 47 }, (_, i) => i + 2);
 
 /** The last loan tried without saving it: there again next time (this browser only) */
@@ -58,14 +55,6 @@ interface Tried {
   know: boolean;
   monthly: string;
 }
-function lastTried(): Partial<Tried> | null {
-  try {
-    return JSON.parse(localStorage.getItem(TRIED_KEY) ?? "null") as Partial<Tried> | null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Adds or edits a commitment, on a ticket: a loan (down payment, rate, term — or just the payment) or
  * installments (split into equal parts, logged as an expense each month at once). A loan's ticket turns over
@@ -75,6 +64,19 @@ function lastTried(): Partial<Tried> | null {
 export function PlanDialog({ ds, open, plan, simulate, onClose }: { ds: Dataset; open: boolean; /** the plan to edit; null for a new one */ plan: Plan | null; /** opened to try a loan (the calculator): its details first, starting from the last one tried */ simulate?: boolean; onClose: () => void }) {
   if (plan?.kind === "installments") return <InstallmentsView ds={ds} open={open} plan={plan} onClose={onClose} />;
   return <PlanForm ds={ds} open={open} plan={plan} simulate={simulate} onClose={onClose} />;
+}
+
+/**
+ * The commitment's window for a page: `edit` opens it (null: a new one; `simulate`: to try a loan), and
+ * `dialog` goes at the end of the page.
+ */
+export function usePlanDialog(ds: Dataset) {
+  // kept mounted while it closes, so the sheet can animate out; the nonce starts a fresh form each time
+  const [state, setState] = useState<{ plan: Plan | null; simulate: boolean; nonce: number; open: boolean }>({ plan: null, simulate: false, nonce: 0, open: false });
+  return {
+    edit: (plan: Plan | null, simulate = false) => setState({ plan, simulate, nonce: Date.now(), open: true }),
+    dialog: <PlanDialog key={`plan-${state.nonce}`} ds={ds} open={state.open} plan={state.plan} simulate={state.simulate} onClose={() => setState((s) => ({ ...s, open: false }))} />,
+  };
 }
 
 function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; open: boolean; plan: Plan | null; simulate?: boolean; onClose: () => void }) {
@@ -87,7 +89,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const currency = ds.settings.currency;
   const shown = ds.categories.filter((c) => !c.archived || c.name === plan?.category);
   const categoryFor = (k: PlanKind) => shown.find((c) => CATEGORY_ICON[k]?.includes(c.icon))?.name ?? shown[0]?.name ?? "";
-  const [was] = useState(() => (simulate && !plan ? lastTried() : null));
+  const [was] = useState(() => (simulate && !plan ? readLocalJson<Partial<Tried>>(TRIED_KEY) : null));
 
   const [mode, setMode] = useState<"loan" | "installments">("loan");
   const [kind, setKind] = useState<PlanKind>(plan?.kind ?? was?.kind ?? "mortgage");
@@ -112,7 +114,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   // what the car loses a year, until typed: about 15%
   const [lossIn, setLossIn] = useState<string | null>(null);
   const lossText = lossIn ?? (kind === "carLoan" ? "15" : "0");
-  const loss = Math.max(0, Math.min(100, parseAmount(lossText)));
+  const loss = clamp(parseAmount(lossText), 0, 100);
   const [notes, setNotes] = useState(plan?.notes ?? "");
   // installments started from here (an expense can be one too)
   const [instPrice, setInstPrice] = useState("");
@@ -145,7 +147,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
     setCategory(categoryFor(k));
     setSubcategory("");
     setKnowPayment(k === "lease");
-    setAddAccounts(k !== "lease" && k !== "other");
+    setAddAccounts(hasAccounts(k));
     if (NO_DOWN.includes(k)) setDown("");
   };
   const pickMode = (m: typeof mode) => {
@@ -192,7 +194,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           : round2(monthly * count + downValue)
         : round2(priceValue),
       downPayment: round2(downValue),
-      rate: knowPayment ? 0 : Math.max(0, Math.min(100, parseAmount(rate))),
+      rate: knowPayment ? 0 : clamp(parseAmount(rate), 0, 100),
       count,
       amortization: knowPayment ? "price" : amortization,
       firstDate,
@@ -202,18 +204,18 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
 
   const base = planSchedule(draft, currency);
   const standing = planStanding(draft, ds, today);
-  const firstMonth = draft.firstDate.slice(0, 7);
+  const firstMonth = monthOf(draft.firstDate);
   // what's tried starts with the next payment: the first not made yet
-  const from = plan ? (standing.next?.date.slice(0, 7) ?? addMonths(currentMonth(), 1)) : firstMonth;
+  const from = !plan ? firstMonth : standing.next ? monthOf(standing.next.date) : addMonths(currentMonth(), 1);
   const extraNow = extraIn(extras, from);
   const [tryExtra, setTryExtra] = useState<number | null>(was?.extra || null);
   const [oneTime, setOneTime] = useState(0);
   const [oneDate, setOneDate] = useState<string | null>(null);
   const [oneMode, setOneMode] = useState<PrepayMode>("shorten");
   // money paid already: out of savings it's only the loan's; out of the month's money it's an expense too
-  const [source, setSource] = useState<"budget" | "savings">("budget");
+  const [source, setSource] = useState<PaidFrom>("budget");
   // (worked out from the form until it's picked: the first payment can still move)
-  const when = oneDate && oneDate.slice(0, 7) >= firstMonth ? oneDate : plan ? plannedDate(from, today) : `${addMonths(firstMonth, 12)}-01`;
+  const when = oneDate && monthOf(oneDate) >= firstMonth ? oneDate : plan ? plannedDate(from, today) : `${addMonths(firstMonth, 12)}-01`;
   const paidAlready = !!plan && when <= today;
   const owedThen = plan ? (when > today ? standing.owed : owedOn(draft, ds, when, today)) : financed(draft);
   const more: PayMore = { extra: tryExtra ?? extraNow, oneTime: Math.min(oneTime, owedThen), date: when, mode: oneMode };
@@ -239,85 +241,34 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   // a loan being tried is kept as it changes
   useEffect(() => {
     if (!simulate || plan) return;
-    try {
-      localStorage.setItem(TRIED_KEY, JSON.stringify({ kind, price, down, rate, count, amortization, start: firstDate.slice(0, 7), extra: tryExtra ?? 0, know: knowPayment, monthly: monthlyIn } satisfies Tried));
-    } catch {
-      /* ignore */
-    }
+    writeLocal(TRIED_KEY, { kind, price, down, rate, count, amortization, start: monthOf(firstDate), extra: tryExtra ?? 0, know: knowPayment, monthly: monthlyIn } satisfies Tried);
   }, [simulate, plan, kind, price, down, rate, count, amortization, firstDate, tryExtra, knowPayment, monthlyIn]);
 
+  // what it's worth and what's owed can go in Goals too, for a new loan
+  const canAccounts = !plan && !isInst && hasAccounts(kind);
   const save = async () => {
     if (saving) return;
     if (!valid) {
       setTurned(false);
       return setTried(true);
     }
-    const id = plan?.id ?? uid("plan");
-    let out: Plan = { ...next, id };
-    const writes: Promise<unknown>[] = [];
+    let out: Plan = { ...next, id: plan?.id ?? uid("plan") };
+    const changes: Mutation[] = [];
     if (isInst) {
-      const stamp = new Date().toISOString();
-      const txs = installmentTransactions(out, { category, subcategory, payment, type: "variable", priority: "important", merchant: out.merchant, recurring: false, notes: "", receiptUrl: "", createdAt: stamp, updatedAt: stamp }, () => uid("t"));
-      writes.push(mutate.save({ op: "upsertPlan", plan: out }), mutate.save({ op: "addTransactions", txs }));
+      changes.push(...installmentChanges(out));
     } else {
-      // what it's worth and what's owed, in Goals: net worth then shows the down payment as equity
-      if (!plan && addAccounts && kind !== "lease" && kind !== "other") {
-        const color = (i: number) => CATEGORY_COLORS[(ds.accounts.length + i) % CATEGORY_COLORS.length];
-        const debt: Account = {
-          id: uid("acc"),
-          name: t(kind === "mortgage" ? "plans.debtName.mortgage" : "plans.debtName.loan", { name: out.name }).slice(0, 80),
-          institution: out.merchant,
-          type: kind === "mortgage" ? "mortgage" : "loan",
-          color: color(1),
-          archived: false,
-          notes: "",
-          depreciation: 0,
-        };
-        out = { ...out, accountId: debt.id };
-        const balances = [{ accountId: debt.id, date: today, balance: standing.owed }];
-        if (OWNED.includes(kind)) {
-          // what it's worth today: bought about a month before the first payment, it may already have lost some (a car)
-          const bought = shiftDate(draft.firstDate, -1);
-          const worth = loss > 0 && bought < today ? estimatedValue({ depreciation: loss }, { date: bought, balance: draft.price }, today) : draft.price;
-          const asset: Account = { id: uid("acc"), name: out.name.slice(0, 80), institution: "", type: "property", color: color(0), archived: false, notes: "", depreciation: round2(loss) };
-          writes.push(mutate.save({ op: "upsertAccount", account: asset }));
-          balances.push({ accountId: asset.id, date: today, balance: worth });
-        }
-        writes.push(mutate.save({ op: "upsertAccount", account: debt }), mutate.save({ op: "saveBalances", balances }));
+      if (canAccounts && addAccounts) {
+        const debtName = t(kind === "mortgage" ? "plans.debtName.mortgage" : "plans.debtName.loan", { name: out.name });
+        const linked = withAccounts(out, ds, { debtName, owed: standing.owed, loss, today });
+        out = linked.plan;
+        changes.push(...linked.changes);
       }
-      writes.push(mutate.save({ op: "upsertPlan", plan: out }));
-      // an extra payment taken off: its expense goes too (when it was logged as one)
-      const link = extraPaymentLink(id);
+      changes.push({ op: "upsertPlan", plan: out });
       const removed = (plan?.prepayments ?? []).filter((x) => !prepayments.includes(x));
-      const orphans = ds.transactions.filter((tx) => tx.billId === link && removed.some((x) => x.month === tx.date.slice(0, 7) && Math.abs(x.amount - tx.amount) < 0.005));
-      if (orphans.length) writes.push(mutate.save({ op: "deleteTransactions", ids: orphans.map((tx) => tx.id) }));
-      // one just paid out of the month's money: logged (linked apart from the regular payment)
-      if (more.oneTime > 0 && paidAlready && source === "budget") {
-        const stamp = new Date().toISOString();
-        const tx: Transaction = {
-          id: uid("t"),
-          date: when,
-          category,
-          subcategory,
-          description: `${out.name} · ${t("plans.extra.label")}`.slice(0, 500),
-          amount: round2(more.oneTime),
-          payment,
-          type: "variable",
-          priority: "important",
-          merchant: out.merchant,
-          recurring: false,
-          notes: "",
-          receiptUrl: "",
-          createdAt: stamp,
-          updatedAt: stamp,
-          group: "",
-          prices: [],
-          billId: link,
-        };
-        writes.push(mutate.save({ op: "addTransaction", tx }));
-      }
+      changes.push(...dropExtraPayments(out.id, removed, ds.transactions));
+      if (more.oneTime > 0 && paidAlready && source === "budget") changes.push(extraPaymentExpense(out, { date: when, amount: more.oneTime, label: t("plans.extra.label") }));
     }
-    if (!(await run(() => Promise.all(writes)))) return;
+    if (!(await run(() => Promise.all(changes.map((m) => mutate.save(m)))))) return;
     // tried, and taken on: the next one starts anew
     if (simulate && !plan) localStorage.removeItem(TRIED_KEY);
     if (more.oneTime > 0 && paidAlready) toast.success(t("plans.extra.saved"), { description: `${f.amount(more.oneTime)} · ${out.name}` });
@@ -334,16 +285,9 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   };
 
   // ——— what's read and what's typed ———
-  const ym = (m: string) => `${f.monthShort(m)} ${m.slice(0, 4)}`;
   const look = PLAN_LOOK[kind];
   const missing = tried && !(financed(draft) > 0);
-  const payments = [...new Set([...ds.settings.paymentMethods, payment].filter(Boolean))].map((m) => ({
-    value: m,
-    label: m,
-    icon: <PaymentIcon name={m} styles={ds.settings.paymentStyles} />,
-    fieldIcon: wide ? undefined : <PaymentIcon name={m} styles={ds.settings.paymentStyles} className="h-[18px] w-[18px] rounded-md [&_svg]:h-2.5 [&_svg]:w-2.5" />,
-  }));
-  const paidWith = <SelectField line wide={wide} title={t("form.paidWith")} value={payment} onChange={setPayment} options={payments} />;
+  const paidWith = <SelectField line wide={wide} title={t("form.paidWith")} value={payment} onChange={setPayment} options={paymentOptions(ds.settings, payment, wide)} />;
 
   const categoryItems = shown.map((x) => ({ value: x.name, name: x.name, icon: x.icon, color: x.color }));
   const picker = isInst
@@ -399,10 +343,10 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
               ]}
             />
           ),
-          value: ym(firstMonth),
+          value: f.monthYear(firstMonth),
         },
         each: { label: t("plans.path.parts", { n: parts }), value: base[0] ? <MoneyText text={f.amount(base[0].amount)} /> : none },
-        end: { label: t("plans.path.done"), value: last ? ym(last.date.slice(0, 7)) : none },
+        end: { label: t("plans.path.done"), value: last ? f.monthYear(monthOf(last.date)) : none },
         note,
       }
     : {
@@ -411,7 +355,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           ? { label: t("plans.path.owedNow"), value: f.amount(standing.owed) }
           : {
               label: (
-                <PillPanel size="label" phone={swipe} label={t("plans.f.first")} shown={t("plans.path.owed", { month: ym(firstMonth) })} align="end" panelClass="w-[19rem]">
+                <PillPanel size="label" phone={swipe} label={t("plans.f.first")} shown={t("plans.path.owed", { month: f.monthYear(firstMonth) })} align="end" panelClass="w-[19rem]">
                   {(close) => (
                     <Calendar
                       value={firstDate}
@@ -431,7 +375,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           value: pay ? <MoneyText text={f.amount(pay.amount)} /> : none,
           plain: { label: draft.amortization === "sac" && !plan ? t("plans.path.first") : t("plans.path.each"), value: pay ? <MoneyText text={f.amount(pay.amount)} /> : none },
         },
-        end: { label: t("plans.path.paidOff"), value: last ? ym(last.date.slice(0, 7)) : none },
+        end: { label: t("plans.path.paidOff"), value: last ? f.monthYear(monthOf(last.date)) : none },
         note,
       };
 
@@ -478,7 +422,6 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
 
   const lenderLabel = t(kind === "lease" ? "plans.f.lessor" : "plans.f.lender");
   const canSac = !isInst && !knowPayment && draft.rate > 0;
-  const canAccounts = !plan && !isInst && kind !== "lease" && kind !== "other";
   const extraItems: Extra[] = [
     ...(isInst ? [] : [{ key: "lender", label: lenderLabel, icon: <Landmark strokeWidth={1.8} />, on: opened.has("lender") || !!merchant.trim(), onToggle: () => toggle("lender") }]),
     { key: "note", label: t("form.x.note"), icon: <StickyNote strokeWidth={1.8} />, on: opened.has("note") || !!notes.trim(), onToggle: () => toggle("note") },
@@ -522,7 +465,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const course = loanCourse(draft, currency);
   const courseNext = changed ? loanCourse(next, currency) : course;
   const start = addMonths(firstMonth, -1);
-  const at = (m: string) => (Number(m.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(m.slice(5, 7)) - Number(start.slice(5, 7));
+  const at = (date: string) => monthsBetween(start, date);
   const marks: CourseMark[] = [
     ...(plan && at(currentMonth()) > 0 && at(currentMonth()) < base.length ? [{ at: at(currentMonth()), label: t("common.today"), low: true }] : []),
     ...(more.oneTime > 0 && at(when) !== at(currentMonth()) && at(when) <= schedule.length ? [{ at: at(when), label: f.amount(more.oneTime) }] : []),
@@ -545,33 +488,9 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
         spark: <CourseSpark now={courseNext} was={changed ? course : undefined} className="w-full" />,
         chart:
           view === "owed" ? (
-            <CourseChart
-              now={courseNext}
-              was={changed ? course : undefined}
-              start={start}
-              marks={marks}
-              ariaLabel={t("plans.chart.aria", { amount: f.amount(financed(draft)), month: last ? f.monthLong(last.date.slice(0, 7)) : "" })}
-              rows={(i) => [
-                { label: changed ? t("plans.chart.payingMore") : t("plans.chart.owedRow"), value: f.amount(courseNext.values[Math.min(i, courseNext.values.length - 1)] ?? 0), color: GOLD },
-                ...(changed ? [{ label: planLabel, value: f.amount(course.values[Math.min(i, course.values.length - 1)] ?? 0), color: WAS_COLOR }] : []),
-              ]}
-            />
+            <OwedChart plan={draft} start={start} course={course} next={changed ? courseNext : null} marks={marks} wasLabel={planLabel} lastPayment={last} />
           ) : (
-            <SplitChart
-              data={nextYears}
-              years={years}
-              ariaLabel={t("plans.chart.split")}
-              rows={(year) => {
-                const y = nextYears.find((x) => x.year === year);
-                return y
-                  ? [
-                      { label: t("plans.split.principal"), value: f.amount(y.principal), color: PRINCIPAL_COLOR, kind: "rect" },
-                      { label: `${t("plans.split.interest")}, ${f.pct(y.interest / Math.max(0.01, y.interest + y.principal))}`, value: f.amount(y.interest), color: INTEREST_COLOR, kind: "rect" },
-                      { label: t("plans.split.owedEnd"), value: f.amount(y.balance) },
-                    ]
-                  : [{ label: t("plans.chart.nothing"), value: f.amount(0) }];
-              }}
-            />
+            <InterestChart years={nextYears} was={years} />
           ),
         table: <DataTable headClass="bg-ticket" head={[t("plans.split.year"), t("plans.split.principal"), t("plans.split.interest"), t("plans.split.owedEnd")]} rows={nextYears.map((y) => [y.year, f.money(y.principal), f.money(y.interest), f.money(y.balance)])} />,
         asTable: asTable === "table",
@@ -616,108 +535,50 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
         },
         sliders: [
           <div key="extra">
-            <Slider label={t("plans.sim.extra")} value={more.extra} min={0} max={niceMax(Math.max(regular, 500), 100)} step={10} onChange={setTryExtra} prefix={f.currencySymbol} />
+            <Slider label={t("plans.sim.extra")} value={more.extra} min={0} max={sliderMax(Math.max(regular, 500), 100)} step={10} onChange={setTryExtra} prefix={f.currencySymbol} />
             <p className="min-h-5 text-[12.5px] leading-5 text-ink-3">{pay && (net > 0 ? t("plans.sim.ofIncome", { amount: f.amount(pay.amount), pct: f.pct(pay.amount / net) }) : t("plans.sim.perMonth", { amount: f.amount(pay.amount) }))}</p>
           </div>,
-          <div key="one">
-            <Slider label={t("plans.sim.oneTime")} value={more.oneTime} min={0} max={niceMax(Math.max(1, owedThen) / 4, 1000)} step={500} onChange={setOneTime} prefix={f.currencySymbol} inputMax={owedThen} />
-            {more.oneTime > 0 ? (
-              <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] leading-5">
-                <PillPanel size="text" phone={swipe} label={t("plans.sim.oneTimeMonth")} shown={when === today ? t("plans.one.today") : paidAlready ? t("plans.one.paid", { date: f.date(when) }) : t("plans.one.in", { month: ym(when.slice(0, 7)) })} panelClass="w-[19rem]" className="text-[12.5px]">
-                  {(close) => (
-                    <div>
-                      <Calendar
-                        value={when}
-                        min={draft.firstDate}
-                        max={base.at(-1)?.date}
-                        onPick={(d) => {
-                          setOneDate(d);
-                          close();
-                        }}
-                      />
-                      {plan && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOneDate(today);
-                            close();
-                          }}
-                          className="mt-2 h-9 w-full rounded-xl border border-line-strong text-[13px] text-ink-2 transition-colors hover:bg-white/5 hover:text-ink"
-                        >
-                          {t("plans.one.today")}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </PillPanel>
-                {paidAlready && (
-                  <PillSelect
-                    size="text"
-                    value={source}
-                    onChange={(v) => setSource(v as "budget" | "savings")}
-                    label={t("plans.extra.source")}
-                    className="text-[12.5px]"
-                    options={[
-                      { value: "budget", label: t("plans.one.fromBudget") },
-                      { value: "savings", label: t("plans.one.fromSavings") },
-                    ]}
-                  />
-                )}
-                <PillSelect
-                  size="text"
-                  value={oneMode}
-                  onChange={(v) => setOneMode(v as PrepayMode)}
-                  label={t("plans.sim.mode")}
-                  className="text-[12.5px]"
-                  options={[
-                    { value: "shorten", label: t("plans.one.shorten") },
-                    { value: "lower", label: t("plans.one.lower") },
-                  ]}
-                />
-              </div>
-            ) : (
-              <p className="min-h-5 text-[12.5px] leading-5 text-ink-3">{t("plans.one.none")}</p>
-            )}
-          </div>,
+          <OneTimeSlider
+            key="one"
+            plan={draft}
+            saved={!!plan}
+            phone={swipe}
+            more={more}
+            max={owedThen}
+            last={base.at(-1)?.date}
+            paidAlready={paidAlready}
+            onAmount={setOneTime}
+            onDate={setOneDate}
+            source={source}
+            onSource={setSource}
+            onMode={setOneMode}
+          />,
         ],
         // the split's own line says where this year's payments go
         caution: more.oneTime > 0 && (!wide || view === "owed") ? t("plans.sim.limits") : undefined,
         row: plan && (
-          <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
-            <span className="mr-1">{t("plans.on.title")}</span>
-            {[...prepayments]
-              .sort((a, b) => (a.month < b.month ? -1 : 1))
-              .map((x) => (
-                <OnLoan key={`p${x.month}|${x.amount}|${x.mode}`} onRemove={() => setPrepayments((cur) => cur.filter((y) => y !== x))} value={f.amount(x.amount)}>
-                  {ym(x.month)}
-                </OnLoan>
-              ))}
-            {/* the extra in effect is the slider's; changes planned for later are here */}
-            {extras
-              .filter((x) => x.from > from)
-              .map((x) => (
-                <OnLoan key={`e${x.from}`} onRemove={() => setExtras((cur) => cur.filter((y) => y !== x))} value={x.amount > 0 ? `+${f.amount(x.amount)}` : t("plans.on.noExtra")}>
-                  {t("plans.on.from", { month: ym(x.from) })}
-                </OnLoan>
-              ))}
-            {!knowPayment &&
-              [...rateChanges]
-                .sort((a, b) => (a.from < b.from ? -1 : 1))
-                .map((x) => (
-                  <OnLoan key={`r${x.from}`} onRemove={() => setRateChanges((cur) => cur.filter((y) => y !== x))} value={`${f.rate(x.rate)}%`}>
-                    {t("plans.on.from", { month: ym(x.from) })}
-                  </OnLoan>
-                ))}
-            {!knowPayment && <NewRate plan={draft} currency={currency} phone={swipe} nextMonth={from} onAdd={setRateChanges} />}
-            {knowPayment && !prepayments.length && <span>{t("plans.on.nothing")}</span>}
-          </div>
+          <AlongTheLoan
+            plan={draft}
+            currency={currency}
+            phone={swipe}
+            from={from}
+            hasRate={!knowPayment}
+            onChange={(patch) => {
+              if (patch.prepayments) setPrepayments(patch.prepayments);
+              if (patch.extras) setExtras(patch.extras);
+              if (patch.rateChanges) setRateChanges(patch.rateChanges);
+            }}
+          />
         ),
       };
 
+  const actions = { onSave: () => onSave(), onRemove: plan ? remove : undefined, saving };
   return (
-    <Sheet
+    <EntrySheet
+      wide={wide}
       open={open}
-      onOpenChange={(o) => !o && !saving && onClose()}
+      onClose={onClose}
+      keepOpen={saving}
       title={plan ? plan.name : t("plans.new")}
       header={
         plan ? (
@@ -734,21 +595,8 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           />
         )
       }
-      className={cn("sm:bg-bg", wide ? "max-w-[1080px]" : "sm:max-w-xl")}
-      footer={
-        !wide && (
-          <div className="flex items-center gap-2">
-            {plan && (
-              <Button variant="danger" size="icon" onClick={remove} aria-label={t("common.delete")} className="h-12 w-12">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-            <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="flex-1">
-              {isInst ? t("plans.saveInstallments", { n: parts }) : undefined}
-            </SaveButton>
-          </div>
-        )
-      }
+      actions={actions}
+      saveLabel={isInst ? t("plans.saveInstallments", { n: parts }) : undefined}
     >
       <div key={mode} data-entry className="animate-fade-in motion-reduce:animate-none" style={{ ["--entry-tint" as string]: tint }}>
         <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: isInst ? t("form.allCategories") : t("plans.kindLabel") }} />
@@ -823,19 +671,10 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           details={details}
           path={path}
           simulate={simulation}
-          actions={
-            <div className="text-center">
-              <SaveButton saving={saving} disabled={saving} onClick={() => onSave()} className="w-full rounded-[15px]" />
-              {plan && (
-                <button type="button" onClick={remove} disabled={saving} className="mt-1 min-h-9 w-full rounded-lg px-1 text-[13px] leading-tight text-ink-3 transition-colors hover:text-bad disabled:opacity-50">
-                  {t("common.delete")}
-                </button>
-              )}
-            </div>
-          }
+          actions={<StubActions {...actions} />}
         />
       </div>
-    </Sheet>
+    </EntrySheet>
   );
 }
 
@@ -904,17 +743,3 @@ function TermField({ wide, phone, kind, count, onCount, firstDate, onFirstDate }
     </PanelField>
   );
 }
-
-/** Something that happens along the loan, and a way to take it off */
-function OnLoan({ value, onRemove, children }: { value: string; onRemove: () => void; children: React.ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <span className="inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-full bg-white/[0.06] pl-3 pr-1 text-ink-2">
-      <span className="tabular-nums font-medium text-ink">{value}</span> {children}
-      <button type="button" onClick={onRemove} aria-label={t("common.delete")} className="grid h-6 w-6 place-items-center rounded-full text-ink-3 outline-none transition-colors hover:bg-white/10 hover:text-bad focus-visible:ring-2 focus-visible:ring-gold/60">
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </span>
-  );
-}
-

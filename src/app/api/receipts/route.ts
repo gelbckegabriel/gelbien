@@ -1,12 +1,13 @@
-import { errorResponse, withGoogle } from "@/server/context";
+import { errorResponse, isFromApp, withGoogle } from "@/server/context";
 import { uploadReceipt } from "@/server/sheets";
 
 // Vercel caps function request bodies at ~4.5 MB; the client compresses images before upload.
 const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf)$/;
 
+/** A receipt kept in the user's Drive; answers with the link to it */
 export async function POST(request: Request) {
-  if (request.headers.get("x-gelbien") !== "1") return Response.json({ error: "Bad request" }, { status: 400 });
+  if (!isFromApp(request)) return Response.json({ error: "Bad request" }, { status: 400 });
   try {
     const form = await request.formData();
     const file = form.get("file");

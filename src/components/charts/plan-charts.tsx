@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { coursePoints, monthTicks, niceTicks, thin, type Course } from "@/lib/plot";
 import { useSize } from "@/lib/use-size";
-import { addMonths, cn } from "@/lib/utils";
+import { addMonths, clamp, cn } from "@/lib/utils";
 import { GOLD, INK, TooltipBox, type TooltipRow } from "./kit";
 
 /** What pays the loan itself down is gold (it becomes yours); interest is blue — a pair that stays apart for colour-blind eyes */
@@ -95,13 +95,13 @@ export function CourseChart({
     const r = e.currentTarget.getBoundingClientRect();
     // measured as it's shown: the window zooms in as it opens
     const px = ((e.clientX - r.left) / r.width) * width;
-    setAt(Math.max(0, Math.min(months, Math.round(((px - LEFT) / (width - LEFT - RIGHT)) * months))));
+    setAt(clamp(Math.round(((px - LEFT) / (width - LEFT - RIGHT)) * months), 0, months));
   };
   const keys = (e: React.KeyboardEvent) => {
     const by = { ArrowRight: 1, ArrowLeft: -1, PageUp: 12, PageDown: -12 }[e.key];
     if (!by) return;
     e.preventDefault();
-    setAt((i) => Math.max(0, Math.min(months, (i ?? 0) + by)));
+    setAt((i) => clamp((i ?? 0) + by, 0, months));
   };
 
   return (
@@ -145,7 +145,7 @@ export function CourseChart({
             .filter((t) => x(t.at) < width - 16)
             .map((t) => (
               <text key={t.at} x={x(t.at)} y={height - 4} textAnchor="middle" {...label}>
-                {t.as === "year" ? t.month.slice(0, 4) : t.as === "month" ? f.monthShort(t.month) : `${f.monthShort(t.month)} ${t.month.slice(0, 4)}`}
+                {t.as === "year" ? t.month.slice(0, 4) : t.as === "month" ? f.monthShort(t.month) : f.monthYear(t.month)}
               </text>
             ))}
           <path d={`${line.d}L${x(line.end.x)} ${base}L${x(0)} ${base}Z`} fill={`url(#${id})`} />

@@ -5,7 +5,7 @@ import { REST_COLOR } from "@/lib/defaults";
 import { budgetStatus, subcategorySpend } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset } from "@/lib/types";
-import { cn, round2 } from "@/lib/utils";
+import { cn, round2, sum } from "@/lib/utils";
 import { LILAC } from "./entry-switch";
 import { CategoryIcon } from "./icons";
 import { STATUS_TONE } from "./ui/misc";
@@ -97,16 +97,16 @@ function PeekBody({
 }) {
   const { t, f } = useI18n();
   const all = subcategorySpend(ds, month, category.name);
-  const spent = round2(all.reduce((a, s) => a + s.amount, 0));
-  const count = all.reduce((a, s) => a + s.count, 0);
+  const spent = round2(sum(all, (s) => s.amount));
+  const count = sum(all, (s) => s.count);
   // refunds bigger than what was spent in a subcategory can't be drawn: listed, not in the bar
   const shown = all.filter((s) => s.amount > 0);
   const parts =
     shown.length > TOP
-      ? [...shown.slice(0, TOP - 1), { name: t("common.rest"), amount: round2(shown.slice(TOP - 1).reduce((a, s) => a + s.amount, 0)), rest: true }]
+      ? [...shown.slice(0, TOP - 1), { name: t("common.rest"), amount: round2(sum(shown.slice(TOP - 1), (s) => s.amount)), rest: true }]
       : shown;
   const listed = [...parts, ...all.filter((s) => s.amount < 0)];
-  const drawn = parts.reduce((a, s) => a + s.amount, 0);
+  const drawn = sum(parts, (s) => s.amount);
   const scale = Math.max(limit, drawn, 0.01);
   const status = budgetStatus(spent, limit, ds.settings.warnAt);
   const color = (i: number, rest?: boolean) => (rest ? REST_COLOR : `${category.color}${SHADES[i] ?? SHADES[TOP - 1]}`);

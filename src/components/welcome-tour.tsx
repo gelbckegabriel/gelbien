@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useDataset, useMode, useMutate } from "@/lib/data/hooks";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { readLocal, writeLocal } from "@/lib/local";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
@@ -35,13 +36,7 @@ const STEPS: { id: StepId; href?: string; icon: typeof Sparkles }[] = [
 // Also remembered in this browser, in case saving to the sheet fails — the tour shouldn't come back every visit
 const seenKey = (who: string) => `gelbien.tourSeen.${who}`;
 
-function seenHere(who: string): number {
-  try {
-    return Number(localStorage.getItem(seenKey(who))) || 0;
-  } catch {
-    return 0;
-  }
-}
+const seenHere = (who: string) => Number(readLocal(seenKey(who))) || 0;
 
 function isTypingTarget(el: EventTarget | null) {
   const node = el as HTMLElement | null;
@@ -82,11 +77,7 @@ export function WelcomeTour() {
 
   const finish = () => {
     closeTour();
-    try {
-      localStorage.setItem(seenKey(who), String(TOUR_VERSION));
-    } catch {
-      /* storage blocked: the sheet still remembers */
-    }
+    writeLocal(seenKey(who), TOUR_VERSION);
     // a sheet that can't take writes right now (e.g. a full Drive) shouldn't get an error for this
     if (ds.settings.tourSeen < TOUR_VERSION && !ds.meta.warning) mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, tourSeen: TOUR_VERSION } });
   };

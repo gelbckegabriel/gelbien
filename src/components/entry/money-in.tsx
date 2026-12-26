@@ -5,30 +5,16 @@ import { useMemo, useState, type Ref } from "react";
 import { MONEY_IN_LOOK } from "@/lib/defaults";
 import { coverOverspending, moneyInFor, summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { MONEY_IN_KINDS, type Dataset, type MoneyIn, type MoneyInKind } from "@/lib/types";
-import { cn, isValidISODate, monthOf, parseAmount, round2, todayISO } from "@/lib/utils";
+import { MONEY_IN_KINDS, type Dataset, type MoneyInKind } from "@/lib/types";
+import { cn, isValidISODate, monthOf, parseAmount, round2, sum, todayISO } from "@/lib/utils";
 import { ExtraSplit } from "../extra-split";
 import { Textarea } from "../ui/form";
 import { AmountField } from "./amount";
 import { DateField, NoteField, TextField } from "./cells";
 import { Detail, Extras } from "./extras";
-import { PickRow, PickStrip, type StripHandle } from "./picker";
+import { Picker, type StripHandle } from "./picker";
 import { Ticket } from "./ticket";
-
-export interface MoneyInDraft {
-  amount: string;
-  date: string;
-  kind: MoneyInKind;
-  from: string;
-  description: string;
-  notes: string;
-}
-
-export function moneyInDraft(entry: MoneyIn | null): MoneyInDraft {
-  return entry
-    ? { amount: String(entry.amount), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes }
-    : { amount: "", date: todayISO(), kind: "gift", from: "", description: "", notes: "" };
-}
+import type { MoneyInDraft } from "./use-money-in";
 
 /**
  * The "Money in" side of the add sheet: the same ticket, with its kinds where the categories are, and where
@@ -70,7 +56,7 @@ export function MoneyInTicket({
   const preview = useMemo(() => {
     if (!(amount > 0)) return null;
     const s = summarizeMonth(ds, month);
-    const others = round2(moneyInFor(ds.moneyIn, month).filter((m) => m.id !== editingId).reduce((a, m) => a + m.amount, 0));
+    const others = round2(sum(moneyInFor(ds.moneyIn, month).filter((m) => m.id !== editingId), (m) => m.amount));
     const overs = s.byCategory.filter((c) => c.budget > 0).map((c) => ({ name: c.name, over: round2(c.own - c.budget) }));
     const before = coverOverspending(overs, others);
     const after = coverOverspending(overs, others + amount);
@@ -84,8 +70,7 @@ export function MoneyInTicket({
     return { covers, saved: round2(after.saved - before.saved) };
   }, [ds, month, amount, editingId]);
 
-
-  const covered = preview ? round2(preview.covers.reduce((a, c) => a + c.amount, 0)) : 0;
+  const covered = preview ? round2(sum(preview.covers, (c) => c.amount)) : 0;
   const goes = !preview
     ? t("in.goes.hint")
     : !covered
@@ -102,13 +87,7 @@ export function MoneyInTicket({
 
   return (
     <div data-entry style={{ ["--entry-tint" as string]: MONEY_IN_LOOK[value.kind].color }}>
-      {swipe ? (
-        <div className="-mx-5">
-          <PickStrip ref={strip} {...picker} />
-        </div>
-      ) : (
-        <PickRow {...picker} moreLabel={{ more: t("form.more"), all: t("in.kindLabel") }} />
-      )}
+      <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: t("in.kindLabel") }} />
       <Ticket
         wide={wide}
         name={t(`in.kind.${value.kind}`)}

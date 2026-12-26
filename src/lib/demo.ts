@@ -3,12 +3,12 @@
  * today, a car loan and two purchases in installments, accounts with a monthly check-in, goals in each state.
  * Nothing here comes from a real person's records.
  */
-import { defaultCategories, defaultSettings } from "./defaults";
+import { defaultCategories, defaultSettings, IDX, type Tri } from "./defaults";
 import { billTransaction } from "./bills";
 import { estimatedValue } from "./goals";
 import { balanceAt, installmentTransactions, planCharges } from "./plans";
-import type { Account, BalanceSnapshot, BudgetLine, Dataset, ExpenseType, Goal, IncomeLine, Locale, MoneyIn, Plan, Priority, Subscription, Transaction } from "./types";
-import { addMonths, currentMonth, monthOf, round2, todayISO } from "./utils";
+import type { Account, BalanceSnapshot, BudgetLine, Dataset, ExpenseType, Goal, Locale, MoneyIn, Plan, Priority, Subscription, Transaction } from "./types";
+import { addDays, addMonths, dayOf, daysInMonth, monthOf, pad, round2, sum, todayISO } from "./utils";
 
 /**
  * Bump when the demo itself changes (new features to show): a copy kept in the browser from an older
@@ -16,9 +16,7 @@ import { addMonths, currentMonth, monthOf, round2, todayISO } from "./utils";
  */
 export const DEMO_VERSION = 4;
 
-type Tri = [string, string, string];
-const L: Record<Locale, 0 | 1 | 2> = { pt: 0, en: 1, fr: 2 };
-
+/** Something that can be bought */
 interface Tpl {
   c: number; // category index in defaultCategories()
   s: number; // subcategory index
@@ -32,6 +30,7 @@ interface Tpl {
   rec?: boolean;
 }
 
+/** What's paid every month, on its day */
 interface Fixed extends Tpl {
   day: number;
   /** optional multiplier by month-of-year for seasonal bills (0 = Jan) */
@@ -94,6 +93,7 @@ const ONE_OFFS: (Tpl & { offset: number; day: number })[] = [
   { offset: 0, day: 4, c: 6, s: 1, m: "Mountain Warehouse", d: ["Casaco de inverno", "Winter coat", "Manteau d'hiver"], min: 229, max: 229, pr: "essential", pay: 0 },
 ];
 
+/** Numbers that look random and are the same every time */
 function mulberry32(seed: number) {
   let a = seed;
   return () => {
@@ -105,30 +105,71 @@ function mulberry32(seed: number) {
   };
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
-  const li = L[locale];
-  const categories = defaultCategories(locale);
-  const settings = defaultSettings(locale);
-  settings.reserve = 18000;
-  const pays = settings.paymentMethods;
-  const rand = mulberry32(20260925);
-  const nowMonth = currentMonth(new Date(`${today}T12:00:00`));
+/** What every part of the demo is built from */
+function setting(locale: Locale, today: string) {
+  const nowMonth = monthOf(today);
   // a year of history: the 12-month charts, the year at a glance and net worth all have something to show
   const startMonth = addMonths(nowMonth, -11);
-  const txs: Transaction[] = [];
+  const settings = { ...defaultSettings(locale), reserve: 18000 };
   let seq = 0;
+  return {
+    today,
+    nowMonth,
+    startMonth,
+    settings,
+    categories: defaultCategories(locale),
+    pays: settings.paymentMethods,
+    li: IDX[locale],
+    /** something in the demo's language */
+    tri: (x: Tri) => x[IDX[locale]],
+    rand: mulberry32(20260925),
+    nextId: () => `demo_${(seq++).toString(36).padStart(4, "0")}`,
+    created: new Date(`${startMonth}-01T12:00:00`).toISOString(),
+  };
+}
+type Setting = ReturnType<typeof setting>;
 
+const newestDay = (a: Transaction, b: Transaction) => (a.date < b.date ? 1 : -1);
+
+export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
+  const at = setting(locale, today);
+  // in this order: they share the made-up numbers and the ids
+  const transactions = demoExpenses(at).sort(newestDay);
+  const { car, phone, sofa } = demoPlans(at);
+  const { accounts, balances } = demoAccounts(at, car);
+  transactions.push(...installmentsPaid(at, sofa), ...installmentsPaid(at, phone));
+  // the loan payments since it was added, already marked paid
+  for (const c of planCharges(car, `${at.startMonth}-01`, today, at.settings.currency)) {
+    transactions.push({ ...billTransaction(c, { transactions, settings: at.settings }, `${c.date}T12:00:00.000Z`), id: at.nextId() });
+  }
+  return {
+    transactions: transactions.sort(newestDay),
+    categories: at.categories,
+    budgets: demoBudgets(at),
+    incomes: [{ month: "default", gross: 7600, net: 5750, note: "" }],
+    subscriptions: demoSubscriptions(at),
+    accounts,
+    balances,
+    goals: demoGoals(at),
+    plans: [car, phone, sofa],
+    moneyIn: demoMoneyIn(at),
+    settings: at.settings,
+    meta: { source: "demo", syncedAt: new Date().toISOString() },
+  };
+}
+
+/** A year of spending: what's paid every month, what's bought by chance, a few big one-offs and a split purchase */
+function demoExpenses({ today, nowMonth, startMonth, categories, pays, tri, rand, nextId }: Setting): Transaction[] {
+  const txs: Transaction[] = [];
   const make = (tpl: Tpl, date: string, amount: number): Transaction => {
     const cat = categories[tpl.c];
     const stamp = `${date}T12:00:00.000Z`;
     return {
-      id: `demo_${(seq++).toString(36).padStart(4, "0")}`,
+      id: nextId(),
       date,
       category: cat.name,
       subcategory: cat.subcategories[tpl.s] ?? "",
-      description: tpl.d[li],
+      description: tri(tpl.d),
       amount: round2(amount),
       payment: pays[tpl.pay ?? 0] ?? pays[0],
       type: tpl.ty ?? "variable",
@@ -146,19 +187,18 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
   };
 
   // Netflix went up with its latest charge, whatever today is
-  const monthAgo = new Date(`${today}T12:00:00`);
-  monthAgo.setDate(monthAgo.getDate() - 31);
+  const monthAgo = addDays(today, -31);
   for (let i = 0; i < 12; i++) {
     const month = addMonths(startMonth, i);
     const [y, m] = month.split("-").map(Number);
-    const days = new Date(y, m, 0).getDate();
+    const days = daysInMonth(month);
     for (const f of FIXED) {
       const date = `${month}-${pad(Math.min(f.day, days))}`;
       if (date > today) continue;
       const base = f.min + rand() * (f.max - f.min);
       // this month's electricity bill is still to be logged: it's one that changes, so its amount is asked for
       if (f.m === "ENMAX" && month === nowMonth) continue;
-      const price = f.m === "Netflix" && date > todayISO(monthAgo) ? 20.99 : base;
+      const price = f.m === "Netflix" && date > monthAgo ? 20.99 : base;
       txs.push(make(f, date, price * (f.season?.[m - 1] ?? 1)));
     }
     for (let d = 1; d <= days; d++) {
@@ -178,60 +218,81 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
     if (date <= today) txs.push(make(o, date, o.min));
   }
   // One purchase split across two categories, each added up from the receipt
-  const splitDay = new Date(`${today}T12:00:00`);
-  splitDay.setDate(splitDay.getDate() - 3);
   const costco = (tpl: Omit<Tpl, "min" | "max">, prices: number[]): Transaction => {
-    const amount = round2(prices.reduce((a, n) => a + n, 0));
-    return { ...make({ ...tpl, min: amount, max: amount }, todayISO(splitDay), amount), group: "demo_split", prices };
+    const amount = round2(sum(prices, (n) => n));
+    return { ...make({ ...tpl, min: amount, max: amount }, addDays(today, -3), amount), group: "demo_split", prices };
   };
   txs.push(
     costco({ c: 2, s: 0, m: "Costco", d: ["Frutas, laticínios", "Produce, dairy", "Fruits, produits laitiers"], pr: "essential" }, [31.46, 22.99, 12.49, 9.49, 9.97]),
     costco({ c: 7, s: 0, m: "Costco", d: ["Papel toalha, detergente", "Paper towels, detergent", "Essuie-tout, détergent"], pr: "important" }, [22.99, 23.91, -4]),
   );
-  txs.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return txs;
+}
 
-  // the categories' limits leave out the car loan and the installments: those are the budget's Commitments line
-  const budgetAmounts = [1700, 330, 640, 320, 360, 100, 160, 150, 40, 170, 50, 0, 220];
-  const budgets: BudgetLine[] = categories
-    .map((c, i) => ({ month: "default", category: c.name, amount: budgetAmounts[i] ?? 0 }))
-    .filter((b) => b.amount > 0);
-  const incomes: IncomeLine[] = [{ month: "default", gross: 7600, net: 5750, note: "" }];
+/** The categories' limits. They leave out the car loan and the installments: those are the budget's Commitments line. */
+function demoBudgets({ categories }: Setting): BudgetLine[] {
+  const amounts = [1700, 330, 640, 320, 360, 100, 160, 150, 40, 170, 50, 0, 220];
+  return categories.map((c, i) => ({ month: "default", category: c.name, amount: amounts[i] ?? 0 })).filter((b) => b.amount > 0);
+}
 
-  const trialEnd = new Date(`${today}T12:00:00`);
-  trialEnd.setDate(trialEnd.getDate() + 9);
-  const caaDue = new Date(`${today}T12:00:00`);
-  caaDue.setDate(caaDue.getDate() + 12);
+function demoSubscriptions({ today, categories, pays, li }: Setting): Subscription[] {
   // charged a few days ago with nothing logged, so the demo asks "were these paid?"
-  const gymDay = Math.max(1, Math.min(28, Number(today.slice(8, 10)) - 3));
+  const gymDay = Math.max(1, Math.min(28, dayOf(today) - 3));
   const subsCat = categories[8].name;
-  const subscriptions: Subscription[] = [
+  return [
     { id: "sub_1", name: "Spotify", category: subsCat, amount: 11.99, cycle: "monthly", billingDay: 5, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[1], merchant: "Spotify", varies: false },
     { id: "sub_2", name: "Netflix", category: subsCat, amount: 18.99, cycle: "monthly", billingDay: 18, payment: pays[0], status: "active", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Netflix", varies: false },
     { id: "sub_3", name: "iCloud+", category: subsCat, amount: 3.99, cycle: "monthly", billingDay: 2, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "200 GB", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[2], merchant: "Apple", varies: false },
     { id: "sub_4", name: "Koodo", category: categories[1].name, amount: 45, cycle: "monthly", billingDay: 11, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "50 GB", nextCharge: "", kind: "bill", subcategory: categories[1].subcategories[4], merchant: "Koodo", varies: false },
-    { id: "sub_5", name: "Disney+", category: subsCat, amount: 14.99, cycle: "monthly", billingDay: null, payment: pays[0], status: "trial", trialEnd: todayISO(trialEnd), priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Disney+", varies: false },
+    { id: "sub_5", name: "Disney+", category: subsCat, amount: 14.99, cycle: "monthly", billingDay: null, payment: pays[0], status: "trial", trialEnd: addDays(today, 9), priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Disney+", varies: false },
     { id: "sub_6", name: "Amazon Prime", category: subsCat, amount: 99, cycle: "annual", billingDay: 14, payment: pays[0], status: "paused", trialEnd: "", priority: "superfluous", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[8].subcategories[0], merchant: "Amazon", varies: false },
     { id: "sub_7", name: "GoodLife Fitness", category: categories[5].name, amount: 54.99, cycle: "monthly", billingDay: gymDay, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: categories[5].subcategories[8], merchant: "GoodLife Fitness", varies: false },
     { id: "sub_0", name: ["Aluguel", "Rent", "Loyer"][li], category: categories[0].name, amount: 1650, cycle: "monthly", billingDay: 1, payment: pays[3], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[0].subcategories[0], merchant: "Bow River Apartments", varies: false },
-    { id: "sub_8", name: "CAA", category: categories[4].name, amount: 128, cycle: "annual", billingDay: null, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: todayISO(caaDue), kind: "bill", subcategory: "", merchant: "CAA", varies: false },
+    { id: "sub_8", name: "CAA", category: categories[4].name, amount: 128, cycle: "annual", billingDay: null, payment: pays[0], status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: addDays(today, 12), kind: "bill", subcategory: "", merchant: "CAA", varies: false },
     { id: "sub_9", name: "Intact Insurance", category: categories[4].name, amount: 168, cycle: "monthly", billingDay: 6, payment: pays[4] ?? pays[0], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[4].subcategories[4], merchant: "Intact Insurance", varies: false },
     { id: "sub_10", name: ["Conta de luz", "Electricity", "Électricité"][li], category: categories[1].name, amount: 80, cycle: "monthly", billingDay: 9, payment: pays[4] ?? pays[0], status: "active", trialEnd: "", priority: "essential", notes: "", nextCharge: "", kind: "bill", subcategory: categories[1].subcategories[0], merchant: "ENMAX", varies: true },
   ];
+}
 
-  // the car, bought fifteen months ago with a loan and an extra $1,500 paid off four
-  // months ago; a sofa in 10 interest-free installments two months ago; a phone in 12, five months ago
-  const tri = (x: Tri) => x[li];
-  const created = new Date(`${startMonth}-01T12:00:00`).toISOString();
+/** The car, bought fifteen months ago with a loan and an extra $1,500 paid off four months ago; a sofa in 10 interest-free installments two months ago; a phone in 12, five months ago */
+function demoPlans({ nowMonth, categories, pays, tri, created }: Setting): { car: Plan; sofa: Plan; phone: Plan } {
   const car: Plan = {
     id: "plan_car", kind: "carLoan", name: tri(["Financiamento do carro", "Car loan", "Prêt auto"]), category: categories[4].name, subcategory: "",
     merchant: "Toyota Financial", payment: pays[4] ?? pays[0], price: 34000, downPayment: 6000, rate: 6.49, count: 60, amortization: "price",
     firstDate: `${addMonths(nowMonth, -14)}-15`, extras: [], prepayments: [{ month: addMonths(nowMonth, -4), amount: 1500, mode: "shorten" }], rateChanges: [],
     accountId: "acc_carloan", countAsDebt: true, status: "active", notes: "", createdAt: created,
   };
-  const bought = `${addMonths(nowMonth, -15)}-20`;
+  const sofaDate = `${addMonths(nowMonth, -2)}-08`;
+  const sofa: Plan = {
+    id: "plan_sofa", kind: "installments", name: tri(["Sofá", "Sofa", "Canapé"]), category: categories[7].name, subcategory: categories[7].subcategories[0], merchant: "Structube",
+    payment: pays[0], price: 1499.9, downPayment: 0, rate: 0, count: 10, amortization: "price", firstDate: sofaDate, extras: [], prepayments: [], rateChanges: [],
+    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${sofaDate}T12:00:00.000Z`,
+  };
+  const phoneDate = `${addMonths(nowMonth, -5)}-12`;
+  const phone: Plan = {
+    id: "plan_phone", kind: "installments", name: "iPhone 16", category: categories[6].name, subcategory: categories[6].subcategories[6], merchant: "Apple",
+    payment: pays[0], price: 1199, downPayment: 0, rate: 0, count: 12, amortization: "price", firstDate: phoneDate, extras: [], prepayments: [], rateChanges: [],
+    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${phoneDate}T12:00:00.000Z`,
+  };
+  return { car, sofa, phone };
+}
 
-  // Accounts with a check-in on the 1st of each previous month. This month's check-in is
-  // deliberately missing so the demo shows the monthly reminder.
+/** The expenses of a purchase in installments, one a month */
+function installmentsPaid({ nextId }: Setting, p: Plan): Transaction[] {
+  const stamp = `${p.firstDate}T12:00:00.000Z`;
+  return installmentTransactions(
+    p,
+    { category: p.category, subcategory: p.subcategory, payment: p.payment, type: "variable", priority: "important", merchant: p.merchant, recurring: false, notes: "", receiptUrl: "", createdAt: stamp, updatedAt: stamp },
+    nextId,
+  );
+}
+
+/**
+ * Accounts with a check-in on the 1st of each previous month. This month's check-in is
+ * deliberately missing so the demo shows the monthly reminder.
+ */
+function demoAccounts({ nowMonth, startMonth, settings, tri, rand }: Setting, car: Plan): { accounts: Account[]; balances: BalanceSnapshot[] } {
+  const bought = `${addMonths(nowMonth, -15)}-20`;
   const accounts: Account[] = [
     { id: "acc_neo", name: tri(["Poupança (HISA)", "Savings (HISA)", "Épargne (CÉIE)"]), institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0 },
     { id: "acc_chq", name: tri(["Conta corrente", "Chequing", "Compte chèques"]), institution: "Scotiabank", type: "chequing", color: "#3987e5", archived: false, notes: "", depreciation: 0 },
@@ -254,7 +315,11 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
       { accountId: "acc_carloan", date, balance: balanceAt(car, date, settings.currency) },
     );
   }
-  const goals: Goal[] = [
+  return { accounts, balances };
+}
+
+function demoGoals({ nowMonth, tri, created }: Setting): Goal[] {
+  return [
     {
       id: "goal_emergency", name: tri(["Reserva de emergência", "Emergency fund", "Fonds d'urgence"]), icon: "ShieldCheck", color: "#199e70", target: 15000,
       targetDate: `${addMonths(nowMonth, 18)}-01`, accountIds: ["acc_neo"], saved: 0, monthlyContribution: 450, annualReturn: 3,
@@ -277,60 +342,16 @@ export function buildDemoDataset(locale: Locale, today = todayISO()): Dataset {
       status: "achieved", order: 3, notes: "", createdAt: created, startMonth: "", afterGoalId: "", pausedMonths: [],
     },
   ];
+}
 
-  const nextId = () => `demo_${(seq++).toString(36).padStart(4, "0")}`;
-  const parts = (p: Plan, priority: Priority) => {
-    const stamp = `${p.firstDate}T12:00:00.000Z`;
-    txs.push(
-      ...installmentTransactions(
-        p,
-        { category: p.category, subcategory: p.subcategory, payment: p.payment, type: "variable", priority, merchant: p.merchant, recurring: false, notes: "", receiptUrl: "", createdAt: stamp, updatedAt: stamp },
-        nextId,
-      ),
-    );
-  };
-  const sofaDate = `${addMonths(nowMonth, -2)}-08`;
-  const sofa: Plan = {
-    id: "plan_sofa", kind: "installments", name: tri(["Sofá", "Sofa", "Canapé"]), category: categories[7].name, subcategory: categories[7].subcategories[0], merchant: "Structube",
-    payment: pays[0], price: 1499.9, downPayment: 0, rate: 0, count: 10, amortization: "price", firstDate: sofaDate, extras: [], prepayments: [], rateChanges: [],
-    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${sofaDate}T12:00:00.000Z`,
-  };
-  const phoneDate = `${addMonths(nowMonth, -5)}-12`;
-  const phone: Plan = {
-    id: "plan_phone", kind: "installments", name: "iPhone 16", category: categories[6].name, subcategory: categories[6].subcategories[6], merchant: "Apple",
-    payment: pays[0], price: 1199, downPayment: 0, rate: 0, count: 12, amortization: "price", firstDate: phoneDate, extras: [], prepayments: [], rateChanges: [],
-    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${phoneDate}T12:00:00.000Z`,
-  };
-  parts(sofa, "important");
-  parts(phone, "important");
-  // the loan payments since it was added, already marked paid
-  for (const c of planCharges(car, `${startMonth}-01`, today, settings.currency)) {
-    txs.push({ ...billTransaction(c, { transactions: txs, settings }, `${c.date}T12:00:00.000Z`), id: nextId() });
-  }
-  txs.sort((a, b) => (a.date < b.date ? 1 : -1));
-
-  // money that came in outside the salary: a gift this month (it covers what went over), older ones before
+/** Money that came in outside the salary: a gift this month (it covers what went over), older ones before */
+function demoMoneyIn({ today, nowMonth, li }: Setting): MoneyIn[] {
   const inStamp = (date: string) => `${date}T12:00:00.000Z`;
-  const moneyIn: MoneyIn[] = [
-    { date: `${nowMonth}-${pad(Math.max(1, Number(today.slice(8, 10)) - 2))}`, amount: 200, kind: "gift" as const, from: ["Vó", "Grandma", "Mamie"], d: ["Presente de Natal", "Christmas gift", "Cadeau de Noël"] },
+  return [
+    { date: `${nowMonth}-${pad(Math.max(1, dayOf(today) - 2))}`, amount: 200, kind: "gift" as const, from: ["Vó", "Grandma", "Mamie"], d: ["Presente de Natal", "Christmas gift", "Cadeau de Noël"] },
     { date: `${addMonths(nowMonth, -2)}-18`, amount: 450, kind: "sideJob" as const, from: ["", "", ""], d: ["Logo para um amigo", "Logo for a friend", "Logo pour un ami"] },
     { date: `${addMonths(nowMonth, -5)}-09`, amount: 120, kind: "sold" as const, from: ["Marketplace", "Marketplace", "Marketplace"], d: ["Bicicleta velha", "Old bike", "Vieux vélo"] },
   ]
     .filter((m) => m.date <= today)
     .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date) }));
-
-  return {
-    transactions: txs,
-    categories,
-    budgets,
-    incomes,
-    subscriptions,
-    accounts,
-    balances,
-    goals,
-    plans: [car, phone, sofa],
-    moneyIn,
-    settings,
-    meta: { source: "demo", syncedAt: new Date().toISOString() },
-  };
 }

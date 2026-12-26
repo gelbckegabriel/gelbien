@@ -76,10 +76,15 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
     }
   };
   const pending = (user: string) => read().filter((h) => h.user === user);
+  /** The form waiting for this one, if any, taken off the list: it's about to hear */
   const settle = (id: string) => {
     const w = waiting.get(id);
     waiting.delete(id);
     return w;
+  };
+  /** Nothing gets through: every form can go on, what it sent is kept here */
+  const tellAllKept = () => {
+    for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
   };
 
   /** Sends the oldest change (or the next part of it). */
@@ -110,7 +115,7 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
       }
       late = Math.max(late, list.length);
       onHeld(list.length, err);
-      for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
+      tellAllKept();
       return "stopped";
     }
   }
@@ -135,7 +140,7 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
         } while (again);
       } catch {
         // the browser wouldn't let us take our turn: they're written down, for the next time
-        for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
+        tellAllKept();
       } finally {
         running = null;
       }
@@ -177,10 +182,10 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
   const over = (ds: Dataset, user: string) => pending(user).reduce((d, h) => h.ms.reduce(applyMutationToDataset, d), ds);
 
   /** The sheet, as it will be. Read again when a change was confirmed meanwhile: the copy may be from before it. */
-  async function load(user: string, read: () => Promise<Dataset>): Promise<Dataset> {
+  async function load(user: string, readSheet: () => Promise<Dataset>): Promise<Dataset> {
     for (let tries = 0; ; tries++) {
       const before = confirmed;
-      const ds = await read();
+      const ds = await readSheet();
       if (confirmed === before || tries === 2) return over(ds, user);
     }
   }
@@ -205,5 +210,3 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
     },
   };
 }
-
-export type Outbox = ReturnType<typeof createOutbox>;

@@ -9,7 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
 import { PRIORITIES, type Dataset, type PaymentStyle } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, round2 } from "@/lib/utils";
+import { cn, round2, sum } from "@/lib/utils";
 import { ChartCard, DataTable, GOLD, PRIORITY_COLORS } from "../charts/kit";
 import { CoveredBadge, CoveredHatch } from "../covered-badge";
 import { CategoryIcon } from "../icons";
@@ -110,7 +110,7 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
 
 export function PrioritySplit({ summary, className }: { summary: MonthSummary; className?: string }) {
   const { t, f } = useI18n();
-  const total = PRIORITIES.reduce((a, p) => a + Math.max(0, summary.byPriority[p]), 0);
+  const total = sum(PRIORITIES, (p) => Math.max(0, summary.byPriority[p]));
   return (
     <ChartCard viewKey="review.priority"
       className={className}

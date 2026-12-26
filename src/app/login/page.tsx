@@ -6,10 +6,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { Logo } from "@/components/logo";
+import { LanguageChips } from "@/components/shell/language";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { useSession } from "@/lib/data/hooks";
-import { LOCALES, useI18n, usePrefs } from "@/lib/i18n";
-import type { Locale } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { useHydrated } from "@/lib/use-media";
 import { cn, currentMonth } from "@/lib/utils";
@@ -72,7 +72,6 @@ function LoginInner() {
   const router = useRouter();
   const params = useSearchParams();
   const { t, locale } = useI18n();
-  const setLocale = usePrefs((s) => s.setLocale);
   const setDemo = useUi((s) => s.setDemo);
   const { data: session, isFetchedAfterMount } = useSession(true);
 
@@ -147,17 +146,7 @@ function LoginInner() {
           <div className="card p-7 sm:p-9">
             <div className="flex items-center justify-between">
               <Logo />
-              <div className="flex rounded-lg border border-line p-0.5">
-                {(Object.keys(LOCALES) as Locale[]).map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => setLocale(l)}
-                    className={cn("rounded-md px-2 py-1 text-xs font-medium uppercase", l === locale ? "bg-gold-soft text-gold-bright" : "text-ink-3 hover:text-ink")}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
+              <LanguageChips />
             </div>
             <h1 className="mt-8 text-3xl font-semibold tracking-tight text-ink">{t("login.title")}</h1>
             <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t("login.subtitle")}</p>
