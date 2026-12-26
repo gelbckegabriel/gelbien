@@ -299,7 +299,8 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
 export function mergeImport(existing: Omit<Dataset, "meta">, incoming: Omit<Dataset, "meta">): Omit<Dataset, "meta"> {
   const key = (t: Transaction) => `${t.date}|${t.amount.toFixed(2)}|${normalize(t.description)}|${normalize(t.merchant)}`;
   const seen = new Set(existing.transactions.map(key));
-  const categories = [...existing.categories];
+  // copies: `existing` is what the app shows, and stays as it is until this is saved
+  const categories = existing.categories.map((c) => ({ ...c, subcategories: [...c.subcategories] }));
   for (const c of incoming.categories) {
     const found = categories.find((x) => normalize(x.name) === normalize(c.name));
     if (!found) categories.push({ ...c, order: categories.length });

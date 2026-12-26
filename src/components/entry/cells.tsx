@@ -225,8 +225,9 @@ export function NumberField({
           />
         </span>
         {unit && <span className={cn("whitespace-nowrap text-ink-3", wide ? "text-[17px]" : "text-sm")}>{unit}</span>}
-        {wide && typing && !!quick?.length && (
-          <span className="-mr-2 ml-auto flex gap-1 self-center">
+        {/* hidden, not taken away, as the field is left: see AmountField */}
+        {wide && !!quick?.length && (
+          <span hidden={!typing} className="-mr-2 ml-auto flex gap-1 self-center">
             {quick.map((q) => (
               <button
                 key={q.label}

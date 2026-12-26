@@ -104,4 +104,11 @@ describe("importMoneySheet", () => {
     expect(merged.transactions).toHaveLength(4);
     expect(merged.subscriptions).toHaveLength(2);
   });
+
+  it("leaves what it merges into as it was, in case it can't be saved", () => {
+    const existing = { ...res.data, categories: [{ ...res.data.categories[0], subcategories: ["Mine"] }] };
+    const before = structuredClone(existing);
+    expect(mergeImport(existing, res.data).categories[0].subcategories.length).toBeGreaterThan(1);
+    expect(existing).toEqual(before);
+  });
 });

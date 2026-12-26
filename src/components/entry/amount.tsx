@@ -41,19 +41,25 @@ export function AmountField({
   const first = !/^\d/.test(f.money(1));
   const written = (n: number) => f.money(n).replace(symbol, "").trim();
   const amount = parseAmount(value);
-  const shown = typing ? value : amount ? written(amount) : value;
   const placeholder = written(0);
+  const typed = value || placeholder;
+  const finished = (amount ? written(amount) : value) || placeholder;
 
   const sign = <span className={cn("shrink-0 self-start text-[0.5em] font-medium leading-none tracking-normal opacity-55", first ? "mr-[0.12em] mt-[0.16em]" : "ml-[0.2em] mt-[0.16em]")}>{symbol}</span>;
   return (
     <label className={cn("block cursor-text whitespace-nowrap font-semibold leading-none tracking-[-0.035em]", readOnly && "cursor-default", className)}>
       {/* sized as typed (full-size cents), so it doesn't jump when you stop typing */}
-      <span className="inline-flex max-w-full align-top" style={{ fontSize: fitFont(`${symbol}${shown || placeholder}0`, size, share) }}>
+      <span className="inline-flex max-w-full align-top" style={{ fontSize: fitFont(`${symbol}${typing ? typed : finished}0`, size, share) }}>
         {first && sign}
         <span className={cn("relative min-w-0", invalid && "text-bad")}>
-          {/* what gives the field its width, and what's seen unless it's being typed into */}
-          <span aria-hidden className={cn("block whitespace-pre pr-[0.06em]", typing && "invisible", !shown && "opacity-30")}>
-            {typing ? shown || placeholder : <MoneyText text={shown || placeholder} />}
+          {/* What gives the field its width, and what's seen unless it's being typed into. Both are always there: taking
+              one away as the field is left, the dialog would think the field itself is gone and take the focus back
+              (Radix's FocusScope), and the first click on another field did nothing. */}
+          <span aria-hidden className={cn("block whitespace-pre pr-[0.06em]", typing && "invisible", !value && "opacity-30")}>
+            <span hidden={!typing}>{typed}</span>
+            <span hidden={typing}>
+              <MoneyText text={finished} />
+            </span>
           </span>
           {/* over it, out of the layout: Safari would give the field a width of its own */}
           <input

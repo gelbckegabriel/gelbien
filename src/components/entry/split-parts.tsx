@@ -271,7 +271,10 @@ function TypedLine({ part, onChange, onPrices, ...line }: LineProps & { onPrices
                   <Price key={i} n={n} first={i === 0} text={written(Math.abs(n), f.intl)} changing={i === live} label={t("split.changePrice", { amount: f.money(n) })} onClick={() => i !== live && go(i)} />
                 ))}
               </div>
-              {typing && <span className="shrink-0 whitespace-nowrap text-sm font-semibold leading-7 tabular-nums text-ink">= {f.money(total)}</span>}
+              {/* hidden, not taken away, as the field is left: see AmountField */}
+              <span hidden={!typing} className="shrink-0 whitespace-nowrap text-sm font-semibold leading-7 tabular-nums text-ink">
+                = {f.money(total)}
+              </span>
             </div>
           </Collapse>
           {!line.wide && (
