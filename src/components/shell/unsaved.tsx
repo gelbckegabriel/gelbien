@@ -1,11 +1,12 @@
 "use client";
 
+import { PencilLine } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import { askToLeave, hasUnsaved, useUnsaved } from "@/lib/unsaved";
+import { AskBox } from "../ui/ask-box";
 import { Button } from "../ui/button";
-import { Sheet } from "../ui/sheet";
 
 /** next/link that asks to save first when the current page has unsaved edits. */
 export function GuardedLink({ href, onNavigate, ...props }: Omit<React.ComponentProps<typeof Link>, "href"> & { href: string }) {
@@ -39,25 +40,18 @@ export function UnsavedDialog() {
   const save = () => (guard?.current.save() === false ? stay() : leave());
 
   return (
-    <Sheet
-      open={!!guard && !!pending}
-      onOpenChange={(open) => !open && stay()}
-      title={t("unsaved.title")}
-      footer={
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-          <Button variant="ghost" onClick={stay}>
-            {t("unsaved.stay")}
-          </Button>
-          <Button variant="secondary" onClick={leave} className="sm:ml-auto">
-            {t("unsaved.discard")}
-          </Button>
-          <Button variant="primary" onClick={save}>
-            {t("unsaved.save")}
-          </Button>
-        </div>
-      }
-    >
-      <p className="text-sm text-ink-2">{t("unsaved.body")}</p>
-    </Sheet>
+    <AskBox open={!!guard && !!pending} onClose={stay} icon={PencilLine} tone="gold" title={t("unsaved.title")} body={t("unsaved.body")}>
+      <div className="grid gap-2">
+        <Button variant="primary" size="lg" onClick={save} className="text-[15px]">
+          {t("unsaved.save")}
+        </Button>
+        <Button size="lg" onClick={leave} className="text-[15px]">
+          {t("unsaved.discard")}
+        </Button>
+        <Button data-safe variant="ghost" onClick={stay}>
+          {t("unsaved.stay")}
+        </Button>
+      </div>
+    </AskBox>
   );
 }

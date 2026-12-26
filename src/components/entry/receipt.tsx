@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ExternalLink, FileText, Loader2, Sparkles, X } from "lucide-react";
+import { Camera, ExternalLink, FileText, Sparkles, X } from "lucide-react";
 import type { PreparedReceipt } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -65,7 +65,7 @@ export function ReceiptCard({
           ) : (
             <FileText className="h-5 w-5" />
           )}
-          {reading && <span className="shimmer absolute inset-0" />}
+          {reading && <span aria-hidden className="receipt-scan" />}
         </span>
         <div className="min-w-0 flex-1 text-[13px] leading-snug">
           {receipt ? (
@@ -73,9 +73,7 @@ export function ReceiptCard({
               <p className="truncate font-medium text-ink">{receipt.name}</p>
               <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-3">
                 {reading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-gold" /> {t("form.receipt.reading")}
-                  </>
+                  <span className="text-gold-bright">{t("form.receipt.reading")}</span>
                 ) : (
                   `${(receipt.blob.size / 1024).toFixed(0)} KB`
                 )}

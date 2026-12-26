@@ -224,7 +224,7 @@ export function PathTicket(props: PathTicketProps) {
     );
 
   return (
-    <div ref={box}>
+    <div ref={box} data-ticket>
       {sim?.on ? (
         <>
           <div className="ticket-edge rounded-t-[22px] bg-ticket">

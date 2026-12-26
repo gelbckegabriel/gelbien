@@ -141,7 +141,7 @@ function GlobalReceiptCapture() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
-      if (useUi.getState().expense.open || document.querySelector("[role=dialog]")) return;
+      if (useUi.getState().expense.open || document.querySelector("[role=dialog], [role=alertdialog]")) return;
       e.preventDefault();
       openExpense();
     };

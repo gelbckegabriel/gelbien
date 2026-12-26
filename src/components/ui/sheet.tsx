@@ -230,7 +230,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
               </div>
               <div className={cn("relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5", header ? "pt-0" : "pt-4", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+1.25rem)]")}>
                 {description && <Dialog.Description className={cn("mb-4 text-sm text-ink-3 [--rise-delay:190ms]", !settled && "rise-once")}>{description}</Dialog.Description>}
-                <div className={cn("[--rise-delay:220ms]", !settled && "rise-in")}>{children}</div>
+                <div data-sides className={cn("[--rise-delay:220ms]", !settled && "rise-in")}>{children}</div>
               </div>
               {footer && (
                 <div className={cn("relative z-10 border-t border-line px-5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 [--rise-delay:300ms]", !settled && "rise-in")}>
@@ -254,7 +254,9 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
                 </div>
                 {closeButton}
               </div>
-              <div className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-5 pt-2 [--rise-delay:110ms]", !settled && "rise-in")}>{children}</div>
+              <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-5 pt-2">
+                <div data-sides className={cn("[--rise-delay:110ms]", !settled && "rise-in")}>{children}</div>
+              </div>
               {footer && <div className={cn("border-t border-line px-6 py-4 [--rise-delay:210ms]", !settled && "rise-in")}>{footer}</div>}
             </>
           )}

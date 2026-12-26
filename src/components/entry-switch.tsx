@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { BRAND, MARK } from "@/lib/brand";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { slideOver } from "./slide-over";
 
 export type EntryKind = "expense" | "in";
 
@@ -37,7 +38,8 @@ export function EntrySwitch({ value, onChange }: { value: EntryKind; onChange: (
 
 /**
  * Which of two things is being entered, at the top of its form: Gelbien's coin between the two sides.
- * Picking the other one tosses it, and it lands on its other face. It follows `value` however that changes:
+ * Picking the other one tosses it, and it lands on its other face, as what's under it slides over to that side
+ * (slideOver; what else changes the side calls it too). It follows `value` however that changes:
  * tapped here, or turned by the page itself (after saving, from a link).
  */
 export function CoinSwitch<T extends string>({ sides, value, onChange, label }: { sides: [CoinSide<T>, CoinSide<T>]; value: T; onChange: (v: T) => void; label: string }) {
@@ -65,7 +67,7 @@ export function CoinSwitch<T extends string>({ sides, value, onChange, label }: 
   }, [value, reduce]);
 
   const pick = (v: T) => {
-    if (v !== value) onChange(v);
+    if (v !== value) void slideOver(() => onChange(v), v === second.value ? 1 : -1, coin.current);
   };
 
   const side = ({ value: v, label }: CoinSide<T>) => (

@@ -1,13 +1,16 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { useMutate } from "@/lib/data/hooks";
 import type { EntryPrefill } from "@/lib/entry-link";
 import { useI18n } from "@/lib/i18n";
 import type { MoneyIn, MoneyInKind } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { isValidISODate, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { unshredTicket } from "./shredder";
 
 export interface MoneyInDraft {
   amount: string;
@@ -48,13 +51,13 @@ export function useMoneyIn({ editing, draft, prefill }: {
       setValue((v) => ({ ...v, ...patch }));
       if (patch.amount !== undefined) setError(undefined);
     },
-    /** false when there's something missing */
-    save: (): boolean => {
+    /** its id, or null when there's something missing */
+    save: (): string | null => {
       const amount = round2(parseAmount(value.amount));
       if (!(amount > 0)) {
         setError(t("form.requiredAmount"));
         amountRef.current?.focus();
-        return false;
+        return null;
       }
       const now = new Date().toISOString();
       const entry: MoneyIn = {
@@ -73,13 +76,22 @@ export function useMoneyIn({ editing, draft, prefill }: {
         description: describe(entry),
         action: { label: t("common.undo"), onClick: () => mutate.mutate(editing ? { op: "upsertMoneyIn", entry: editing } : { op: "deleteMoneyIn", id: entry.id }) },
       });
-      return true;
+      return entry.id;
     },
     /** false when it was left there after all */
-    remove: (): boolean => {
-      if (!editing || !window.confirm(t("in.deleteConfirm"))) return false;
+    remove: async (): Promise<boolean> => {
+      if (!editing || !(await ask({ icon: Trash2, title: t("in.deleteConfirm"), detail: describe(editing), action: t("common.delete") }))) return false;
       mutate.mutate({ op: "deleteMoneyIn", id: editing.id });
-      toast(t("in.deleted"), { description: describe(editing), action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertMoneyIn", entry: editing }) } });
+      toast(t("in.deleted"), {
+        description: describe(editing),
+        action: {
+          label: t("common.undo"),
+          onClick: () => {
+            mutate.mutate({ op: "upsertMoneyIn", entry: editing });
+            unshredTicket(editing.id);
+          },
+        },
+      });
       return true;
     },
   };

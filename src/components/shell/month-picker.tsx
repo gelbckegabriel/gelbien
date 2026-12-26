@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { useExpenseScope, useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
 import { addMonths, cn, currentMonth, monthOf } from "@/lib/utils";
+import { slideMonth } from "../slide-over";
 import { MonthGrid } from "../ui/month-grid";
 
 export function MonthPicker({ className }: { className?: string }) {
@@ -22,15 +23,23 @@ export function MonthPicker({ className }: { className?: string }) {
   const [dir, setDir] = useState(0);
 
   const withData = useMemo(() => new Set((data?.transactions ?? []).map((tx) => monthOf(tx.date))), [data?.transactions]);
-  // A month-scoped draft (the budget editor) would be dropped by switching months.
-  const changeMonth = (m: string) => (hasUnsaved(true) ? askToLeave(() => setMonthNow(m)) : setMonthNow(m));
   // The Expenses page can list all time instead of a month; picking any month goes back to months.
   const [scope, setScope] = useExpenseScope();
   const onExpenses = usePathname() === "/expenses";
   const allTime = onExpenses && scope === "all";
   const setMonth = (m: string) => {
-    if (allTime) setScope("month");
-    changeMonth(m);
+    if (m === month && !allTime) return;
+    const change = () =>
+      slideMonth(
+        () => {
+          if (allTime) setScope("month");
+          setMonthNow(m);
+        },
+        m < month ? -1 : 1,
+      );
+    // A month-scoped draft (the budget editor) would be dropped by switching months.
+    if (hasUnsaved(true)) askToLeave(change);
+    else change();
   };
   const go = (delta: number) => {
     setDir(delta);

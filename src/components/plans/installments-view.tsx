@@ -2,6 +2,7 @@
 
 import { Scale, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import { installmentsOf, planStanding } from "@/lib/plans";
@@ -20,15 +21,15 @@ export function InstallmentsView({ ds, open, plan, onClose }: { ds: Dataset; ope
   const standing = planStanding(plan, ds, today);
   const future = parts.filter((p) => p.date > today);
 
-  const cancelRemaining = () => {
-    if (!window.confirm(t("plans.cancelConfirm"))) return;
+  const cancelRemaining = async () => {
+    if (!(await ask({ icon: XCircle, title: t("plans.cancelConfirm"), detail: plan.name, body: t("plans.cancelBody"), action: t("plans.cancelRemaining"), cancel: t("plans.cancelKeep") }))) return;
     if (future.length) mutate.mutate({ op: "deleteTransactions", ids: future.map((p) => p.id) });
     mutate.mutate({ op: "upsertPlan", plan: { ...plan, status: "cancelled" } });
     toast(t("plans.cancelled"));
     onClose();
   };
-  const remove = () => {
-    if (!window.confirm(t("plans.deleteInstallmentsConfirm"))) return;
+  const remove = async () => {
+    if (!(await ask({ icon: Trash2, title: t("plans.deleteInstallmentsConfirm"), detail: plan.name, body: t("plans.deleteInstallmentsBody"), action: t("common.delete") }))) return;
     if (future.length) mutate.mutate({ op: "deleteTransactions", ids: future.map((p) => p.id) });
     mutate.mutate({ op: "deletePlan", id: plan.id });
     toast(t("plans.deleted"));

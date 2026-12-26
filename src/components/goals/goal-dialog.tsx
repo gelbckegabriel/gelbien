@@ -1,8 +1,9 @@
 "use client";
 
-import { CalendarClock, CalendarOff, HandCoins, Landmark, Pause, StickyNote, Trophy } from "lucide-react";
+import { CalendarClock, CalendarOff, HandCoins, Landmark, Pause, StickyNote, Trash2, Trophy } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { BRAND } from "@/lib/brand";
 import { useMutate, useSaving } from "@/lib/data/hooks";
 import { CATEGORY_ICON_GROUPS } from "@/lib/defaults";
@@ -22,6 +23,7 @@ import { useEntryLayout } from "../entry/layout";
 import { PathAmount, type PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
+import { shredTicket, unshredTicket } from "../entry/shredder";
 import { TakenTile, Tile, TileRow, TILES } from "../entry/tiles";
 import { CoinSwitch, LILAC } from "../entry-switch";
 import { ACCOUNT_TYPE_ICON, ICONS } from "../icons";
@@ -188,10 +190,19 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   };
   const onSave = useSettled(strip, save);
 
-  const remove = () => {
-    if (!goal || !window.confirm(t("goals.f.deleteConfirm"))) return;
+  const remove = async () => {
+    if (!goal || !(await ask({ icon: Trash2, title: t("goals.f.deleteConfirm"), detail: goal.name, action: t("common.delete") }))) return;
     mutate.mutate({ op: "deleteGoal", id: goal.id });
-    toast(t("goals.deleted"), { action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertGoal", goal }) } });
+    toast(t("goals.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          mutate.mutate({ op: "upsertGoal", goal });
+          unshredTicket(goal.id);
+        },
+      },
+    });
+    shredTicket();
     onClose();
   };
 

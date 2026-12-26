@@ -11,6 +11,7 @@ import { CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Badge, fitFont, MoneyText } from "../ui/misc";
+import { GoalCheer } from "./cheer";
 
 /** "in 14 months" / "in ~4.5 years" / "not reachable at this pace" */
 export function durationText(t: TFn, f: Formatters, months: number | null): string {
@@ -93,7 +94,7 @@ export function GoalCard({ goal, plan, onEdit, onSimulate, onAddMoney, index }: 
           : t("goals.card.waiting");
 
   return (
-    <Card className={cn("flex flex-col p-0", paused && "opacity-70")}>
+    <Card data-home={goal.id} className={cn("flex flex-col p-0", paused && "opacity-70")}>
       {/* the whole card opens the goal; its buttons sit above this one */}
       <button onClick={onEdit} aria-label={`${t("goals.edit")}: ${goal.name}`} className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/50" />
       <div className="relative flex-1 overflow-hidden bg-white/[0.03]">
@@ -150,14 +151,17 @@ export function GoalCard({ goal, plan, onEdit, onSimulate, onAddMoney, index }: 
   );
 }
 
-/** A goal that's done: one gold line */
-export function GoalDone({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
+/** A goal that's done: one gold line. `onSeen`: it was only just reached, and its flag goes up first. */
+export function GoalDone({ goal, onEdit, onSeen }: { goal: Goal; onEdit: () => void; onSeen?: () => void }) {
   const { t, f } = useI18n();
   return (
-    <Card className="p-0">
+    <Card data-home={goal.id} className="p-0">
       <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-gold/25 bg-gold-soft" />
       <button onClick={onEdit} className="relative flex w-full items-center gap-3 rounded-[inherit] px-5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/50">
-        <CategoryIcon icon={goal.icon} color={goal.color} size="sm" />
+        <span className="relative shrink-0">
+          <CategoryIcon icon={goal.icon} color={goal.color} size="sm" />
+          {onSeen && <GoalCheer onSeen={onSeen} />}
+        </span>
         <span className="min-w-0 truncate text-sm font-medium text-ink">{goal.name}</span>
         <span className="tabular shrink-0 text-[13px] text-ink-3">{f.amount(goal.target)}</span>
         <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-gold-bright">

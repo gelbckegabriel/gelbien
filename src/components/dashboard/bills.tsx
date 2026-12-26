@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarClock, CalendarRange, Check, TrendingUp, X } from "lucide-react";
+import { CalendarClock, CalendarRange, Check, Trash2, TrendingUp, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
+import { ask } from "@/lib/ask";
 import { billTransaction, chargeKey, dueBills, priceRises, upcomingBills, type BillCharge, type LoggedCharge } from "@/lib/bills";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n, type Formatters } from "@/lib/i18n";
@@ -12,7 +13,7 @@ import { readLocalJson, writeLocal } from "@/lib/local";
 import { commitments } from "@/lib/plans";
 import type { Dataset, Mutation } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { addDays, cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
+import { addDays, cn, compare, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 import { CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
@@ -39,6 +40,47 @@ const useSkipped = create<{ keys: ReadonlySet<string>; skip: (key: string) => vo
   },
 }));
 
+// The charges logged a moment ago: their rows get the stamp, and one that would leave its list waits for it
+const STAMPED_MS = 1100;
+const useStamped = create<{ charges: readonly BillCharge[] }>(() => ({ charges: [] }));
+function stamp(charges: BillCharge[]) {
+  useStamped.setState((s) => ({ charges: [...s.charges, ...charges] }));
+  setTimeout(() => useStamped.setState((s) => ({ charges: s.charges.filter((c) => !charges.includes(c)) })), STAMPED_MS);
+}
+
+/** Whether this charge was logged a moment ago */
+export const useJustPaid = (charge: BillCharge | null | undefined) => {
+  const key = charge ? chargeKey(charge) : "";
+  return useStamped((s) => s.charges.some((c) => chargeKey(c) === key));
+};
+
+/** "Paid", stamped on the row of a bill that was just logged (the row is `relative`): down it comes, the row gives a little, and it fades. */
+export function PaidStamp({ charge, className }: { charge: BillCharge | null | undefined; className?: string }) {
+  const { t } = useI18n();
+  const on = useJustPaid(charge);
+  // logged together, they come down one after the other
+  const turn = useStamped((s) => (charge ? s.charges.findIndex((c) => chargeKey(c) === chargeKey(charge)) : -1));
+  const [delay, setDelay] = useState(0);
+  if (on && turn > 0 && delay !== Math.min(turn, 6) * 0.07) setDelay(Math.min(turn, 6) * 0.07);
+  return (
+    <AnimatePresence>
+      {on && (
+        <motion.span
+          aria-hidden
+          className={cn("paid-stamp", className)}
+          style={{ ["--stamp-delay" as string]: `${delay}s` }}
+          initial={{ opacity: 0, transform: "rotate(-17deg) scale(2.3)" }}
+          animate={{ opacity: [0, 1, 1], transform: ["rotate(-17deg) scale(2.3)", "rotate(-8deg) scale(0.92)", "rotate(-9deg) scale(1)"] }}
+          exit={{ opacity: 0, transition: { duration: 0.3 } }}
+          transition={{ duration: 0.26, times: [0, 0.62, 1], ease: ["easeIn", "easeOut"], delay }}
+        >
+          {t("bills.paid")}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  );
+}
+
 /** Charges skipped on this device */
 export const useSkippedBills = () => useSkipped((s) => s.keys);
 
@@ -52,6 +94,7 @@ export function useLogBills(ds: Dataset) {
   return (charges: BillCharge[], paidOn?: string, amounts?: ReadonlyMap<string, number>) => {
     const txs = charges.map((c) => billTransaction(c, ds, undefined, paidOn, amounts?.get(chargeKey(c))));
     mutate.mutate(txs.length > 1 ? { op: "addTransactions", txs } : { op: "addTransaction", tx: txs[0] });
+    stamp(charges);
     const total = f.money(round2(sum(txs, (x) => x.amount)));
     toast.success(txs.length > 1 ? t("bills.paidMany", { count: txs.length }) : t("bills.paidOne", { name: charges[0].sub.name }), {
       // the date too, when it isn't the charge date shown on the row
@@ -75,8 +118,8 @@ export const chargeAmount = (f: Pick<Formatters, "money">, sub: BillCharge["sub"
 export function useUnpayBill(ds: Dataset) {
   const { t, f } = useI18n();
   const mutate = useMutate();
-  return ({ sub, paid }: LoggedCharge) => {
-    if (!paid || !window.confirm(t("bills.unpayConfirm", { name: sub.name, amount: f.money(paid.amount), date: f.dateShort(paid.date) }))) return;
+  return async ({ sub, paid }: LoggedCharge) => {
+    if (!paid || !(await ask({ icon: Trash2, title: t("bills.unpayConfirm"), detail: `${f.money(paid.amount)} · ${sub.name} · ${f.dateShort(paid.date)}`, body: t("bills.unpayBody"), action: t("common.delete") }))) return;
     const parts = paid.group ? ds.transactions.filter((x) => x.group === paid.group) : [];
     let undo: Mutation;
     if (parts.length > 1) {
@@ -134,7 +177,11 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
   const skipKey = useSkipped((s) => s.skip);
   const [showAll, setShowAll] = useState(false);
   const today = todayISO();
-  const due = useMemo(() => dueBills(ds, today, skipped), [ds, today, skipped]);
+  const open = useMemo(() => dueBills(ds, today, skipped), [ds, today, skipped]);
+  // one just logged stays where it was until its stamp has been seen
+  const stamped = useStamped((s) => s.charges);
+  const isOpen = (c: BillCharge) => open.some((x) => chargeKey(x) === chargeKey(c));
+  const due = [...open, ...stamped.filter((c) => c.date <= today && !isOpen(c))].sort((a, b) => compare(a.date, b.date) || compare(a.sub.name, b.sub.name));
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   if (!due.length) return null;
 
@@ -149,7 +196,7 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
         subtitle={t("bills.due.subtitle")}
         action={
           due.length > 1 ? (
-            <Button size="sm" variant="outline" onClick={() => pay(due)}>
+            <Button size="sm" variant="outline" disabled={!open.length} onClick={() => pay(open)}>
               <Check className="h-4 w-4" /> {t("bills.payAll")}
             </Button>
           ) : undefined
@@ -161,7 +208,7 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
           {visible.map((c) => {
             const cat = cats.get(c.sub.category);
             return (
-              <motion.li key={chargeKey(c)} layout exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} className="flex items-center gap-3 px-1 py-2.5 lg:rounded-xl lg:border lg:border-line lg:bg-surface-2/40 lg:px-3 lg:py-2">
+              <motion.li key={chargeKey(c)} layout exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} className="relative flex items-center gap-3 px-1 py-2.5 lg:rounded-xl lg:border lg:border-line lg:bg-surface-2/40 lg:px-3 lg:py-2">
                 <CategoryIcon icon={cat?.icon ?? "Repeat"} color={cat?.color ?? "#6f7fe0"} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-ink">{c.sub.name}</span>
@@ -171,12 +218,14 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
                     {c.sub.subcategory && ` · ${c.sub.subcategory}`}
                   </span>
                 </span>
-                <button onClick={() => skip(c)} className="rounded-lg p-2 text-ink-3 hover:bg-white/5 hover:text-ink" aria-label={t("bills.skip", { name: c.sub.name })} title={t("bills.skip", { name: c.sub.name })}>
+                <button onClick={() => skip(c)} disabled={!isOpen(c)} className="rounded-lg p-2 disabled:invisible text-ink-3 hover:bg-white/5 hover:text-ink" aria-label={t("bills.skip", { name: c.sub.name })} title={t("bills.skip", { name: c.sub.name })}>
                   <X className="h-4 w-4" />
                 </button>
-                <Button size="sm" variant="primary" onClick={() => pay([c])} className="px-3">
+                {/* the stamp comes down where the button was */}
+                <Button size="sm" variant="primary" disabled={!isOpen(c)} onClick={() => pay([c])} className="px-3 disabled:invisible">
                   <Check className="h-4 w-4" /> {t("bills.paid")}
                 </Button>
+                <PaidStamp charge={c} className="[--stamp-right:0.25rem] lg:[--stamp-right:0.75rem]" />
               </motion.li>
             );
           })}
@@ -218,7 +267,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
           {visible.map((c) => {
             const cat = cats.get(c.sub.category);
             return (
-              <li key={chargeKey(c)} className="flex max-h-16 flex-auto items-center gap-3 rounded-xl px-1 py-2">
+              <li key={chargeKey(c)} className="relative flex max-h-16 flex-auto items-center gap-3 rounded-xl px-1 py-2">
                 <span className="grid w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2/60 py-1 leading-none">
                   <span className="text-[15px] font-semibold text-ink">{dayOf(c.date)}</span>
                   <span className="mt-0.5 text-[10px] uppercase text-ink-3">{f.monthShort(monthOf(c.date))}</span>
@@ -236,6 +285,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
                 </span>
                 <span className={cn("tabular shrink-0 text-sm font-medium", c.paid ? "text-ink-3" : "text-ink")}>{chargeAmount(f, c.sub, c.paid)}</span>
                 <BillCheck ds={ds} charge={c} />
+                <PaidStamp charge={c} />
               </li>
             );
           })}

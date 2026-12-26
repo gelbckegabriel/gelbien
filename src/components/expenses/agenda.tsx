@@ -2,16 +2,18 @@
 
 import { Paperclip, Repeat, Split } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
-import { FOLD_AWAY, REVEAL } from "@/lib/motion";
+import { EASE_OUT, FOLD_AWAY, REVEAL } from "@/lib/motion";
 import type { Category, MoneyIn, Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
+import { isLanding, LANDS } from "../entry/tear-off";
+import { isSliding } from "../slide-over";
 
 const PAGE = 120;
 
@@ -86,6 +88,12 @@ export function Agenda({
     return out;
   };
 
+  /** The one thing on a day, when there's just one */
+  const onlyOn = (d: (typeof days)[number]) => {
+    const ids = [...d.ins.map((m) => m.id), ...purchases(d.items).map(homeOf)];
+    return ids.length === 1 ? ids[0] : undefined;
+  };
+
   const today = todayISO();
   // only said on the row when the days aren't down the side
   const dateOf = (date: string) => (!byAmount ? "" : allTime ? `${f.dateShort(date)}, ${date.slice(0, 4)}` : f.dateShort(date));
@@ -93,14 +101,14 @@ export function Agenda({
     <ul className="min-w-0 flex-1">
       <AnimatePresence initial={false}>
         {d.ins.map((m) => (
-          <motion.li key={m.id} exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} transition={REVEAL}>
+          <Line key={m.id} id={m.id}>
             <InRow m={m} date={dateOf(m.date)} />
-          </motion.li>
+          </Line>
         ))}
         {purchases(d.items).map((txs) => (
-          <motion.li key={txs.length > 1 ? txs[0].group : txs[0].id} exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }} transition={REVEAL}>
+          <Line key={homeOf(txs)} id={homeOf(txs)}>
             <ExpenseRow txs={txs} date={dateOf(txs[0].date)} category={categories.get(txs[0].category)} />
-          </motion.li>
+          </Line>
         ))}
       </AnimatePresence>
     </ul>
@@ -115,12 +123,11 @@ export function Agenda({
               {allTime && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
                 <h2 className={cn("pb-2 text-sm font-medium text-ink-2", i > 0 && "pt-7")}>{f.monthLong(monthOf(d.date))}</h2>
               )}
-              <motion.section
+              <Day
                 id={dayId(d.date)}
-                aria-label={f.dayLong(d.date)}
-                initial={{ opacity: 0, transform: "translateY(10px)" }}
-                animate={{ opacity: 1, transform: "none" }}
-                transition={{ delay: Math.min(i, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
+                label={f.dayLong(d.date)}
+                place={i}
+                only={onlyOn(d)}
                 className="flex scroll-mt-[calc(env(safe-area-inset-top)+4.5rem)] gap-4 border-t border-line py-2 lg:gap-6"
               >
                 {/* stays in view beside a long day */}
@@ -129,7 +136,7 @@ export function Agenda({
                   <span className="mt-1 block text-[11px] leading-none text-ink-3">{weekday(d.date, f.weekday)}</span>
                 </div>
                 {list(d)}
-              </motion.section>
+              </Day>
             </Fragment>
           ))}
       {left > 0 && (
@@ -140,6 +147,48 @@ export function Agenda({
         </div>
       )}
     </div>
+  );
+}
+
+/** What a purchase's row goes by: a split one's parts share it */
+const homeOf = (txs: Transaction[]) => (txs.length > 1 ? txs[0].group : txs[0].id);
+
+/** One just saved: its place opens at once, and what's on it shows as its ticket lands there (tearTicket) */
+const OPENS = { duration: 0.28, ease: EASE_OUT };
+const LANDING = { height: OPENS, paddingTop: OPENS, paddingBottom: OPENS, opacity: { delay: LANDS, duration: 0.25 } };
+
+function Line({ id, children }: { id: string; children: React.ReactNode }) {
+  const [lands] = useState(() => isLanding(id));
+  return (
+    <motion.li
+      data-home={id}
+      className={cn("rounded-xl", lands && "[overflow-y:clip]")}
+      initial={lands ? { opacity: 0, height: 0 } : undefined}
+      animate={lands ? { opacity: 1, height: "auto" } : undefined}
+      exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }}
+      transition={lands ? LANDING : REVEAL}
+    >
+      {children}
+    </motion.li>
+  );
+}
+
+/** A day of the list, coming in as the list does. One that's there for what was just saved (`only`) opens for it instead. */
+function Day({ id, label, place, only, className, children }: { id: string; label: string; /** how far down the list */ place: number; /** the one thing on it */ only?: string; className: string; children: React.ReactNode }) {
+  const [lands] = useState(() => !!only && isLanding(only));
+  const closed = { opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 };
+  return (
+    <motion.section
+      id={id}
+      aria-label={label}
+      // (another month slides in whole)
+      initial={lands ? closed : isSliding() ? false : { opacity: 0, transform: "translateY(10px)" }}
+      animate={lands ? { opacity: 1, height: "auto", paddingTop: 8, paddingBottom: 8 } : { opacity: 1, transform: "none" }}
+      transition={lands ? LANDING : { delay: Math.min(place, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
+      className={cn(className, lands && "[overflow-y:clip]")}
+    >
+      {children}
+    </motion.section>
   );
 }
 

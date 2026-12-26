@@ -93,7 +93,7 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
     );
 
   return (
-    <div>
+    <div data-ticket>
       <div className="ticket-edge @container rounded-t-[22px] bg-ticket px-[18px] pb-2 pt-4 text-center">
         {title}
         {chips && <div className="mt-2.5">{chips}</div>}
@@ -126,7 +126,7 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
 /** Larger screens: the ticket lying on its side, what's written on it and a stub to tear off */
 export function WideTicket({ stub, actions, children, paper, style }: { stub: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; /** the part that's written on, without the stub */ paper?: React.Ref<HTMLDivElement>; style?: React.CSSProperties }) {
   return (
-    <div className="flex min-h-[464px] short:min-h-[410px]" style={style}>
+    <div data-ticket className="flex min-h-[464px] short:min-h-[410px]" style={style}>
       <div ref={paper} className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
         {children}
       </div>

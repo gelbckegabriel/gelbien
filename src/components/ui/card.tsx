@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useIntroDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { isSliding } from "../slide-over";
 
 // Cards cascade onto every page, each rising into place. Each is drawn where it ends up, and the rise is laid
 // over it (Web Animations, filling backwards): an entrance that gets cut short — the page hidden while it runs
@@ -25,6 +26,8 @@ export function useRise<T extends HTMLElement>() {
     const el = ref.current;
     if (risen.current || !cascade || !el) return;
     risen.current = true;
+    // the other side of a coin slides in whole
+    if (isSliding()) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const late = performance.now() - cascade.started() > 400;
     const delay = late ? 0 : cascade.intro + RISE.gap * (1 + Math.min(cascade.next(), 10));

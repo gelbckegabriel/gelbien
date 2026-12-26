@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { AccountDialog } from "@/components/goals/account-dialog";
 import { AddMoneyDialog, CheckInDialog } from "@/components/goals/dialogs";
+import { useNewlyReached } from "@/components/goals/cheer";
 import { GoalCard, GoalDone } from "@/components/goals/goal-card";
 import { GoalDialog } from "@/components/goals/goal-dialog";
 import { AccountsCard, NetWorthCard } from "@/components/goals/overview";
@@ -68,6 +69,7 @@ function Goals() {
   const isDone = ({ goal, plan }: (typeof goals)[number]) => plan.achieved || goal.status === "achieved";
   const done = goals.filter(isDone);
   const underway = goals.filter((g) => !isDone(g));
+  const reached = useNewlyReached(done.map((g) => g.goal.id));
   const hasAccounts = ds.accounts.some((a) => !a.archived);
 
   return (
@@ -136,7 +138,7 @@ function Goals() {
               {done.length > 0 && (
                 <FillGrid className={underway.length > 0 ? "mt-4" : undefined}>
                   {done.map(({ goal }) => (
-                    <GoalDone key={goal.id} goal={goal} onEdit={() => open({ kind: "goal", goal })} />
+                    <GoalDone key={goal.id} goal={goal} onEdit={() => open({ kind: "goal", goal })} onSeen={reached.isNew(goal.id) ? () => reached.seen(goal.id) : undefined} />
                   ))}
                 </FillGrid>
               )}

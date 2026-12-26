@@ -10,6 +10,7 @@ import { FilterBar, FilterPanel, SearchBox, type FilterProps } from "@/component
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber, EmptyState, fitFont } from "@/components/ui/misc";
+import { slideMonth } from "@/components/slide-over";
 import { useDataset } from "@/lib/data/hooks";
 import { countPicked, dailyTotals, expenseList, listedMoneyIn, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
@@ -126,7 +127,7 @@ function Expenses() {
         <h1 className="sr-only">{t("exp.title")}</h1>
         {!wide && summary}
         {!allTime && !blank && (
-          <div className="pt-5 lg:pt-4">
+          <div data-by-month className="pt-5 lg:pt-4">
             <DayStrip month={month} totals={days} color={tint} onPick={sort === "date" ? goToDay : undefined} />
           </div>
         )}
@@ -135,7 +136,7 @@ function Expenses() {
             <FilterBar {...filters} query={query} onQuery={setQuery} count={rows.length} onClear={clearFilters} />
           </div>
         )}
-        <div className="pt-4">
+        <div data-by-month className="pt-4">
           {rows.length === 0 && ins.length === 0 ? (
             <EmptyState
               icon={<Search className="h-6 w-6" />}
@@ -153,7 +154,7 @@ function Expenses() {
                     </>
                   ) : (
                     <>
-                      <Button variant="ghost" onClick={() => useUi.getState().setMonth(addMonths(month, -1))}>
+                      <Button variant="ghost" onClick={() => slideMonth(() => useUi.getState().setMonth(addMonths(month, -1)), -1)}>
                         ← {f.monthShort(addMonths(month, -1))}
                       </Button>
                       <Button variant="primary" onClick={() => openExpense()}>

@@ -1,8 +1,9 @@
 "use client";
 
-import { CalendarDays, CalendarRange, Landmark, Percent, Scale, StickyNote, TrendingDown } from "lucide-react";
+import { CalendarDays, CalendarRange, Landmark, Percent, Scale, StickyNote, Trash2, TrendingDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { BRAND } from "@/lib/brand";
 import { useMutate, useSaving } from "@/lib/data/hooks";
 import { summarizeMonth } from "@/lib/finance";
@@ -26,6 +27,7 @@ import type { PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
 import { PillPanel, PillSelect } from "../entry/pills";
+import { shredTicket, unshredTicket } from "../entry/shredder";
 import { CoinSwitch, LILAC } from "../entry-switch";
 import { paymentOptions } from "../pickers";
 import { Calendar } from "../ui/calendar";
@@ -277,10 +279,19 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   };
   const onSave = useSettled(strip, save);
 
-  const remove = () => {
-    if (!plan || !window.confirm(t("plans.deleteConfirm"))) return;
+  const remove = async () => {
+    if (!plan || !(await ask({ icon: Trash2, title: t("plans.deleteConfirm"), detail: plan.name, body: t("plans.deleteBody"), action: t("common.delete") }))) return;
     mutate.mutate({ op: "deletePlan", id: plan.id });
-    toast(t("plans.deleted"), { action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertPlan", plan }) } });
+    toast(t("plans.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          mutate.mutate({ op: "upsertPlan", plan });
+          unshredTicket(plan.id);
+        },
+      },
+    });
+    shredTicket();
     onClose();
   };
 
@@ -598,7 +609,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
       actions={actions}
       saveLabel={isInst ? t("plans.saveInstallments", { n: parts }) : undefined}
     >
-      <div key={mode} data-entry className="animate-fade-in motion-reduce:animate-none" style={{ ["--entry-tint" as string]: tint }}>
+      <div key={mode} data-entry style={{ ["--entry-tint" as string]: tint }}>
         <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: isInst ? t("form.allCategories") : t("plans.kindLabel") }} />
         <PathTicket
           wide={wide}

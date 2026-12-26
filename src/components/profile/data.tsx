@@ -9,6 +9,7 @@ import { useSyncText } from "@/components/shell/outbox-sync";
 import { Button } from "@/components/ui/button";
 import { RiseSection, Section } from "@/components/ui/card";
 import { Collapse } from "@/components/ui/collapse";
+import { ask } from "@/lib/ask";
 import { toCsv } from "@/lib/csv";
 import { useDataset, useMode, useMutate, useRefresh } from "@/lib/data/hooks";
 import { clearDemo, resetDemo } from "@/lib/data/sources";
@@ -101,7 +102,7 @@ function Copies({ ds }: { ds: Dataset }) {
   const restore = async (file: File) => {
     try {
       const parsed = datasetSchema.parse(JSON.parse(await file.text()));
-      if (!window.confirm(t("prof.data.restoreConfirm"))) return;
+      if (!(await ask({ icon: RotateCcw, title: t("prof.data.restoreConfirm"), detail: file.name, body: t("prof.data.restoreBody"), action: t("prof.data.restoreDo") }))) return;
       mutate.mutate({ op: "replaceAll", data: parsed });
       toast.success(t("prof.data.importDone"));
     } catch (err) {

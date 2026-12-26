@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ExternalLink, LogOut, RefreshCw, Trash2, UserRound } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { errorReason, reasonForCode } from "@/lib/data/errors";
 import { useMode } from "@/lib/data/hooks";
 import { ApiError, outbox, signOut } from "@/lib/data/sources";
@@ -36,7 +37,7 @@ export function useSignOut() {
   return async () => {
     const user = session?.user?.sub;
     const waiting = user ? outbox.pending(user).length : 0;
-    if (waiting && !window.confirm(t(waiting === 1 ? "sync.signOutOne" : "sync.signOut", { n: waiting }))) return;
+    if (waiting && !(await ask({ icon: LogOut, title: t("sync.signOutConfirm"), body: t(waiting === 1 ? "sync.signOutOne" : "sync.signOut", { n: waiting }), action: t("prof.signOut") }))) return;
     if (mode === "google") await signOut().catch(() => undefined);
     if (user) outbox.forget(user);
     setDemo(false);

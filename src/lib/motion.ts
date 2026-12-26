@@ -92,6 +92,12 @@ export function holdInPlace(el: HTMLElement, ms = 600) {
   requestAnimationFrame(tick);
 }
 
+/**
+ * Resolves once what was just changed is on the screen. An animation begun before something heavy (a list drawn
+ * again, a big copy) loses its start on an iPhone: Safari's clock runs while the screen is still busy.
+ */
+export const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
 // ---- where the last tap happened, so a popup can unfold from the button that opened it ----
 
 let lastTap: { x: number; y: number; at: number } | null = null;

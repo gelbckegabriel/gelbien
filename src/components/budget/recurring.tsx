@@ -11,7 +11,7 @@ import { commitments, commitmentsIn, planAmountIn, type Commitments } from "@/li
 import type { Category, Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { addMonths, cn, currentMonth, sum, todayISO } from "@/lib/utils";
-import { BillCheck, chargeAmount, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
+import { BillCheck, chargeAmount, PaidStamp, useJustPaid, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
 import { CategoryIcon } from "../icons";
 import { usePlanDialog } from "../plans/plan-dialog";
 import { GuardedLink } from "../shell/unsaved";
@@ -119,7 +119,7 @@ function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dat
   const look = looks.get(sub.category);
   const color = look?.color ?? FALLBACK;
   return (
-    <li className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light({ onLight }, sub.id)}>
+    <li data-home={sub.id} className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light({ onLight }, sub.id)}>
       <span
         aria-hidden
         className="pointer-events-none absolute inset-0 rounded-2xl border border-line"
@@ -201,7 +201,8 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
   ].filter(Boolean);
   const off = sub.status === "paused" || sub.status === "cancelled";
   return (
-    <li className="flex flex-wrap items-center gap-x-1" {...light({ onLight }, sub.id)}>
+    <li data-home={sub.id} className="relative flex flex-wrap items-center gap-x-1 rounded-xl" {...light({ onLight }, sub.id)}>
+      <PaidStamp charge={charge} />
       <button
         type="button"
         onClick={() => open(sub)}
@@ -346,7 +347,7 @@ function Commitment({
           : null;
 
   return (
-    <li className={cn("flex flex-col overflow-hidden rounded-[17px] border border-line transition-colors", lit === plan.id && "border-line-strong")} {...light({ onLight }, plan.id)}>
+    <li data-home={plan.id} className={cn("flex flex-col overflow-hidden rounded-[17px] border border-line transition-colors", lit === plan.id && "border-line-strong")} {...light({ onLight }, plan.id)}>
       <button
         type="button"
         onClick={onOpen}
@@ -389,6 +390,7 @@ function Commitment({
 function Month({ m, color, current, loan, onPress }: { m: CommitmentMonth; color: string; current: boolean; loan: boolean; onPress: () => void }) {
   const { t, f } = useI18n();
   const name = f.monthShort(m.month);
+  const justPaid = useJustPaid(m.charge);
   if (m.state === "none")
     return (
       <li aria-hidden className="grid justify-items-center gap-1 text-[11.5px] text-ink-3/50">
@@ -410,6 +412,8 @@ function Month({ m, color, current, loan, onPress }: { m: CommitmentMonth; color
         !made && (m.state === "missed" ? "shadow-[inset_0_0_0_1.5px_var(--color-gold)] text-gold-bright" : "shadow-[inset_0_0_0_1.5px_#ffffff2b] text-ink-3"),
         current && "outline-[1.5px] outline-offset-2 outline-ink/80",
         pressable && "transition-[scale] duration-200 group-hover/month:scale-110 group-active/month:scale-95",
+        // too small for the stamp: it's pressed in
+        justPaid && "month-stamped",
       )}
       style={made ? { background: `color-mix(in srgb, ${color} 30%, var(--color-surface))`, color: `color-mix(in srgb, ${color} 70%, #fff)` } : undefined}
     >

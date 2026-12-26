@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Toaster } from "sonner";
 import { outbox } from "@/lib/data/sources";
 import { restoreCache } from "@/lib/data/upgrade";
+import { ConfirmBox } from "./shell/confirm-box";
 
 const WEEK = 1000 * 60 * 60 * 24 * 7;
 export const CACHE_KEY = "gelbien.cache";
@@ -59,6 +60,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     >
       <MotionConfig reducedMotion="user" transition={{ type: "spring", stiffness: 380, damping: 32 }}>
         {children}
+        <ConfirmBox />
       </MotionConfig>
       <Toaster
         theme="dark"

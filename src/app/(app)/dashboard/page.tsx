@@ -99,7 +99,7 @@ function Dashboard() {
       <DueBills ds={ds} className="mb-4" />
       {/* Every row is one grid row whose height comes from a "natural" block (text, lists, tiles);
           the cards beside it stretch to that height and their charts grow to fill it — no gaps. */}
-      <Stagger className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <Stagger data-by-month className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-12">
           <Hero s={s} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

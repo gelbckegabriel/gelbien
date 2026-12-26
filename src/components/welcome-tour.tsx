@@ -90,7 +90,7 @@ export function WelcomeTour() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target) || document.querySelector("[role=dialog]")) return;
+      if (isTypingTarget(e.target) || document.querySelector("[role=dialog], [role=alertdialog]")) return;
       const k = keys.current;
       if (e.key === "ArrowRight" && k.step < STEPS.length - 1) k.go(k.step + 1);
       else if (e.key === "ArrowLeft" && k.step > 0) k.go(k.step - 1);

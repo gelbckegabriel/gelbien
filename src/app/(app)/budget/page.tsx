@@ -2,6 +2,7 @@
 
 import { CalendarDays, SlidersHorizontal } from "lucide-react";
 import { Suspense, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { CategoryBars } from "@/components/budget/category-bars";
 import { MonthHead } from "@/components/budget/month-head";
@@ -10,6 +11,7 @@ import { Recurring } from "@/components/budget/recurring";
 import { useSkippedBills } from "@/components/dashboard/bills";
 import { CoinSwitch, LILAC } from "@/components/entry-switch";
 import { PageGate } from "@/components/shell/page-gate";
+import { slideOver } from "@/components/slide-over";
 import { Section, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -75,6 +77,8 @@ function Budget() {
     if (linked === "plan" || linked === "month") setSide(linked);
     if (window.location.hash === "#plans") showCommitments();
   });
+  // the save bar's place, outside what slides from side to side: it stays where it is
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const turn = (to: Side) => {
     setSide(to);
     // the other side starts at its top
@@ -98,12 +102,18 @@ function Budget() {
           />
         </div>
       </div>
-      <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={turn} />
+      {/* what the coin changes. It outlives the editor, which a save remounts as it slides. */}
+      <div className="relative">
+        <div data-sides data-by-month>
+          <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={(to) => void slideOver(() => turn(to), to === "plan" ? 1 : -1)} bar={bar} />
+        </div>
+      </div>
+      <div ref={setBar} />
     </>
   );
 }
 
-function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string; side: Side; onSide: (side: Side) => void }) {
+function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: string; side: Side; onSide: (side: Side) => void; /** where the save bar goes */ bar: HTMLElement | null }) {
   const { t, f } = useI18n();
   const mutate = useMutate();
   const initial = useMemo(() => draftFor(ds, month), [ds, month]);
@@ -168,58 +178,67 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
     onSide("month");
   };
 
-  if (side === "plan") {
-    const left = round2(net - planned);
+  const left = round2(net - planned);
+  const onPlan = side === "plan";
+  const saveBar =
+    bar &&
+    createPortal(
+      <SaveBar
+        show={dirty && !(onPlan && wide)}
+        label={
+          onPlan && net > 0 ? (
+            <>
+              <span className="block text-xs text-ink-3">{t(left < 0 ? "budget.plan.more" : "budget.plan.left")}</span>
+              <span className={left < 0 ? "tabular block text-lg font-semibold leading-tight tracking-tight text-bad" : "tabular block text-lg font-semibold leading-tight tracking-tight text-gold-bright"}>{f.amount(Math.abs(left))}</span>
+            </>
+          ) : (
+            t("budget.unsaved")
+          )
+        }
+        onSave={onPlan ? saveAndTurn : save}
+        onReset={reset}
+      />,
+      bar,
+    );
+
+  if (onPlan) {
     return (
-      // its own cascade each time the coin turns
-      <Stagger key="plan">
-        <Section title={t("budget.plan.title")} note={t("budget.plan.note")}>
-          <PlanTicket
-            ds={ds}
-            month={month}
-            draft={draft}
-            setDraft={setDraft}
-            categories={ordered}
-            spentBy={spentBy}
-            billsBy={billsBy}
-            committedBy={committedBy}
-            covered={cover.covered}
-            usual={usual}
-            planned={planned}
-            commitments={summary.commitments.planned}
-            order={order}
-            setOrder={setOrder}
-            custom={isOverride || hasIncomeOverride}
-            dirty={dirty}
-            onUseDefault={() => {
-              mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
-              toast.success(t("budget.saved"));
-            }}
-            onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(usual[c.name] ?? 0)])) }))}
-            onCopy={() => {
-              const prev = draftFor(ds, addMonths(month, -1));
-              setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));
-            }}
-            onSave={saveAndTurn}
-            onReset={reset}
-          />
-        </Section>
-        <SaveBar
-          show={dirty && !wide}
-          label={
-            net > 0 ? (
-              <>
-                <span className="block text-xs text-ink-3">{t(left < 0 ? "budget.plan.more" : "budget.plan.left")}</span>
-                <span className={left < 0 ? "tabular block text-lg font-semibold leading-tight tracking-tight text-bad" : "tabular block text-lg font-semibold leading-tight tracking-tight text-gold-bright"}>{f.amount(Math.abs(left))}</span>
-              </>
-            ) : (
-              t("budget.unsaved")
-            )
-          }
-          onSave={saveAndTurn}
-          onReset={reset}
-        />
-      </Stagger>
+      <>
+        <Stagger key="plan">
+          <Section title={t("budget.plan.title")} note={t("budget.plan.note")}>
+            <PlanTicket
+              ds={ds}
+              month={month}
+              draft={draft}
+              setDraft={setDraft}
+              categories={ordered}
+              spentBy={spentBy}
+              billsBy={billsBy}
+              committedBy={committedBy}
+              covered={cover.covered}
+              usual={usual}
+              planned={planned}
+              commitments={summary.commitments.planned}
+              order={order}
+              setOrder={setOrder}
+              custom={isOverride || hasIncomeOverride}
+              dirty={dirty}
+              onUseDefault={() => {
+                mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
+                toast.success(t("budget.saved"));
+              }}
+              onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(usual[c.name] ?? 0)])) }))}
+              onCopy={() => {
+                const prev = draftFor(ds, addMonths(month, -1));
+                setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));
+              }}
+              onSave={saveAndTurn}
+              onReset={reset}
+            />
+          </Section>
+        </Stagger>
+        {saveBar}
+      </>
     );
   }
 
@@ -235,36 +254,38 @@ function BudgetEditor({ ds, month, side, onSide }: { ds: Dataset; month: string;
   });
   const hasPlan = rows.look.length + rows.fine.length > 0;
   return (
-    <Stagger key="month">
-      <MonthHead
-        s={summary}
-        planned={planned}
-        net={net}
-        unplanned={round2(sum(rows.open, (r) => r.spent))}
-        committed={committed}
-        extra={summary.extra}
-        cover={cover}
-        paceByDay={expectedPace(ds, month, limits)}
-        onPlan={() => onSide("plan")}
-      />
-      {/* with no limits at all, the card above already offers to make a plan */}
-      <CategoryBars
-        ds={ds}
-        month={month}
-        rows={hasPlan ? rows : { ...rows, empty: [] }}
-        committedBy={committedBy}
-        sources={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))}
-        income={net}
-        past={summary.isPast}
-        onPlan={() => onSide("plan")}
-      />
-      {/* under the month: drawn once the page is up (see Deferred) */}
-      <div id="recurring" className="mt-10 scroll-mt-20 sm:mt-12">
-        <Deferred estimate={760}>
-          <Recurring ds={ds} month={month} />
-        </Deferred>
-      </div>
-      <SaveBar show={dirty} label={t("budget.unsaved")} onSave={save} onReset={reset} />
-    </Stagger>
+    <>
+      <Stagger key="month">
+        <MonthHead
+          s={summary}
+          planned={planned}
+          net={net}
+          unplanned={round2(sum(rows.open, (r) => r.spent))}
+          committed={committed}
+          extra={summary.extra}
+          cover={cover}
+          paceByDay={expectedPace(ds, month, limits)}
+          onPlan={() => onSide("plan")}
+        />
+        {/* with no limits at all, the card above already offers to make a plan */}
+        <CategoryBars
+          ds={ds}
+          month={month}
+          rows={hasPlan ? rows : { ...rows, empty: [] }}
+          committedBy={committedBy}
+          sources={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))}
+          income={net}
+          past={summary.isPast}
+          onPlan={() => onSide("plan")}
+        />
+        {/* under the month: drawn once the page is up (see Deferred) */}
+        <div id="recurring" className="mt-10 scroll-mt-20 sm:mt-12">
+          <Deferred estimate={760}>
+            <Recurring ds={ds} month={month} />
+          </Deferred>
+        </div>
+      </Stagger>
+      {saveBar}
+    </>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { Archive, CreditCard, History, PiggyBank, StickyNote } from "lucide-react";
+import { Archive, CreditCard, History, PiggyBank, StickyNote, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { useMutate, useSaving } from "@/lib/data/hooks";
 import { INSTITUTIONS } from "@/lib/defaults";
 import { accountAhead, accountHistory, checkInStatus, latestBalances } from "@/lib/goals";
@@ -22,6 +23,7 @@ import { useEntryLayout } from "../entry/layout";
 import type { PlanPath } from "../entry/path";
 import { PathTicket } from "../entry/path-ticket";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "../entry/picker";
+import { shredTicket } from "../entry/shredder";
 import { CoinSwitch } from "../entry-switch";
 import { ACCOUNT_TYPE_ICON, ICONS } from "../icons";
 import { Collapse } from "../ui/collapse";
@@ -127,7 +129,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
     // With balances from before today it's closed instead, like a category in use: deleting would take
     // its balances out of every past month's net worth. Once closed, deleting erases it for good.
     if (!account.archived && ds.balances.some((b) => b.accountId === account.id && b.date < todayISO())) {
-      if (!window.confirm(t("acc.closeInstead"))) return;
+      if (!(await ask({ icon: Archive, tone: "gold", title: t("acc.closeInstead"), detail: account.name, body: t("acc.closeBody"), action: t("acc.close") }))) return;
       const writes = [
         mutate.save({ op: "upsertAccount", account: { ...account, archived: true } }),
         mutate.save({ op: "saveBalances", balances: [{ accountId: account.id, date: todayISO(), balance: 0 }] }),
@@ -137,9 +139,10 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
       onClose();
       return;
     }
-    if (!window.confirm(t("acc.deleteConfirm"))) return;
+    if (!(await ask({ icon: Trash2, title: t("acc.deleteConfirm"), detail: account.name, body: t("acc.deleteBody"), action: t("common.delete") }))) return;
     mutate.mutate({ op: "deleteAccount", id: account.id });
     toast(t("acc.deleted"));
+    shredTicket();
     onClose();
   };
 

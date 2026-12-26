@@ -373,6 +373,256 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background: var(--color-ticket);
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / 18px 100%;
 }
+/* a receipt being read: a soft light going down it, over and over, dimming what it hasn't reached */
+.receipt-scan {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0b0a0859;
+}
+.receipt-scan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-bottom: 1.5px solid var(--color-gold-bright);
+  background: linear-gradient(transparent 35%, #f3d89459);
+  animation: receipt-scan 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+@keyframes receipt-scan {
+  from { transform: translateY(-101%); }
+  78%, 100% { transform: translateY(101%); }
+}
+/* a goal just reached (GoalCheer): its flag goes up on a gold tile over its icon, as sparks fly from behind it */
+.goal-flag {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 9px;
+  color: #1b1406;
+  background: linear-gradient(135deg, var(--color-gold-bright), var(--color-gold) 60%, var(--color-gold-deep));
+  animation: goal-tile 2600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.goal-flag svg {
+  transform-origin: 15% 100%;
+  animation: goal-raise 620ms cubic-bezier(0.3, 1.35, 0.5, 1) 160ms both, goal-wave 420ms ease-in-out 800ms 3 alternate;
+}
+.goal-spark {
+  position: absolute;
+  left: calc(50% - 2px);
+  top: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--color-gold-bright);
+  opacity: 0;
+  animation: goal-spark 760ms cubic-bezier(0.15, 0.8, 0.35, 1) 420ms;
+}
+@keyframes goal-tile {
+  0% { opacity: 0; transform: scale(0.6); }
+  9% { opacity: 1; transform: scale(1.32); }
+  20%, 88% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes goal-raise {
+  from { translate: 0 130%; }
+}
+@keyframes goal-wave {
+  to { transform: skewY(-9deg) scaleX(0.94); }
+}
+@keyframes goal-spark {
+  0% { opacity: 1; transform: rotate(var(--turn)) translateY(-8px) scale(1.2); }
+  60% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--turn)) translateY(calc(var(--far) * -1)) scale(0.4); }
+}
+/*
+ * "Paid", stamped on the row of a bill that was just logged (PaidStamp moves it): two rules around it, worn ink,
+ * and the row giving under it as it lands (0.62 of 260ms). A commitment's month is pressed in instead.
+ */
+.paid-stamp {
+  position: absolute;
+  z-index: 10;
+  top: calc(50% - 16px);
+  /* clear of the amount and the ✓ at the end of a row */
+  right: var(--stamp-right, 7.75rem);
+  height: 32px;
+  padding: 0 11px;
+  display: grid;
+  place-items: center;
+  border: 2px solid currentColor;
+  border-radius: 7px;
+  outline: 1px solid currentColor;
+  outline-offset: -5px;
+  color: var(--color-good);
+  background: color-mix(in srgb, var(--color-good) 12%, #131316e6);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  mask:
+    radial-gradient(circle 2.2px at 18% 30%, #0009 60%, #000) 0 0 / 100% 100%,
+    linear-gradient(#000 0 0);
+  mask-composite: intersect;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :has(> .paid-stamp) { animation: stamped 170ms ease-out calc(160ms + var(--stamp-delay, 0s)); }
+  .month-stamped { animation: month-stamped 300ms cubic-bezier(0.3, 0, 0.2, 1); }
+}
+@keyframes stamped {
+  35% { translate: 0 2.5px; }
+}
+@keyframes month-stamped {
+  from { scale: 1.9; opacity: 0; }
+  60% { scale: 0.88; opacity: 1; }
+}
+/*
+ * One side of a ticket making way for the other on the same paper (slide-over.ts): the bare paper under both, its
+ * foot slid up behind its top to be as long as it should, and the new colour running along its edge.
+ */
+.paper {
+  position: absolute;
+  z-index: -1;
+  overflow: clip;
+  border-radius: 22px 22px 0 0;
+  pointer-events: none;
+}
+.paper-sheet {
+  background: var(--color-ticket);
+  border-radius: 0 0 22px 22px;
+}
+.paper-sheet--teeth {
+  border-radius: 0;
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 8px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / 18px 9px repeat-x;
+}
+.paper-edge {
+  position: absolute;
+  height: 25px;
+  border-top: 3px solid;
+  border-radius: 22px 22px 0 0;
+  pointer-events: none;
+}
+[data-on-paper] .tear-h {
+  mask: none;
+  background:
+    radial-gradient(circle 9px at 0 50%, var(--color-bg) 96%, #0000),
+    radial-gradient(circle 9px at 100% 50%, var(--color-bg) 96%, #0000),
+    linear-gradient(90deg, #ffffff2e 55%, transparent 0) 16px 50% / 9px 1.5px repeat-x,
+    var(--color-ticket);
+}
+[data-on-paper] .tear-v {
+  mask: none;
+  border-top-color: transparent;
+  background:
+    radial-gradient(circle 12px at 50% 0, var(--color-bg) 96%, #0000) border-box,
+    radial-gradient(circle 12px at 50% 100%, var(--color-bg) 96%, #0000) border-box,
+    linear-gradient(#ffffff2e 55%, transparent 0) 50% 0 / 1.5px 9px repeat-y,
+    var(--color-ticket);
+}
+/* its colour arrives along the edge instead */
+[data-on-paper="new"] .ticket-edge {
+  border-top-color: transparent;
+  transition: none;
+}
+/*
+ * A deleted ticket going through the shredder (entry/shredder.ts moves it): over the slot the ticket, cut off at
+ * it; under it, its strips. Clipped with `clip`, not `hidden`: a box that could scroll would shift what's sticky.
+ */
+.over-app {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: clip;
+  pointer-events: none;
+}
+.over-app > *,
+.shred-over,
+.shred-whole,
+.shred-strip {
+  position: absolute;
+}
+.shred-whole,
+.shred-paper > * {
+  transform-origin: 0 0;
+}
+.shred-shade {
+  inset: 0;
+}
+.shred-dark {
+  height: 100%;
+  background: #09090bb8;
+}
+.shred-over,
+.shred-under {
+  inset-inline: 0;
+  overflow: clip;
+}
+.shred-under {
+  bottom: 0;
+}
+.shred-strip {
+  top: 0;
+  transform-origin: 50% 0;
+}
+.shred-paper {
+  position: relative;
+  overflow: clip;
+}
+/* its cut edges, catching the light on one side */
+.shred-paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #ffffff24 1px, transparent 1px, transparent 55%, #00000059);
+}
+.shred-slot {
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: linear-gradient(var(--color-gold-bright), var(--color-gold) 30%, var(--color-gold-deep));
+  box-shadow: 0 0 22px 1px #d9b45f59, 0 10px 14px -2px #000000b3;
+}
+/* a ticket torn off into its list (entry/tear-off.ts): its two parts, and what showed of them while the form held them */
+.torn,
+.torn-view {
+  position: absolute;
+}
+.torn {
+  overflow: clip;
+  transform-origin: 0 0;
+}
+.torn > * {
+  transform-origin: 0 0;
+}
+.torn-view {
+  inset-inline: 0;
+  top: 0;
+}
+.torn-view--cut {
+  overflow: clip;
+}
+/* a copy (copyOf) holds still: nothing arrives or fades in again */
+[data-copy],
+[data-copy] * {
+  animation: none !important;
+  transition: none !important;
+}
+.over-app .sticky {
+  position: relative;
+}
+/* phones: its page just fades from under it, no curtain */
+[data-lifted] :is(.sheet-half, .sheet-coin).sheet-run-close {
+  animation: none;
+}
+[data-lifted] .sheet-page-close {
+  animation: shade-out 200ms ease-out both;
+}
 /* the categories to swipe through on a phone: whichever stops in the middle is picked */
 .entry-strip {
   overflow-x: auto;
@@ -412,9 +662,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 @keyframes shade-out {
   to { opacity: 0; }
 }
+/* a question (AskBox): up from the bottom of a phone, popping up in the middle of anything larger */
+.ask[data-state="open"] { animation: ask-up 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ask[data-state="closed"] { animation: ask-down 200ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+@media (min-width: 640px) {
+  .ask[data-state="open"] { animation: ask-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .ask[data-state="closed"] { animation: ask-out 140ms ease-in forwards; }
+}
+@keyframes ask-up {
+  from { transform: translateY(calc(100% + 4rem)); }
+}
+@keyframes ask-down {
+  to { transform: translateY(calc(100% + 4rem)); }
+}
+@keyframes ask-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+}
+@keyframes ask-out {
+  to { opacity: 0; transform: scale(0.97); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .drawer[data-state="open"] { animation-name: shade-in; }
-  .drawer[data-state="closed"] { animation-name: shade-out; }
+  :is(.drawer, .ask)[data-state="open"] { animation-name: shade-in; }
+  :is(.drawer, .ask)[data-state="closed"] { animation-name: shade-out; }
 }
 /* one element arriving on its own, like a .rise-in child */
 .rise-once {

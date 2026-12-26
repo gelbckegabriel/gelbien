@@ -1,8 +1,9 @@
 "use client";
 
-import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, TrendingUpDown } from "lucide-react";
+import { Ban, Check, Gift, Pause, Receipt, Repeat, StickyNote, Trash2, TrendingUpDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { billPayments, withCycle, yearAhead, type YearAhead } from "@/lib/bills";
 import { BRAND } from "@/lib/brand";
 import { useDataset, useMutate, useSaving } from "@/lib/data/hooks";
@@ -19,6 +20,7 @@ import { Detail, Extras, type Extra } from "./entry/extras";
 import { useEntryLayout } from "./entry/layout";
 import { AllPicksButton, Picker, useSettled, type StripHandle } from "./entry/picker";
 import { PillPanel, PillSelect } from "./entry/pills";
+import { shredTicket, unshredTicket } from "./entry/shredder";
 import { Ticket } from "./entry/ticket";
 import { CoinSwitch, LILAC } from "./entry-switch";
 import { paymentOptions, priorityOptions } from "./pickers";
@@ -111,10 +113,19 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
   };
   const onSave = useSettled(strip, save);
 
-  const remove = () => {
-    if (!editing) return;
+  const remove = async () => {
+    if (!editing || !(await ask({ icon: Trash2, title: t("budget.subs.deleteConfirm"), detail: `${f.money(editing.amount)} · ${editing.name}`, body: t("plans.deleteBody"), action: t("common.delete") }))) return;
     mutate.mutate({ op: "deleteSubscription", id: editing.id });
-    toast(t("budget.subs.deleted"), { action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertSubscription", sub: editing }) } });
+    toast(t("budget.subs.deleted"), {
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          mutate.mutate({ op: "upsertSubscription", sub: editing });
+          unshredTicket(editing.id);
+        },
+      },
+    });
+    shredTicket();
     onClose();
   };
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { AlertTriangle, Ban, CalendarRange, Camera, Lock, Plus, Repeat, Split, StickyNote, Undo2 } from "lucide-react";
+import { AlertTriangle, Ban, CalendarRange, Camera, Lock, Plus, Repeat, Split, StickyNote, Trash2, Undo2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { looksLikeBill } from "@/lib/bill-match";
 import { billFromTransaction } from "@/lib/bills";
 import { useDataset, useMutate } from "@/lib/data/hooks";
@@ -24,9 +26,12 @@ import { Detail, Extras, type Extra } from "./entry/extras";
 import { useEntryLayout } from "./entry/layout";
 import { MoneyInTicket } from "./entry/money-in";
 import { AllPicksButton, PickRow, PickStrip, useSettled, type PickItem, type StripHandle } from "./entry/picker";
+import { readIn } from "./entry/read-in";
 import { AddReceipt, ReceiptCard } from "./entry/receipt";
 import { RefundOf } from "./entry/refund-of";
+import { shredTicket, unshredTicket } from "./entry/shredder";
 import { SplitParts } from "./entry/split-parts";
+import { tearTicket } from "./entry/tear-off";
 import { NO_TINT, Ticket } from "./entry/ticket";
 import { reopenAfterFailure, useMoneyIn } from "./entry/use-money-in";
 import { useReceipt } from "./entry/use-receipt";
@@ -268,9 +273,13 @@ function ExpenseForm({
     onAttached: () => top.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
     onRead: (read) => {
       const { patch, uncertain } = fromReceipt(ds, read, touched.current);
-      set(patch, false);
-      setAiFields(new Set(Object.keys(patch)));
-      setUncertain(new Set(uncertain));
+      // drawn at once, so that nothing shows before its turn
+      flushSync(() => {
+        set(patch, false);
+        setAiFields(new Set(Object.keys(patch)));
+        setUncertain(new Set(uncertain));
+      });
+      readIn(top.current);
       return Object.keys(patch).length;
     },
   });
@@ -292,7 +301,7 @@ function ExpenseForm({
     return null;
   };
 
-  /** The plan, and one expense per month ("Laptop · 3/12"), each in its own month's budget */
+  /** The plan, and one expense per month ("Laptop · 3/12"), each in its own month's budget. Gives back the first one's id. */
   const saveInstallments = (tx: Transaction) => {
     const { category, subcategory, merchant, payment } = tx;
     const plan = installmentPlan(installments, { amount: tx.amount, date: tx.date, name: tx.description || merchant || category, category, subcategory, merchant, payment }, uid("plan"), tx.updatedAt);
@@ -310,6 +319,7 @@ function ExpenseForm({
         },
       },
     });
+    return txs[0].id;
   };
 
   const saveExpense = (base: Transaction, value: number) => {
@@ -339,15 +349,20 @@ function ExpenseForm({
         },
       },
     });
+    return isSplit ? txs[0].group : txs[0].id;
   };
 
   const save = async (another: boolean) => {
+    // what its row in the list goes by
+    let saved: string | null;
     if (inMode) {
-      if (!moneyIn.save()) return;
+      saved = moneyIn.save();
+      if (!saved) return;
     } else {
       const value = checked();
       if (value === null) return;
-      setSaving(true);
+      // only a receipt takes a moment
+      if (receipt.receipt) setSaving(true);
       const receiptUrl = (await receipt.upload(`${form.date} ${form.merchant || form.description || "receipt"}`.trim())) ?? form.receiptUrl;
       const now = new Date().toISOString();
       const base: Transaction = {
@@ -370,29 +385,41 @@ function ExpenseForm({
         billId: "",
         prices: keptPrices(loadedPrices(value)),
       };
-      if (canInstall && installments.on) saveInstallments(base);
-      else saveExpense(base, value);
+      saved = canInstall && installments.on ? saveInstallments(base) : saveExpense(base, value);
       setSaving(false);
     }
-    if (another) onAnother(inMode);
-    else onClose();
+    if (another) return onAnother(inMode);
+    // something new: its ticket goes to the list
+    if (!editing && !editingIn) tearTicket(saved);
+    onClose();
   };
   const onSave = useSettled(strip, save);
 
-  const remove = () => {
+  const remove = async () => {
     if (inMode) {
-      if (moneyIn.remove()) onClose();
+      if (!(await moneyIn.remove())) return;
+      shredTicket();
+      onClose();
       return;
     }
-    if (!editing || !window.confirm(t("form.deleteConfirm"))) return;
+    if (!editing) return;
+    const what = loaded ? `${f.money(round2(sum(loaded, (x) => x.amount)))} · ${t("split.nParts", { n: loaded.length })}` : `${f.money(editing.amount)} · ${editing.description || editing.category}`;
+    if (!(await ask({ icon: Trash2, title: t("form.deleteConfirm"), detail: what, action: t("common.delete") }))) return;
     const [change, undo]: [Mutation, Mutation] = loaded
       ? [{ op: "deleteTransactionGroup", group: loaded[0].group }, { op: "saveTransactionGroup", group: loaded[0].group, txs: loaded }]
       : [{ op: "deleteTransaction", id: editing.id }, { op: "addTransaction", tx: editing }];
     mutate.mutate(change);
     toast(t("exp.deleted"), {
-      description: loaded ? `${f.money(round2(sum(loaded, (x) => x.amount)))} · ${t("split.nParts", { n: loaded.length })}` : `${f.money(editing.amount)} · ${editing.description || editing.category}`,
-      action: { label: t("common.undo"), onClick: () => mutate.mutate(undo) },
+      description: what,
+      action: {
+        label: t("common.undo"),
+        onClick: () => {
+          mutate.mutate(undo);
+          unshredTicket(loaded ? loaded[0].group : editing.id);
+        },
+      },
     });
+    shredTicket();
     onClose();
   };
 
@@ -407,7 +434,7 @@ function ExpenseForm({
 
   /** Beside a field: the AI filled it in, or wasn't sure */
   const flag = (field: keyof FormState) =>
-    uncertain.has(field) ? <AlertTriangle className="h-3 w-3 text-warn" /> : aiFields.has(field) ? <span className="rounded bg-gold-soft px-1.5 text-[10px] font-semibold leading-4 text-gold-bright">{t("form.receipt.aiTag")}</span> : null;
+    uncertain.has(field) ? <AlertTriangle data-read className="h-3 w-3 text-warn" /> : aiFields.has(field) ? <span data-read className="rounded bg-gold-soft px-1.5 text-[10px] font-semibold leading-4 text-gold-bright">{t("form.receipt.aiTag")}</span> : null;
 
   // a new one starts on a blank place, so nothing is saved under a category nobody picked
   const [blank] = useState(() => !form.category);
@@ -504,7 +531,7 @@ function ExpenseForm({
       actions={actions}
     >
       {inMode ? (
-        <div key="in" className="animate-fade-in motion-reduce:animate-none">
+        <div key="in">
           <MoneyInTicket
             ds={ds}
             value={moneyIn.value}
@@ -520,7 +547,7 @@ function ExpenseForm({
           />
         </div>
       ) : (
-        <div key="expense" ref={top} data-entry className="animate-fade-in motion-reduce:animate-none" style={{ ["--entry-tint" as string]: currentCat?.color ?? NO_TINT }}>
+        <div key="expense" ref={top} data-entry style={{ ["--entry-tint" as string]: currentCat?.color ?? NO_TINT }}>
           {!wide && (
             <Collapse show={!!receiptCard}>
               <div className="pb-3">{receiptCard}</div>
@@ -551,7 +578,7 @@ function ExpenseForm({
                 : undefined
             }
             amount={
-              <div className={cn("flex items-center gap-3", !wide && "justify-center")}>
+              <div data-field className={cn("flex items-center gap-3 rounded-xl", !wide && "justify-center")}>
                 <AmountField
                   ref={amountRef}
                   id="amount"
