@@ -159,7 +159,7 @@ export function Tear() {
 export function SaveButton({ green, saving, disabled, onClick, className, children }: { green?: boolean; saving?: boolean; disabled?: boolean; onClick: () => void; className?: string; /** instead of "Save" */ children?: React.ReactNode }) {
   const { t } = useI18n();
   return (
-    <Button variant="primary" size="lg" onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
+    <Button variant="primary" size="lg" data-stands onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
       {green !== undefined && <span aria-hidden className={cn("mint-fill absolute inset-0 transition-opacity duration-500", !green && "opacity-0")} />}
       <span className="relative">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : (children ?? t("common.save"))}</span>
     </Button>

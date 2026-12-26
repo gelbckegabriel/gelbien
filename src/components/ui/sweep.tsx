@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { SWEEP } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { isSliding } from "../slide-over";
 
 /**
  * What fills a bar, uncovered in one go from its left edge to its end: however many colours it has, the next
@@ -26,7 +27,8 @@ export function Sweep({
 }) {
   const reduce = useReducedMotion();
   const slide = (from: string) => ({
-    initial: reduce ? (false as const) : { transform: `translateX(${from})` },
+    // (the other side of a coin is simply there: the dust does the arriving)
+    initial: reduce || isSliding() ? (false as const) : { transform: `translateX(${from})` },
     animate: { transform: "translateX(0%)" },
     transition: { ...SWEEP, delay },
   });

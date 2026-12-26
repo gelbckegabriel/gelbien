@@ -176,7 +176,7 @@ function GlobalReceiptCapture() {
 function PublicShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   return (
-    <div className="relative min-h-dvh">
+    <div data-screen className="relative min-h-dvh">
       <div className="app-aura" />
       <header className="sticky top-0 z-20 border-b border-line/60 bg-bg/70 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
@@ -224,7 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const inApp = shell === "app";
   const ready = inApp && !!ds.data;
   return (
-    <div className="relative min-h-dvh">
+    <div data-screen className="relative min-h-dvh">
       {inApp && (
         <>
           <div className="app-aura" />

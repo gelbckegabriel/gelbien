@@ -389,5 +389,5 @@ export function PickAll({ items, value, onPick, label, phone, align, custom, chi
 
 /** The little arrow the ticket hangs from */
 function Pointer({ className }: { className?: string }) {
-  return <span aria-hidden className={cn("block h-0 w-0 border-x-[10px] border-b-[10px] border-x-transparent border-b-[var(--entry-tint)] transition-colors duration-200", className)} />;
+  return <span aria-hidden data-stands className={cn("block h-0 w-0 border-x-[10px] border-b-[10px] border-x-transparent border-b-[var(--entry-tint)] transition-colors duration-200", className)} />;
 }

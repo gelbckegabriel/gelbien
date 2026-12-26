@@ -67,7 +67,7 @@ export function CoinSwitch<T extends string>({ sides, value, onChange, label }: 
   }, [value, reduce]);
 
   const pick = (v: T) => {
-    if (v !== value) void slideOver(() => onChange(v), v === second.value ? 1 : -1, coin.current);
+    if (v !== value) slideOver(() => onChange(v), coin.current);
   };
 
   const side = ({ value: v, label }: CoinSide<T>) => (

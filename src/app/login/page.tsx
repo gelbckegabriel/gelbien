@@ -111,7 +111,7 @@ function LoginInner() {
   if (!hydrated) return null;
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
+    <div data-screen className="relative min-h-dvh overflow-hidden">
       <div className="app-aura" />
       <div className="relative z-10 mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-4 py-10 sm:px-8 lg:grid-cols-2 lg:gap-16">
         <div className="order-2 hidden lg:order-1 lg:block">

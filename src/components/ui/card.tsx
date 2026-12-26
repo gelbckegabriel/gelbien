@@ -26,7 +26,7 @@ export function useRise<T extends HTMLElement>() {
     const el = ref.current;
     if (risen.current || !cascade || !el) return;
     risen.current = true;
-    // the other side of a coin slides in whole
+    // the other side of a coin is simply there: the dust does the arriving
     if (isSliding()) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const late = performance.now() - cascade.started() > 400;

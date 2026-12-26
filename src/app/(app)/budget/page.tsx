@@ -77,7 +77,7 @@ function Budget() {
     if (linked === "plan" || linked === "month") setSide(linked);
     if (window.location.hash === "#plans") showCommitments();
   });
-  // the save bar's place, outside what slides from side to side: it stays where it is
+  // the save bar's place, outside what changes from side to side: it stays where it is
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const turn = (to: Side) => {
     setSide(to);
@@ -102,10 +102,10 @@ function Budget() {
           />
         </div>
       </div>
-      {/* what the coin changes. It outlives the editor, which a save remounts as it slides. */}
-      <div className="relative">
+      {/* what the coin changes. It outlives the editor, which a save remounts as it changes. */}
+      <div className="relative isolate">
         <div data-sides data-by-month>
-          <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={(to) => void slideOver(() => turn(to), to === "plan" ? 1 : -1)} bar={bar} />
+          <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={(to) => slideOver(() => turn(to))} bar={bar} />
         </div>
       </div>
       <div ref={setBar} />

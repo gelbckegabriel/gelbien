@@ -30,7 +30,7 @@ import { Card, PageHeader, Stagger } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/misc";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { GUIDE_SECTIONS, loadGuide, type GuideContent, type GuideSectionId } from "@/lib/i18n/guide";
+import { GUIDE_SECTIONS, guideIn, loadGuide, type GuideContent, type GuideSectionId } from "@/lib/i18n/guide";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +115,7 @@ function Guide() {
   const { data } = useDataset();
   const openTour = useUi((s) => s.openTour);
   const [loaded, setLoaded] = useState<{ locale: string; guide: GuideContent } | null>(null);
-  const guide = loaded?.locale === locale ? loaded.guide : null;
+  const guide = guideIn(locale) ?? (loaded?.locale === locale ? loaded.guide : null);
   const active = useActiveSection(!!guide);
   // Readable before signing in (linked from the login page): no data, no links into the app
   const signedIn = mode === "google" || mode === "demo";

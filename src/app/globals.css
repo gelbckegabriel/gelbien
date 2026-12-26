@@ -508,6 +508,38 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: 22px 22px 0 0;
   pointer-events: none;
 }
+/* between the paper and the words: what's the same on both sides; over them, the dust one turns into the other by */
+.paper-stands {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  pointer-events: none;
+}
+.dust-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.dust-layer--under,
+.ground {
+  z-index: -1;
+}
+/* a page's cards and bars, without a word or an icon */
+.ground,
+.ground * {
+  color: transparent !important;
+  text-decoration-color: transparent !important;
+}
+.ground ::placeholder {
+  color: transparent !important;
+}
+.ground svg:not([data-drawing]) {
+  visibility: hidden;
+}
+.ground text {
+  fill: transparent !important;
+}
 [data-on-paper] .tear-h {
   mask: none;
   background:

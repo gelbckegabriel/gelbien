@@ -29,7 +29,11 @@ export interface GuideSection {
 
 export type GuideContent = Record<GuideSectionId, GuideSection>;
 
+const read: Partial<Record<Locale, GuideContent>> = {};
+/** The guide in a language it was already loaded in */
+export const guideIn = (locale: Locale): GuideContent | undefined => read[locale];
+
 export async function loadGuide(locale: Locale): Promise<GuideContent> {
   const mod = locale === "pt" ? await import("./pt") : locale === "fr" ? await import("./fr") : await import("./en");
-  return mod.default;
+  return (read[locale] = mod.default);
 }

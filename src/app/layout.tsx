@@ -72,7 +72,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: introScript }} />
       </head>
-      <body className="min-h-full">
+      <body className="isolate min-h-full">
         <Intro />
         <Providers>{children}</Providers>
       </body>

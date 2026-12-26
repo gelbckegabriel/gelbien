@@ -4,12 +4,15 @@ import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
-import { useDataset, useMutate } from "@/lib/data/hooks";
+import { useLatestDataset, useMutate } from "@/lib/data/hooks";
 import { hasBuiltInTranslations, paymentTranslations } from "@/lib/defaults";
 import { LOCALES, translate, useI18n, usePrefs } from "@/lib/i18n";
+import { loadGuide } from "@/lib/i18n/guide";
+import { painted } from "@/lib/motion";
 import type { Locale } from "@/lib/types";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
+import { reword } from "../slide-over";
 import { LIST, LIST_ROW } from "../ui/select";
 
 export const LANGUAGES = Object.keys(LOCALES) as Locale[];
@@ -58,17 +61,29 @@ export function Flag({ locale, className, tone }: { locale: Locale; className?: 
   );
 }
 
+/** The screen's words turn into the other language's (reword). The guide's are a file of their own, fetched first when it's what's open. */
+async function speak(l: Locale) {
+  if (l === usePrefs.getState().locale) return;
+  if (window.location.pathname === "/guide") await loadGuide(l).catch(() => null);
+  // the menu it was picked from closes first: drawing every word again takes a moment on a phone
+  await painted();
+  await reword(() => usePrefs.getState().setLocale(l));
+}
+
 /**
  * Changes the language here and in the sheet, so every device follows. Built-in categories and payment
  * methods stay in the language the sheet was created in: it offers to switch them too.
  */
 export function useChangeLanguage() {
-  const ds = useDataset().data;
+  const latest = useLatestDataset();
   const mutate = useMutate();
   const router = useRouter();
-  const setLocale = usePrefs((s) => s.setLocale);
-  return (l: Locale) => {
-    setLocale(l);
+  return async (l: Locale) => {
+    // saved once the words have settled: it draws the page once more
+    await speak(l);
+    // another one was picked meanwhile: that's the one to save
+    if (usePrefs.getState().locale !== l) return;
+    const ds = latest();
     if (!ds || l === ds.settings.locale) return;
     mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, locale: l } });
     if (!hasBuiltInTranslations(ds.categories, l) && !paymentTranslations(ds.settings.paymentMethods, l).length) return;
@@ -102,7 +117,7 @@ export function LanguageMenu() {
           collisionPadding={12}
           className={cn(LIST, "z-50 w-56 origin-[var(--radix-dropdown-menu-content-transform-origin)] p-1.5")}
         >
-          <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => change(l as Locale)} className="rise-list">
+          <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => void change(l as Locale)} className="rise-list">
             {LANGUAGES.map((l) => (
               <DropdownMenu.RadioItem
                 key={l}
@@ -129,7 +144,7 @@ export function LanguageRow({ icon }: { icon: React.ReactNode }) {
   const { t, locale } = useI18n();
   const change = useChangeLanguage();
   return (
-    <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => change(l as Locale)} className="flex items-center gap-3 py-1 pl-2.5 pr-1 text-[15px] text-ink">
+    <DropdownMenu.RadioGroup value={locale} onValueChange={(l) => void change(l as Locale)} className="flex items-center gap-3 py-1 pl-2.5 pr-1 text-[15px] text-ink">
       {icon}
       <DropdownMenu.Label className="min-w-0 flex-1 truncate">{t("prof.language")}</DropdownMenu.Label>
       <span className="flex shrink-0 rounded-xl border border-line bg-surface-2/80 p-1">
@@ -152,11 +167,10 @@ export function LanguageRow({ icon }: { icon: React.ReactNode }) {
 /** Before signing in (the login page, the public guide): PT, EN, FR side by side */
 export function LanguageChips() {
   const { locale } = useI18n();
-  const setLocale = usePrefs((s) => s.setLocale);
   return (
     <div className="flex rounded-lg border border-line p-0.5">
       {LANGUAGES.map((l) => (
-        <button key={l} onClick={() => setLocale(l)} className={cn("rounded-md px-2 py-1 text-xs font-medium uppercase", l === locale ? "bg-gold-soft text-gold-bright" : "text-ink-3 hover:text-ink")}>
+        <button key={l} onClick={() => void speak(l)} className={cn("rounded-md px-2 py-1 text-xs font-medium uppercase", l === locale ? "bg-gold-soft text-gold-bright" : "text-ink-3 hover:text-ink")}>
           {l}
         </button>
       ))}

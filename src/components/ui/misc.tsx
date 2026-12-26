@@ -4,6 +4,7 @@ import { animate } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { BudgetStatus } from "@/lib/finance";
 import { clamp, cn, sum } from "@/lib/utils";
+import { isSliding } from "../slide-over";
 import { Sweep } from "./sweep";
 
 /** Counts up/down to `value` whenever it changes. */
@@ -56,8 +57,9 @@ export function AnimatedNumber({
   /** draw the cents smaller (MoneyText) */
   smallCents?: boolean;
 }) {
-  const from = useRef(0);
-  const [shown, setShown] = useState(0);
+  // counts up as the page arrives; on the other side of a coin it's there already
+  const [shown, setShown] = useState(() => (isSliding() ? value : 0));
+  const from = useRef(shown);
   useEffect(() => {
     // counting up to a whole amount, every step is whole too — no cents flickering in and out
     const whole = Math.round(value * 100) % 100 === 0;

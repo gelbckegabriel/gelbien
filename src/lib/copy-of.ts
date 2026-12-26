@@ -11,12 +11,10 @@ export function copyOf(el: HTMLElement): { copy: HTMLElement; settle: () => void
   copy.ariaHidden = "true";
   const typed = el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type=file]), textarea");
   copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type=file]), textarea").forEach((field, i) => (field.value = typed[i].value));
+  const copies = copy.querySelectorAll("*");
+  const scrolled = [...el.querySelectorAll("*")].flatMap((from, i) => (from.scrollTop || from.scrollLeft ? [{ to: copies[i], top: from.scrollTop, left: from.scrollLeft }] : []));
   const settle = () => {
-    const copies = copy.querySelectorAll<HTMLElement>("*");
-    el.querySelectorAll<HTMLElement>("*").forEach((from, i) => {
-      if (from.scrollTop) copies[i].scrollTop = from.scrollTop;
-      if (from.scrollLeft) copies[i].scrollLeft = from.scrollLeft;
-    });
+    for (const { to, top, left } of scrolled) Object.assign(to, { scrollTop: top, scrollLeft: left });
   };
   return { copy, settle };
 }

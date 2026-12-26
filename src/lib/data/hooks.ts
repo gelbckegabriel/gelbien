@@ -65,6 +65,13 @@ export function useDataset() {
   });
 }
 
+/** The data as it is when it's asked for: for what saves later than it was drawn (once something has finished moving) */
+export function useLatestDataset() {
+  const qc = useQueryClient();
+  const { key } = useSource();
+  return () => qc.getQueryData<Dataset>(key);
+}
+
 export interface MutateOptions {
   /**
    * The save failed: hand the user's edits back (reopen the form, restore the draft).
