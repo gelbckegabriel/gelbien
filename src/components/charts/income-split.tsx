@@ -1,16 +1,15 @@
 "use client";
 
-import { motion } from "motion/react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { incomeSplit, type IncomeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
 import type { Dataset, Priority } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 import { Segmented } from "../ui/form";
 import { MoneyText } from "../ui/misc";
+import { Sweep } from "../ui/sweep";
 import { ChartCard, DataTable, GOLD, PRIORITY_COLORS } from "./kit";
 
 const PARTS: Priority[] = ["essential", "important", "superfluous"];
@@ -125,10 +124,10 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
               </span>
             )}
           </div>
-          <div className="flex h-7 gap-[2px] overflow-hidden rounded-lg" role="img" aria-label={legend.map((s) => `${name(s.key)} ${f.pct1(s.value)}`).join(", ")}>
-            {shares(shown).map((s, i) =>
-              s.value > 0 ? <motion.span key={s.key} {...growX(i * 0.06, 90, 20)} className="h-full origin-left" style={{ width: `${s.value * 100}%`, background: s.color }} /> : null,
-            )}
+          <div className="h-7 overflow-hidden rounded-lg" role="img" aria-label={legend.map((s) => `${name(s.key)} ${f.pct1(s.value)}`).join(", ")}>
+            <Sweep className="h-full" contentClassName="flex gap-[2px]">
+              {shares(shown).map((s) => (s.value > 0 ? <span key={s.key} className="h-full" style={{ width: `${s.value * 100}%`, background: s.color }} /> : null))}
+            </Sweep>
           </div>
           {/* each part's share of the bar (the amounts are in the table, and on hover) */}
           <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">

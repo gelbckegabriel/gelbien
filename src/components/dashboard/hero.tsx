@@ -1,15 +1,16 @@
 "use client";
 
 import { CalendarDays, CircleAlert, CircleCheck, Receipt, TrendingUp, Wallet } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useId } from "react";
 import type { MonthForecast, MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
+import { SWEEP } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Card } from "../ui/card";
 import { AnimatedNumber, Badge, Delta, fitFont, MoneyText } from "../ui/misc";
+import { Sweep } from "../ui/sweep";
 
 /**
  * The budget as one capsule: spent (gold, red past the budget), the bills still due (hatched) and what's
@@ -31,6 +32,7 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
     { key: "over", width: over, className: "bg-bad" },
     { key: "due", width: due / scale, className: "gold-hatch" },
   ].filter((x) => x.width > 0);
+  const used = segments.reduce((a, x) => a + x.width, 0);
 
   return (
     <div
@@ -55,10 +57,15 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
         </>
       )}
       {cap < 1 && <span className="absolute -top-1 z-[1] h-[30px] w-0.5 -translate-x-1/2 rounded-full bg-bad" style={{ left: `${cap * 100}%` }} />}
-      <div className="flex h-[22px] gap-[3px] rounded-full border border-white/[0.06] bg-[#0b0b0e] p-[3px]">
-        {segments.map((x, i) => (
-          <motion.div key={x.key} className={cn("min-w-1 origin-left rounded-full", x.className)} style={{ width: `${x.width * 100}%` }} {...growX(0.1 + i * 0.12)} />
-        ))}
+      <div className="h-[22px] rounded-full border border-white/[0.06] bg-[#0b0b0e] p-[3px]">
+        {used > 0 && (
+          <Sweep delay={0.1} className="h-full min-w-min rounded-full transition-[width] duration-500 ease-out" contentClassName="flex gap-[3px]" style={{ width: `${used * 100}%` }}>
+            {/* another month: they make room for each other, a new one from nothing */}
+            {segments.map((x) => (
+              <span key={x.key} className={cn("min-w-1 rounded-full transition-[width] duration-500 ease-out starting:w-0!", x.className)} style={{ width: `${(x.width / used) * 100}%` }} />
+            ))}
+          </Sweep>
+        )}
       </div>
       {/* quarters of the budget, the last one where it ends */}
       <div className="relative mx-[3px] mt-1.5 h-3 text-[10px] text-ink-3/70">
@@ -96,10 +103,12 @@ const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad" } as c
 
 /**
  * The bar's budget as a donut, for a phone: spent from the top (amber when heading over, red once over),
- * then the bills still due, striped; the rest of the ring is what's free.
+ * then the bills still due, striped; the rest of the ring is what's free. Both are uncovered by one
+ * sweep around the ring (the mask), like the bar.
  */
 function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number; used: number; tone: keyof typeof TONE_TEXT | null }) {
   const { f } = useI18n();
+  const reduce = useReducedMotion();
   // unique per donut, and plain: they go in url(#…)
   const id = useId().replace(/[^\w-]/g, "");
   const r = 40;
@@ -124,37 +133,27 @@ function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number;
             <rect width="6" height="6" fill="#d9b45f22" />
             <rect width="2.5" height="6" fill="#d9b45f88" />
           </pattern>
+          {/* a little thicker than the ring, so its edges stay as they're drawn */}
+          <mask id={`${id}-sweep`} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <motion.circle
+              cx="50"
+              cy="50"
+              r={r}
+              fill="none"
+              stroke="#fff"
+              strokeWidth="14"
+              strokeDasharray={c}
+              initial={reduce ? false : { strokeDashoffset: c }}
+              animate={{ strokeDashoffset: c - spentLen - dueLen }}
+              transition={{ ...SWEEP, delay: 0.15 }}
+            />
+          </mask>
         </defs>
         <circle cx="50" cy="50" r={r} fill="none" stroke="#ffffff0f" strokeWidth="12" />
-        {dueLen > gap * 2 && (
-          <motion.circle
-            cx="50"
-            cy="50"
-            r={r}
-            fill="none"
-            stroke={`url(#${id}-hatch)`}
-            strokeWidth="12"
-            strokeDasharray={`${dueLen - gap * 2} ${c}`}
-            strokeDashoffset={-(spentLen + gap)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.5, duration: 0.4 }}
-          />
-        )}
-        {spentLen > 0 && (
-          <motion.circle
-            cx="50"
-            cy="50"
-            r={r}
-            fill="none"
-            stroke={stroke}
-            strokeWidth="12"
-            strokeDasharray={c}
-            initial={{ strokeDashoffset: c }}
-            animate={{ strokeDashoffset: c - spentLen }}
-            transition={{ type: "spring", stiffness: 60, damping: 18, delay: 0.15 }}
-          />
-        )}
+        <g mask={`url(#${id}-sweep)`} fill="none" strokeWidth="12" className="*:transition-[stroke-dasharray,stroke-dashoffset] *:duration-500 *:ease-out">
+          {dueLen > gap * 2 && <circle cx="50" cy="50" r={r} stroke={`url(#${id}-hatch)`} strokeDasharray={`${dueLen - gap * 2} ${c}`} strokeDashoffset={-(spentLen + gap)} />}
+          {spentLen > 0 && <circle cx="50" cy="50" r={r} stroke={stroke} strokeDasharray={`${spentLen} ${c}`} />}
+        </g>
       </svg>
       <div className="absolute inset-0 grid place-items-center">
         <AnimatedNumber value={used} format={f.pct} className={cn("text-lg font-semibold", tone === "bad" || tone === "warn" ? TONE_TEXT[tone] : "text-ink")} />

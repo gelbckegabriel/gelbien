@@ -1,8 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
-import { growX } from "@/lib/motion";
-import { cn } from "@/lib/utils";
+import { Sweep } from "../ui/sweep";
 
 const mix = (color: string, share: number) => `color-mix(in srgb, ${color} ${share}%, transparent)`;
 
@@ -42,27 +40,28 @@ export function Ink({
   const solid = at(Math.min(gone, limit));
   const edge = at(limit);
   const striped = Math.min(edge - solid, at(bills));
-  const part = "pointer-events-none absolute inset-y-0 transition-[left,width] duration-500 ease-out";
-  // the parts after it come in once the colour has reached them
-  const after = { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.3, delay: delay + (solid > 0 ? 0.3 : 0) } };
+  const past = gone + bills > limit + 0.004;
+  // one sweep over all of it, as wide as what's used: the parts are placed inside that
+  const reach = past ? 100 : solid + striped;
+  if (!(reach > 0)) return null;
+  const of = (share: number) => `${(share / reach) * 100}%`;
+  const part = "absolute inset-y-0 transition-[left,width] duration-500 ease-out";
+  // all three are always there, if only with no width: one that's needed later grows out of the one before it
   return (
     <span aria-hidden className="contents">
-      {solid > 0 && <motion.span className={cn(part, "left-0 origin-left")} style={{ width: `${solid}%`, background: fill(color), borderBottom: `${line}px solid ${color}` }} {...growX(delay)} />}
-      {bills > 0 && striped > 0.05 && (
-        <motion.span className={part} style={{ left: `${solid}%`, width: `${striped}%`, background: stripes(billColor), borderBottom: `${line}px solid ${mix(billColor, 60)}` }} {...after} />
-      )}
-      {gone + bills > limit + 0.004 && (
-        <motion.span
-          {...after}
+      <Sweep delay={delay} className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-500 ease-out" contentClassName="relative" style={{ width: `${reach}%` }}>
+        <span className={part} style={{ left: 0, width: of(solid), background: fill(color), borderBottom: `${line}px solid ${color}` }} />
+        <span className={part} style={{ left: of(solid), width: of(striped), background: stripes(billColor), borderBottom: `${line}px solid ${mix(billColor, 60)}` }} />
+        <span
           className={part}
           style={{
-            left: `${edge}%`,
-            width: `${100 - edge}%`,
+            left: of(past ? edge : reach),
+            width: of(past ? 100 - edge : 0),
             background: covered ? stripes("var(--color-extra)") : mix("var(--color-bad)", 30),
             borderBottom: `${line}px solid var(--color-${covered ? "extra" : "bad"})`,
           }}
         />
-      )}
+      </Sweep>
     </span>
   );
 }

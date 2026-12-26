@@ -1,16 +1,15 @@
 "use client";
 
-import { motion } from "motion/react";
 import { Popover } from "radix-ui";
 import { REST_COLOR } from "@/lib/defaults";
 import { budgetStatus, subcategorySpend } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
 import type { Category, Dataset } from "@/lib/types";
 import { cn, round2 } from "@/lib/utils";
 import { LILAC } from "./entry-switch";
 import { CategoryIcon } from "./icons";
 import { STATUS_TONE } from "./ui/misc";
+import { Sweep } from "./ui/sweep";
 
 const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad", gold: "text-gold" } as const;
 // the category's own colour, fainter for each smaller subcategory
@@ -139,15 +138,14 @@ function PeekBody({
         <>
           {/* one bar: each subcategory's share of the limit (or of the spending, past it) */}
           <div className="relative mt-2.5" role="img" aria-label={t("budget.peek.barLabel", { spent: f.amount(spent), limit: f.amount(limit) })}>
-            <div className="flex h-2 gap-[2px] overflow-hidden rounded-full bg-white/5">
-              {parts.map((s, i) => (
-                <motion.span
-                  key={s.name || "-"}
-                  className="h-full shrink-0 origin-left first:rounded-l-full last:rounded-r-full"
-                  style={{ width: `${(s.amount / scale) * 100}%`, background: color(i, "rest" in s) }}
-                  {...growX(0.08 + i * 0.05, 140, 22)}
-                />
-              ))}
+            <div className="h-2 overflow-hidden rounded-full bg-white/5">
+              {drawn > 0 && (
+                <Sweep delay={0.08} className="h-full rounded-full" contentClassName="flex gap-[2px]" style={{ width: `${(drawn / scale) * 100}%` }}>
+                  {parts.map((s, i) => (
+                    <span key={s.name || "-"} className="h-full" style={{ width: `${(s.amount / drawn) * 100}%`, background: color(i, "rest" in s) }} />
+                  ))}
+                </Sweep>
+              )}
             </div>
             {limit > 0 && drawn > limit && (
               <span aria-hidden className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${(limit / scale) * 100}%` }} />

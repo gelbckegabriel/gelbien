@@ -1,14 +1,13 @@
 "use client";
 
 import { Gift, PiggyBank } from "lucide-react";
-import { motion } from "motion/react";
 import { REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
-import { growX } from "@/lib/motion";
 import { round2 } from "@/lib/utils";
 import { GOLD } from "./charts/kit";
 import { CategoryIcon } from "./icons";
 import { FactIcon, FactLine } from "./ui/fact-line";
+import { Sweep } from "./ui/sweep";
 
 export interface ExtraCover {
   name: string;
@@ -43,10 +42,13 @@ export function ExtraSplit({ month, amount, covers, saved }: { month: string; am
         <span className="tabular shrink-0 text-base font-semibold text-extra">+{f.amount(amount)}</span>
       </div>
 
-      <div aria-hidden className="mb-1.5 mt-3.5 flex h-2.5 gap-0.5 overflow-hidden rounded-full">
-        {parts.map((p, i) => (
-          <motion.span key={p.key} className="h-full min-w-1 origin-left" style={{ flexGrow: p.amount, flexBasis: 0, background: p.color }} {...growX(i * 0.05)} />
-        ))}
+      <div aria-hidden className="mb-1.5 mt-3.5 h-2.5 overflow-hidden rounded-full">
+        <Sweep className="h-full rounded-full" contentClassName="flex gap-0.5">
+          {/* as the amount is typed they make room for each other, a new one from nothing */}
+          {parts.map((p) => (
+            <span key={p.key} className="h-full min-w-1 transition-[flex-grow] duration-500 ease-out starting:grow-0!" style={{ flexGrow: p.amount, flexBasis: 0, background: p.color }} />
+          ))}
+        </Sweep>
       </div>
 
       <ul className="divide-y divide-line">

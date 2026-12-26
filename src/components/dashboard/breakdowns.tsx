@@ -16,6 +16,7 @@ import { CategoryIcon } from "../icons";
 import { PaymentIcon } from "../pickers";
 import { Card, CardHeader } from "../ui/card";
 import { Badge, Progress, STATUS_TONE } from "../ui/misc";
+import { Sweep } from "../ui/sweep";
 
 export function BudgetBars({ summary, extraNames, className }: { summary: MonthSummary; /** what the month's money in was */ extraNames: string[]; className?: string }) {
   const { t, f } = useI18n();
@@ -93,10 +94,9 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
                 </span>
               </div>
               {c.budget > 0 ? (
-                <div className="relative mt-1.5">
-                  <Progress value={c.used} tone={STATUS_TONE[c.status]} className="h-1.5" delay={i * 0.04} />
+                <Progress value={c.used} tone={STATUS_TONE[c.status]} className="mt-1.5 h-1.5" delay={i * 0.04}>
                   <CoveredHatch spent={c.own} covered={covered.get(c.name) ?? 0} />
-                </div>
+                </Progress>
               ) : (
                 <div className="mt-1.5 h-1.5 rounded-full bg-white/5" />
               )}
@@ -118,19 +118,20 @@ export function PrioritySplit({ summary, className }: { summary: MonthSummary; c
       subtitle={t("dash.priority.subtitle")}
       table={<DataTable head={["", t("exp.col.amount"), "%"]} rows={PRIORITIES.map((p) => [t(`priority.${p}`), f.money(summary.byPriority[p]), f.pct(total ? summary.byPriority[p] / total : 0)])} />}
     >
-      <div className="flex h-4 w-full gap-[2px] overflow-hidden rounded-full">
-        {PRIORITIES.map((p, i) => {
-          const share = total ? Math.max(0, summary.byPriority[p]) / total : 0;
-          return share > 0 ? (
-            <motion.div
-              key={p}
-              {...growX(i * 0.08, 90, 20)}
-              className="h-full origin-left transition-[width] duration-500 ease-out first:rounded-l-full last:rounded-r-full"
-              style={{ background: PRIORITY_COLORS[p], width: `${share * 100}%` }}
-              title={`${t(`priority.${p}`)}: ${f.money(summary.byPriority[p])}`}
-            />
-          ) : null;
-        })}
+      <div className="h-4 w-full overflow-hidden rounded-full">
+        <Sweep className="h-full rounded-full" contentClassName="flex gap-[2px]">
+          {PRIORITIES.map((p) => {
+            const share = total ? Math.max(0, summary.byPriority[p]) / total : 0;
+            return share > 0 ? (
+              <span
+                key={p}
+                className="h-full transition-[width] duration-500 ease-out"
+                style={{ background: PRIORITY_COLORS[p], width: `${share * 100}%` }}
+                title={`${t(`priority.${p}`)}: ${f.money(summary.byPriority[p])}`}
+              />
+            ) : null;
+          })}
+        </Sweep>
       </div>
       <ul className="mt-4 space-y-2">
         {PRIORITIES.map((p) => (

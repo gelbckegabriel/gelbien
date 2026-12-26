@@ -1,10 +1,10 @@
 "use client";
 
-import { animate, motion } from "motion/react";
+import { animate } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { BudgetStatus } from "@/lib/finance";
-import { growX } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { Sweep } from "./sweep";
 
 /** Counts up/down to `value` whenever it changes. */
 /**
@@ -79,13 +79,28 @@ export function AnimatedNumber({
   );
 }
 
-export function Progress({ value, tone = "gold", className, delay = 0 }: { value: number; tone?: "gold" | "good" | "warn" | "bad"; className?: string; delay?: number }) {
+/** `children` go over the colour and are uncovered with it */
+export function Progress({
+  value,
+  tone = "gold",
+  className,
+  delay = 0,
+  children,
+}: {
+  value: number;
+  tone?: "gold" | "good" | "warn" | "bad";
+  className?: string;
+  delay?: number;
+  children?: React.ReactNode;
+}) {
   const pct = Math.max(0, Math.min(1, value));
   const fill = { gold: "bg-gold", good: "bg-good", warn: "bg-warn", bad: "bg-bad" }[tone];
   const track = { gold: "bg-gold/15", good: "bg-good/15", warn: "bg-warn/15", bad: "bg-bad/15" }[tone];
   return (
     <div className={cn("h-2 w-full overflow-hidden rounded-full", track, className)}>
-      <motion.div className={cn("h-full rounded-full origin-left transition-[width] duration-500 ease-out", fill)} style={{ width: `${pct * 100}%` }} {...growX(delay)} />
+      <Sweep delay={delay} className="h-full rounded-full transition-[width] duration-500 ease-out" contentClassName={cn("relative", fill)} style={{ width: `${pct * 100}%` }}>
+        {children}
+      </Sweep>
     </div>
   );
 }

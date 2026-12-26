@@ -34,13 +34,17 @@ export const GLOW: Variants = {
 /**
  * A bar filling up: it grows from its left edge (scaleX, on the compositor) to the width set in its
  * style — animating the width itself would recalculate the page layout every frame. Give the element
- * `origin-left` and, for later changes, `transition-[width]`.
+ * `origin-left` and, for later changes, `transition-[width]`. For a bar of one colour: several are
+ * uncovered together by a `Sweep` (components/ui/sweep.tsx).
  */
 export const growX = (delay = 0, stiffness = 120, damping = 22) => ({
   initial: { transform: "scaleX(0)" },
   animate: { transform: "scaleX(1)" },
   transition: { type: "spring" as const, stiffness, damping, delay },
 });
+
+/** A bar of several colours filling up, all of them in one move from start to end: eased, so it never stops or jumps between two */
+export const SWEEP: Transition = { duration: 1.1, ease: [0.4, 0, 0.2, 1] };
 
 /** With "reduce motion" on: rows and icons stay put */
 export const STILL: Variants = { hidden: {}, show: {} };
