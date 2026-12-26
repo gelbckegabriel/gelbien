@@ -4,7 +4,7 @@ import { Languages, Plus } from "lucide-react";
 import { Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CategoryRow, PanelBody, PanelHead, type Uses } from "@/components/categories/category-panel";
-import { DragList, LIFTED } from "@/components/categories/drag-list";
+import { DragList, LIFTED } from "@/components/ui/drag-list";
 import { fromPaymentDrafts, subNames, toDraft, toPaymentDrafts, type Draft, type PaymentDraft } from "@/components/categories/draft";
 import { PaymentCards } from "@/components/categories/payment-cards";
 import { PageGate } from "@/components/shell/page-gate";

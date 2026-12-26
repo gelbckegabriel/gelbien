@@ -327,6 +327,8 @@ export type Mutation =
   | { op: "saveSettings"; settings: Settings; paymentRenames?: { from: string; to: string }[] }
   | { op: "upsertAccount"; account: Account }
   | { op: "deleteAccount"; id: string }
+  /** The accounts' ids in the order to list them: every list of accounts follows it */
+  | { op: "orderAccounts"; ids: string[] }
   /** Upserts snapshots by (accountId, date) */
   | { op: "saveBalances"; balances: BalanceSnapshot[] }
   | { op: "upsertGoal"; goal: Goal }

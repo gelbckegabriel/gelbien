@@ -12,7 +12,7 @@ import { inkOn } from "@/lib/entry";
 import { useI18n } from "@/lib/i18n";
 import type { PaymentStyle } from "@/lib/types";
 import { cn, normalize, uid } from "@/lib/utils";
-import { DragList, LIFTED } from "./drag-list";
+import { DragList, LIFTED } from "../ui/drag-list";
 import type { Draft, SubDraft } from "./draft";
 
 /** How many expenses use each category, and each of its subcategories (`Category\nSubcategory`), by the names they had when loaded */

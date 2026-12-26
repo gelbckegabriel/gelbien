@@ -205,6 +205,7 @@ export const mutationSchema = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("upsertAccount"), account: accountSchema }),
   z.object({ op: z.literal("deleteAccount"), id: text(64).min(1) }),
+  z.object({ op: z.literal("orderAccounts"), ids: z.array(text(64).min(1)).min(1).max(200) }),
   z.object({ op: z.literal("saveBalances"), balances: z.array(balanceSchema).min(1).max(200) }),
   z.object({ op: z.literal("upsertGoal"), goal: goalSchema }),
   z.object({ op: z.literal("deleteGoal"), id: text(64).min(1) }),

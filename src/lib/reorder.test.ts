@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeScroll, moved, placeInGrid, placeInList, shiftsFor, type Place } from "./reorder";
+import { edgeScroll, inOrder, moved, placeInGrid, placeInList, shiftsFor, type Place } from "./reorder";
 
 const rows = (...heights: number[]): Place[] => heights.map((height, i) => ({ left: 0, width: 300, height, top: heights.slice(0, i).reduce((a, b) => a + b, 0) }));
 const grid = (n: number, columns: number): Place[] => Array.from({ length: n }, (_, i) => ({ left: (i % columns) * 110, top: Math.floor(i / columns) * 110, width: 100, height: 100 }));
@@ -64,5 +64,14 @@ describe("edgeScroll", () => {
   it("stops once the end of the list is in view", () => {
     expect(edgeScroll(700, screen, { top: -500, bottom: 650 })).toBe(0);
     expect(edgeScroll(60, screen, { top: 90, bottom: 1500 })).toBe(0);
+  });
+});
+
+describe("inOrder", () => {
+  const id = (x: { id: string }) => x.id;
+  it("follows the ids, with what they don't mention after them as it was", () => {
+    const list = ["new", "a", "b", "newer", "c"].map((x) => ({ id: x }));
+    expect(inOrder(list, ["c", "a", "gone", "b"], id).map(id)).toEqual(["c", "a", "b", "new", "newer"]);
+    expect(list[0].id).toBe("new");
   });
 });

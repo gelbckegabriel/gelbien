@@ -40,6 +40,13 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/** `list` in the order of `ids`. What isn't in there (added on another device, say) comes after, as it was. */
+export function inOrder<T>(list: readonly T[], ids: readonly string[], idOf: (item: T) => string): T[] {
+  const place = new Map(ids.map((id, i) => [id, i]));
+  const at = (item: T) => place.get(idOf(item)) ?? ids.length;
+  return [...list].sort((a, b) => at(a) - at(b));
+}
+
 /**
  * How many pixels to scroll this frame while a piece is held near the top or bottom of the screen: faster the
  * nearer the edge, and only while there's more of the list that way.

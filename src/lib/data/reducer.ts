@@ -1,3 +1,4 @@
+import { inOrder } from "../reorder";
 import type { Dataset, Mutation } from "../types";
 import { newestFirst } from "../utils";
 
@@ -89,6 +90,8 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
         goals: ds.goals.map((g) => (g.accountIds.includes(m.id) ? { ...g, accountIds: g.accountIds.filter((id) => id !== m.id) } : g)),
         plans: ds.plans.map((p) => (p.accountId === m.id ? { ...p, accountId: "" } : p)),
       };
+    case "orderAccounts":
+      return { ...ds, accounts: inOrder(ds.accounts, m.ids, (a) => a.id) };
     case "saveBalances": {
       const key = (b: { accountId: string; date: string }) => `${b.accountId}|${b.date}`;
       const incoming = new Set(m.balances.map(key));

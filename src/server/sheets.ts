@@ -25,6 +25,7 @@ import {
   type Row,
   type TabKey,
 } from "@/lib/sheet-schema";
+import { inOrder } from "@/lib/reorder";
 import type { Dataset, Locale, Mutation, Transaction } from "@/lib/types";
 import { gfetch, GoogleApiError, googleErrorCode, type GoogleErrorCode } from "./google";
 
@@ -458,6 +459,14 @@ export async function applyMutation(at: string, id: string, m: Mutation): Promis
           .map((p) => planToRow(p.accountId === m.id ? { ...p, accountId: "" } : p)),
       });
       return deleteRow(at, id, "accounts", m.id);
+    }
+    case "orderAccounts": {
+      // Their rows' order is their order. Written over the ones there in one go, never cleared first; every cell
+      // is given, so none is left with what the row before had in it. Empty rows go last.
+      const { accounts } = await readRanges(at, id, ["accounts"]);
+      const [filled, empty] = [accounts.filter((r) => String(r[0] ?? "")), accounts.filter((r) => !String(r[0] ?? ""))];
+      const rows = [...inOrder(filled, m.ids, (r) => String(r[0])), ...empty];
+      return writeValues(at, id, [{ range: `${TABS.accounts.title}!A2`, values: rows.map((r) => TABS.accounts.headers.map((_, i) => r[i] ?? "")) }]);
     }
     case "saveBalances": {
       const key = (b: { accountId: string; date: string }) => `${b.accountId}|${b.date}`;

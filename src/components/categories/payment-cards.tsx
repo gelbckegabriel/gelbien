@@ -7,7 +7,7 @@ import { PAYMENT_ICONS, paymentLook } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
 import { cn, normalize, uid } from "@/lib/utils";
 import { LookPopover, type Uses } from "./category-panel";
-import { DragList } from "./drag-list";
+import { DragList } from "../ui/drag-list";
 import type { PaymentDraft } from "./draft";
 
 const CARD = "flex h-[132px] w-full flex-col justify-between rounded-[18px] p-3";

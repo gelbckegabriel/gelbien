@@ -8,8 +8,9 @@ import { downloadFile } from "@/lib/files";
 import { monthlyReminderIcs } from "@/lib/ics";
 import { useI18n } from "@/lib/i18n";
 import { installmentsOf } from "@/lib/plans";
-import { isDebt, type Dataset } from "@/lib/types";
+import { isDebt, type Account, type Dataset } from "@/lib/types";
 import { useMutate } from "@/lib/data/hooks";
+import { inOrder } from "@/lib/reorder";
 import { useView } from "@/lib/ui-store";
 import { cn, currentMonth, monthOf, round2, todayISO } from "@/lib/utils";
 import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
@@ -17,6 +18,7 @@ import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
+import { DragList, LIFTED } from "../ui/drag-list";
 import { Segmented, Select } from "../ui/form";
 import { AnimatedNumber, EmptyState } from "../ui/misc";
 
@@ -178,13 +180,13 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
 
 /** An account's balances at its last check-ins, as a small line (what's owed, in red, for a debt) */
 function Spark({ values, color }: { values: number[]; color: string }) {
-  if (values.length < 2) return <span className="w-[52px] shrink-0 sm:w-16" />;
+  if (values.length < 2) return <span className="w-11 shrink-0 sm:w-16" />;
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const n = values.length - 1;
   const pts = values.map((v, i) => `${((i / n) * 100).toFixed(2)},${(22 - ((v - lo) / (hi - lo || 1)) * 20).toFixed(2)}`).join(" ");
   return (
-    <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="h-[22px] w-[52px] shrink-0 overflow-visible sm:h-6 sm:w-16" aria-hidden>
+    <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="h-[22px] w-11 shrink-0 overflow-visible sm:h-6 sm:w-16" aria-hidden>
       <polyline points={pts} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
@@ -196,7 +198,18 @@ export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; on
   const latest = latestBalances(ds.balances);
   const status = checkInStatus(ds);
   const stale = new Set(status.stale.map((a) => a.id));
-  const accounts = [...ds.accounts].sort((a, b) => Number(a.archived) - Number(b.archived));
+  // the order just dropped, shown until the data has it: from then on the data says (a save that's refused puts the old one back)
+  const [dropped, setDropped] = useState<{ ids: string[]; over: Account[] } | null>(null);
+  if (dropped && dropped.over !== ds.accounts) setDropped(null);
+  const accounts = dropped?.over === ds.accounts ? inOrder(ds.accounts, dropped.ids, (a) => a.id) : ds.accounts;
+  // closed ones stay under the rest
+  const open = accounts.filter((a) => !a.archived).map((a) => ({ ...a, key: a.id }));
+  const closed = accounts.filter((a) => a.archived);
+  const reorder = (list: Account[]) => {
+    const ids = [...list, ...closed].map((a) => a.id);
+    setDropped({ ids, over: ds.accounts });
+    mutate.mutate({ op: "orderAccounts", ids });
+  };
   // installments still to pay count as debts in the net worth, without an account of their own
   const today = todayISO();
   const owing = ds.plans
@@ -216,6 +229,49 @@ export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; on
     downloadFile("gelbien-checkin.ics", ics, "text/calendar;charset=utf-8");
   };
 
+  /** `grip`: its dots, or the room they take */
+  const row = (a: Account, grip: React.ReactNode, held = false) => {
+    const b = latest.get(a.id);
+    const value = b ? signedBalance(a, b.balance) : null;
+    const debt = isDebt(a.type);
+    const history = balanceHistory(ds.balances, a.id);
+    const d = a.archived ? null : history.change;
+    return (
+      <div className={cn("flex items-center rounded-xl transition-colors", held ? LIFTED : "hover:bg-white/[0.04]", a.archived && "opacity-50")}>
+        {grip}
+        <button
+          onClick={() => onEdit(a.id)}
+          className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-2 pr-2 sm:gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-gold/60", grip ? "pl-0.5" : "pl-2")}
+        >
+          <CategoryIcon icon={ACCOUNT_TYPE_ICON[a.type]} color={a.color} size="sm" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] text-ink">{a.name}</span>
+            <span className="block truncate text-[11px] text-ink-3">
+              {a.institution || t(`acc.type.${a.type}`)}
+              {!a.archived && (
+                <span className={cn(stale.has(a.id) && "text-warn")} title={stale.has(a.id) ? t("acc.stale") : undefined}>
+                  {" · "}
+                  {b ? f.dateShort(b.date) : t("acc.noBalance")}
+                </span>
+              )}
+            </span>
+          </span>
+          {!a.archived && <Spark values={history.values} color={debt ? BAD : a.color} />}
+          <span className="shrink-0 text-right">
+            <span className={cn("tabular block text-[13px] font-medium", value !== null && value < 0 ? "text-bad" : "text-ink")}>{value === null ? "—" : f.amount(value)}</span>
+            {d !== null && d !== 0 && (
+              // a debt going up is bad news, an asset going down only worth a quiet note
+              <span className={cn("tabular block text-[11px]", debt ? (d > 0 ? "text-bad" : "text-good") : d > 0 ? "text-good" : "text-ink-3")} title={t("acc.change")}>
+                {d > 0 ? "+" : ""}
+                {f.amount(d)}
+              </span>
+            )}
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   return (
     <Card className={cn("flex flex-col", className)}>
       <CardHeader
@@ -230,48 +286,17 @@ export function AccountsCard({ ds, onAdd, onEdit, className }: { ds: Dataset; on
       {accounts.length === 0 ? (
         <EmptyState icon={<Landmark className="h-6 w-6" />} title={t("acc.empty.title")} body={t("acc.empty.body")} />
       ) : (
-        <ul className="-mx-2 space-y-0.5">
-          {accounts.map((a) => {
-            const b = latest.get(a.id);
-            const value = b ? signedBalance(a, b.balance) : null;
-            const debt = isDebt(a.type);
-            const history = balanceHistory(ds.balances, a.id);
-            const d = a.archived ? null : history.change;
-            return (
-              <li key={a.id}>
-                <button
-                  onClick={() => onEdit(a.id)}
-                  className={cn("flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-white/[0.04]", a.archived && "opacity-50")}
-                >
-                  <CategoryIcon icon={ACCOUNT_TYPE_ICON[a.type]} color={a.color} size="sm" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] text-ink">{a.name}</span>
-                    <span className="block truncate text-[11px] text-ink-3">
-                      {a.institution || t(`acc.type.${a.type}`)}
-                      {!a.archived && (
-                        <span className={cn(stale.has(a.id) && "text-warn")} title={stale.has(a.id) ? t("acc.stale") : undefined}>
-                          {" · "}
-                          {b ? f.dateShort(b.date) : t("acc.noBalance")}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  {!a.archived && <Spark values={history.values} color={debt ? BAD : a.color} />}
-                  <span className="shrink-0 text-right">
-                    <span className={cn("tabular block text-[13px] font-medium", value !== null && value < 0 ? "text-bad" : "text-ink")}>{value === null ? "—" : f.amount(value)}</span>
-                    {d !== null && d !== 0 && (
-                      // a debt going up is bad news, an asset going down only worth a quiet note
-                      <span className={cn("tabular block text-[11px]", debt ? (d > 0 ? "text-bad" : "text-good") : d > 0 ? "text-good" : "text-ink-3")} title={t("acc.change")}>
-                        {d > 0 ? "+" : ""}
-                        {f.amount(d)}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        // on phones the dots go into the card's own margin, to leave the names more room
+        <div className={cn("-mx-2", open.length > 1 && "max-sm:-ml-3.5")}>
+          <DragList items={open} onChange={reorder} nameOf={(a) => a.name} slotClassName="rounded-xl" itemClassName="pb-0.5">
+            {(a, grip, held) => row(a, open.length > 1 && grip, held)}
+          </DragList>
+          {closed.map((a) => (
+            <div key={a.id} className="pb-0.5">
+              {row(a, open.length > 1 && <span className="w-8 shrink-0" />)}
+            </div>
+          ))}
+        </div>
       )}
 
       {owed > 0 && (

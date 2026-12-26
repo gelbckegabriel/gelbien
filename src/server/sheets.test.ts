@@ -91,4 +91,34 @@ describe("applyMutation", () => {
     expect(written?.data?.map((d) => d.range)).toEqual([expect.stringMatching(/!A3:[A-Z]+3$/)]);
     expect(added?.values?.map((r) => r[0])).toEqual([b.id]);
   });
+
+  it("puts the accounts' rows in order over the old ones, keeping everything in them", async () => {
+    const writes: [string, { data?: { range: string; values: unknown[][] }[] }][] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const u = decodeURIComponent(url);
+        if (init?.body) writes.push([u, JSON.parse(String(init.body))]);
+        if (u.includes("?fields=sheets.properties.title")) return json({ sheets: TAB_KEYS.map((k) => ({ properties: { title: TABS[k].title } })) });
+        if (u.includes("!A1:")) return json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers] })) });
+        // Google leaves out the empty cells at the end of a row, and a row emptied by hand comes back as []
+        return json({ valueRanges: [{ values: [["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0], [], ["b", "Car", "", "property", "#222222", false, "", 15], ["c", "Cash", "", "cash"], ["new", "Added elsewhere", "", "cash"]] }] });
+      }),
+    );
+    await applyMutation("at", "order", { op: "orderAccounts", ids: ["c", "b", "a", "gone"] });
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toContain("values:batchUpdate");
+    expect(writes[0][1].data).toEqual([
+      {
+        range: `${TABS.accounts.title}!A2`,
+        values: [
+          ["c", "Cash", "", "cash", "", "", "", ""],
+          ["b", "Car", "", "property", "#222222", false, "", 15],
+          ["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0],
+          ["new", "Added elsewhere", "", "cash", "", "", "", ""],
+          ["", "", "", "", "", "", "", ""],
+        ],
+      },
+    ]);
+  });
 });

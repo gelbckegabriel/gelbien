@@ -146,7 +146,7 @@ function Goals() {
 
         {/* The account list sets the row height; the chart stretches to match. */}
         <Section title={t("goals.section.have")} note={t("goals.section.haveNote")}>
-          <div className="grid gap-4 lg:grid-cols-12">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-12">
             <Deferred className="lg:col-span-6 xl:col-span-7" estimate={380}>
               <NetWorthCard ds={ds} className="h-full" />
             </Deferred>
