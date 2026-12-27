@@ -3,6 +3,9 @@ import "server-only";
 export const SESSION_COOKIE = "gelbien_session";
 export const OAUTH_COOKIE = "gelbien_oauth";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+/** Which spreadsheet someone used here, kept after the session is over (see rememberedSheet) */
+export const SHEET_COOKIE = "gelbien_sheet";
+export const SHEET_MAX_AGE = 60 * 60 * 24 * 400; // as long as browsers keep a cookie
 
 /** Non-sensitive: only files this app creates (or the user opens with it). No Google verification needed. */
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";

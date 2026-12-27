@@ -18,11 +18,11 @@ interface SheetRequest {
 }
 interface Body {
   requests: SheetRequest[];
-  ranges: string[];
   data: { range: string; values: Row[] }[];
   values: Row[];
   mimeType: string;
-  appProperties: Record<string, string>;
+  appProperties?: Record<string, string>;
+  trashed?: boolean;
 }
 
 export const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -30,7 +30,8 @@ const noRange = (range: string) => answer({ error: { message: `Unable to parse r
 
 /** "Plans!A2:V" → the tab, and where it starts and ends, from 0 (null: as far as there are cells) */
 function parseRange(range: string) {
-  const [, title, startCol, startRow, endCol, endRow] = /^(.+)!([A-Z]+)(\d+)(?::([A-Z]+)(\d+)?)?$/.exec(range)!;
+  const [, name, startCol, startRow, endCol, endRow] = /^(.+)!([A-Z]+)(\d+)(?::([A-Z]+)(\d+)?)?$/.exec(range)!;
+  const title = /^'.*'$/.test(name) ? name.slice(1, -1).replace(/''/g, "'") : name;
   const column = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
   return { title, col: column(startCol), row: Number(startRow) - 1, lastCol: endCol ? column(endCol) : null, lastRow: endRow ? Number(endRow) - 1 : null };
 }
@@ -62,7 +63,7 @@ function write(book: Spreadsheet, range: string, values: Row[]): boolean {
 export function fakeGoogle() {
   const books = new Map<string, Spreadsheet>();
   /** what's in the user's Drive, and what each file is marked with */
-  const files: { id: string; mark: string }[] = [];
+  const files: { id: string; mark: string; trashed: boolean }[] = [];
   /** answers instead of the usual ones (null: the usual one after all) */
   let instead: ((method: string, url: string) => Response | null) | null = null;
   let lastId = 0;
@@ -98,10 +99,6 @@ export function fakeGoogle() {
       const missing = ranges.find((r) => !read(book, r));
       return missing ? noRange(missing) : answer({ valueRanges: ranges.map((r) => ({ values: read(book, r) })) });
     }
-    if (what === "/values:batchClear") {
-      for (const range of body.ranges) book.get(parseRange(range).title)!.rows.splice(parseRange(range).row);
-      return answer({});
-    }
     if (what === "/values:batchUpdate") {
       const missing = body.data.find((d) => !write(book, d.range, d.values));
       return missing ? noRange(missing.range) : answer({});
@@ -121,20 +118,29 @@ export function fakeGoogle() {
     if (url.pathname.startsWith("/upload/")) return answer({ id: "receipt", webViewLink: "https://drive.google.com/file/d/receipt/view" });
     if (method === "POST") {
       const id = `file-${++lastId}`;
-      files.push({ id, mark: body.appProperties.gelbien });
+      files.push({ id, mark: body.appProperties?.gelbien ?? "", trashed: false });
       if (body.mimeType.endsWith(".spreadsheet")) books.set(id, new Map([["Sheet1", { sheetId: 0, rows: [] }]]));
       return answer({ id });
     }
     const q = url.searchParams.get("q");
-    if (q) return answer({ files: files.filter((f) => q.includes(`value='${f.mark}'`)) });
-    const id = url.pathname.split("/").at(-1)!;
-    return books.has(id) ? answer({ id }) : answer({ error: { message: "File not found" } }, 404);
+    if (q) return answer({ files: files.filter((f) => q.includes(`value='${f.mark}'`) && q.includes(`trashed = ${f.trashed}`)) });
+    const file = files.find((f) => f.id === url.pathname.split("/").at(-1));
+    if (!file) return answer({ error: { message: "File not found" } }, 404);
+    if (method === "DELETE") {
+      files.splice(files.indexOf(file), 1);
+      books.delete(file.id);
+      return new Response(null, { status: 204 });
+    }
+    if (method === "PATCH") Object.assign(file, { mark: body.appProperties?.gelbien ?? file.mark, trashed: body.trashed ?? file.trashed });
+    return answer({ id: file.id, trashed: file.trashed });
   }
 
   return {
     books,
     /** Google answers with this from here on, when it isn't null */
     answerWith: (f: typeof instead) => (instead = f),
+    /** Every spreadsheet put in the trash: they can still be opened from there */
+    trashEverything: () => files.forEach((f) => (f.trashed = true)),
     /** The spreadsheet deleted for good */
     loseEverything: () => {
       books.clear();
@@ -148,7 +154,6 @@ export function fakeGoogle() {
       const body = (typeof init.body === "string" ? JSON.parse(init.body) : null) as Body;
       if (url.host === "sheets.googleapis.com") return sheets(method, url, body);
       if (url.host === "www.googleapis.com") return drive(method, url, body);
-      if (url.pathname === "/revoke") return answer({});
       if (url.pathname === "/token") {
         const claims = Buffer.from(JSON.stringify({ sub: "u1", email: "ana@example.com", name: "Ana" })).toString("base64url");
         return answer({ access_token: "at", expires_in: 3600, refresh_token: "rt", id_token: `header.${claims}.signature`, scope: "openid https://www.googleapis.com/auth/drive.file" });

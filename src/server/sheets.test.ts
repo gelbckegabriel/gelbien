@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDemoDataset } from "@/lib/demo";
-import { TAB_KEYS, TABS } from "@/lib/sheet-schema";
+import { TAB_KEYS, TABS, type Row } from "@/lib/sheet-schema";
 import { GoogleApiError, googleErrorCode } from "./google";
 import { applyMutation, explainRefusal, readDataset } from "./sheets";
 
@@ -53,20 +53,27 @@ describe("explainRefusal", () => {
   });
 });
 
+/** What values:batchGet answers for the tabs it's asked for: their headers, and `rows` under them */
+function batchGet(url: string, rows: Row[] = []) {
+  const ranges = new URL(url).searchParams.getAll("ranges");
+  const headersOf = (range: string) => [...Object.values(TABS).find((tab) => range.startsWith(`${tab.title}!`))!.headers];
+  return json({ valueRanges: ranges.map((r) => (r.includes("!A1:") ? { values: [headersOf(r), ...(/\d$/.test(r) ? [] : rows)] } : { values: rows })) });
+}
+
 describe("readDataset", () => {
   it("still reads the sheet when adding new columns is refused, and says why", async () => {
     const calls = google([
       ["?fields=sheets.properties.title", () => json({ sheets: TAB_KEYS.map((k) => ({ properties: { title: TABS[k].title } })) })],
       // header rows from an older version: one column short everywhere
-      ["!A1:", () => json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers.slice(0, -1)] })) })],
+      ["values:batchGet", () => json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers.slice(0, -1)] })) })],
       ["values:batchUpdate", () => json({ error: { code: 403, message: "The caller does not have permission", status: "PERMISSION_DENIED" } }, 403)],
       ["/drive/v3/about", () => json({ storageQuota: { limit: "100", usage: "100" } })],
-      ["!A2:", () => json({ valueRanges: TAB_KEYS.map(() => ({ values: [] })) })],
+      ["/drive/v3/files/old-sheet", () => json({ trashed: false })],
     ]);
     const { data, warning } = await readDataset("at", "old-sheet", "en");
     expect(warning).toBe("storage");
     expect(data.transactions).toEqual([]);
-    expect(calls.some((u) => decodeURIComponent(u).includes("!A2:"))).toBe(true);
+    expect(calls.some((u) => decodeURIComponent(u).includes("valueRenderOption"))).toBe(true);
   });
 });
 
@@ -80,9 +87,8 @@ describe("applyMutation", () => {
         if (init?.body) bodies.push([decodeURIComponent(url), JSON.parse(String(init.body))]);
         const u = decodeURIComponent(url);
         if (u.includes("?fields=sheets.properties.title")) return json({ sheets: TAB_KEYS.map((k) => ({ properties: { title: TABS[k].title } })) });
-        if (u.includes("!A1:")) return json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers] })) });
         // the first of the two is there already, in row 3
-        return json(u.includes("!A2:A") ? { values: [["other"], [a.id]] } : {});
+        return u.includes("values:batchGet") ? batchGet(url, [["other"], [a.id]]) : json({});
       }),
     );
     await applyMutation("at", "resend", { op: "addTransactions", txs: [a, b] });
@@ -100,9 +106,8 @@ describe("applyMutation", () => {
         const u = decodeURIComponent(url);
         if (init?.body) writes.push([u, JSON.parse(String(init.body))]);
         if (u.includes("?fields=sheets.properties.title")) return json({ sheets: TAB_KEYS.map((k) => ({ properties: { title: TABS[k].title } })) });
-        if (u.includes("!A1:")) return json({ valueRanges: TAB_KEYS.map((k) => ({ values: [TABS[k].headers] })) });
         // Google leaves out the empty cells at the end of a row, and a row emptied by hand comes back as []
-        return json({ valueRanges: [{ values: [["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0], [], ["b", "Car", "", "property", "#222222", false, "", 15], ["c", "Cash", "", "cash"], ["new", "Added elsewhere", "", "cash"]] }] });
+        return batchGet(url, [["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0], [], ["b", "Car", "", "property", "#222222", false, "", 15], ["c", "Cash", "", "cash"], ["new", "Added elsewhere", "", "cash"]]);
       }),
     );
     await applyMutation("at", "order", { op: "orderAccounts", ids: ["c", "b", "a", "gone"] });

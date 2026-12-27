@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultCategories, defaultSettings } from "./defaults";
 import {
   colLetter,
-  dataRange,
+  wholeTab,
   datasetFromRanges,
   datasetToRanges,
   rowToSubscription,
@@ -19,7 +19,7 @@ describe("sheet schema", () => {
     expect(colLetter(1)).toBe("A");
     expect(colLetter(15)).toBe("O");
     expect(colLetter(27)).toBe("AA");
-    expect(dataRange("transactions")).toBe("Transactions!A2:R");
+    expect(wholeTab("transactions")).toBe("Transactions!A1:R");
   });
 
   it("round-trips a whole dataset through sheet rows", () => {

@@ -214,7 +214,7 @@ const en: GuideContent = {
       "Profile holds your account and settings. On a phone, tap your picture at the top right, then **Profile**; on a computer, click your name at the bottom of the sidebar.",
     ],
     steps: [
-      { title: "Account", body: "Shows who's signed in, or Demo. In the demo, **Sign in with Google** switches to your own account. **Sign out** (at the end of the page on a phone) leaves this browser; your data stays safe in your sheet." },
+      { title: "Account", body: "Shows who's signed in, or Demo. In the demo, **Sign in with Google** switches to your own account. **Sign out** (at the end of the page on a phone) leaves this browser only; your data stays safe in your sheet." },
       { title: "Preferences", body: "**Language** and **Currency** apply everywhere and sync to your other devices through your sheet. The language is also the flag at the top right on a computer, and behind your picture on a phone. **Warn me when a budget reaches** sets when a category turns to Watch out: drag the edge of its bar, from 50% up. Changes are saved as you make them." },
       { title: "AI assistant", body: "Choose **Off**, **Claude** (your own key, a few cents a use) or **Gemini** (free, with a daily limit), paste your key (**Get a key** opens the provider's page), pick a model and **Test connection**. The key is stored only in this browser, so add it on each device you use." },
       { title: "Your data", body: "**Google Sheet** opens your spreadsheet and says when it was last synced (to sync now: the cloud at the top on a computer, your picture on a phone). **Download backup** saves everything in a file and **Download expenses** your expenses as CSV; **Restore a backup** replaces all your data with a backup file. **Import .xlsx** reads expenses, categories, budget, income and subscriptions from a Money Sheet–style workbook, then lets you **Add to existing** data or **Replace all data**." },
@@ -291,7 +291,8 @@ const en: GuideContent = {
     intro: [],
     faq: [
       { q: "Where is my data, and who can see it?", a: "In a Google Sheet in your own Google Drive. Gelbien can only open the files it created, not the rest of your Drive. Nobody else sees your data unless you share the sheet yourself. The demo keeps its sample data in your browser only." },
-      { q: "Can I edit the spreadsheet directly?", a: "Yes. Gelbien re-reads it after every change and whenever you sync: the cloud icon at the top on a computer, or on a phone your picture at the top right, then Sync now. Change values freely, but don't rename or delete its tabs, its header row or the id column, or Gelbien won't recognise the layout." },
+      { q: "Can I edit the spreadsheet directly?", a: "Yes. Gelbien re-reads it after every change and whenever you sync: the cloud icon at the top on a computer, or on a phone your picture at the top right, then Sync now. Change values freely, but don't rename or delete its tabs, its header row or its columns. If that happens, Gelbien says which one to put back, and File → Version history in Google Sheets undoes it." },
+      { q: "I deleted my spreadsheet. Can I get it back?", a: "For 30 days it's in Google Drive's trash: Gelbien says so at the top of every page, and **Restore it** brings it back as it was. After that Google deletes it for good, but a device where you use Gelbien still has its own copy: **Make a new one from this copy** puts it in a new spreadsheet. Don't sign out or clear the offline copy before that, since both erase it. A backup now and then (Profile → Download backup) is worth having too." },
       { q: "Do I need to connect my bank?", a: "No, and Gelbien will never ask you to: it doesn't take bank credentials at all. You log expenses yourself (or from receipts), and balances come from your monthly check-in." },
       { q: "Does it cost anything?", a: "Gelbien doesn't need any paid service. AI is optional: Gemini has a free tier, and Claude charges a few cents per use to your own key." },
       { q: "Can I use it on my phone and my computer?", a: "Yes. Sign in with the same Google account on both and your data stays in sync through your sheet. If something you just added doesn't show on the other device, sync it (the cloud icon at the top, or your picture → Sync now on a phone). Your AI key is per browser, so add it on each device." },
@@ -300,7 +301,7 @@ const en: GuideContent = {
       { q: "Something looks wrong or out of date.", a: "Sync first (the cloud icon at the top, or your picture → Sync now on a phone). If that doesn't help, Profile → Clear offline copy loads everything fresh from your sheet. Your sheet itself is never touched." },
       { q: "How do I start the demo over, or leave it?", a: "Profile → Reset demo data starts the sample over. To use your own data, tap Sign in with Google in Profile." },
       { q: "How do I see the welcome tour again?", a: "At the top of this guide, tap Replay the welcome tour." },
-      { q: "How do I delete my data?", a: "Your data is the spreadsheet in your Drive: delete it there (and empty the trash), then sign out. To remove Gelbien's access as well, go to your Google Account → Security → Third-party apps & services." },
+      { q: "How do I delete my data?", a: "Your data is the spreadsheet in your Drive: delete it there (and empty the trash), then sign out on each device: signing out also erases that device's copy. To remove Gelbien's access as well, go to your Google Account → Security → Third-party apps & services." },
     ],
   },
 };

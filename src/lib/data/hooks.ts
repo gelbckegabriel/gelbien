@@ -9,7 +9,7 @@ import type { Dataset, Mutation, PrepayMode, SessionInfo } from "../types";
 import { useUi } from "../ui-store";
 import { errorReason } from "./errors";
 import { applyMutationToDataset } from "./reducer";
-import type { Sent } from "./outbox";
+import { canWait, type Sent } from "./outbox";
 import { ApiError, demoSource, fetchSession, googleSource } from "./sources";
 
 type AppMode = "loading" | "google" | "demo" | "signedOut";
@@ -186,4 +186,37 @@ export function useRefresh() {
   const qc = useQueryClient();
   const { key } = useSource();
   return () => qc.invalidateQueries({ queryKey: key });
+}
+
+/** The same, asked for by the user ("Sync now"): one that doesn't get through says so. What they have to do something about has a banner (SheetTrouble). */
+export function useSyncNow() {
+  const qc = useQueryClient();
+  const { key } = useSource();
+  const { t } = useI18n();
+  return async () => {
+    await qc.invalidateQueries({ queryKey: key });
+    const now = qc.getQueryState(key);
+    const offline = now?.fetchStatus === "paused";
+    if (offline || (now?.error && canWait(now.error))) {
+      toast.error(t("sync.failed"), { id: "sync-now", description: offline ? t("err.why.network") : errorReason(now?.error, t) });
+    }
+  };
+}
+
+/**
+ * What the last load ran into, as it is when it's asked for. For what's on the error screen itself (LoadError), which
+ * can't use useDataset: one more reader of a load that failed starts it again, which hides the screen, which comes
+ * back with one more reader…
+ */
+export function useLatestError() {
+  const qc = useQueryClient();
+  const { key } = useSource();
+  return () => qc.getQueryState(key)?.error ?? null;
+}
+
+/** Why what's on the screen can't be brought up to date, when that takes the user to put right (a spreadsheet in the trash, say) */
+export function useSheetTrouble(): { error: unknown } | null {
+  const { data, error } = useDataset();
+  // no signal, or Google busy, clears up by itself: the sync icon says it
+  return data && error && !canWait(error) ? { error } : null;
 }

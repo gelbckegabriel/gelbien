@@ -72,10 +72,10 @@ const COLUMNS = Object.fromEntries(TAB_KEYS.map((tab) => [tab, Object.fromEntrie
 /** Where a tab keeps something: its place in a row, from 0 */
 export const columnOf = <K extends TabKey>(tab: K, header: Header<K>): number => COLUMNS[tab][header];
 
-/** Every data row of a tab: "Budgets!A2:C" */
-export function dataRange(tab: TabKey): string {
+/** Every row of a tab, its headers first: "Budgets!A1:C" */
+export function wholeTab(tab: TabKey): string {
   const { title, headers } = TABS[tab];
-  return `${title}!A2:${colLetter(headers.length)}`;
+  return `${title}!A1:${colLetter(headers.length)}`;
 }
 
 // ---------- cells: what the sheet has may have been typed by hand, so reading is forgiving ----------

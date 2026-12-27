@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     await withGoogle(localeOf(request), ({ accessToken, spreadsheetId }) => applyMutation(accessToken, spreadsheetId, mutation));
     return Response.json({ ok: true, syncedAt: new Date().toISOString() });
   } catch (err) {
-    if (err instanceof ZodError) return Response.json({ error: "Invalid data", issues: err.issues.slice(0, 5) }, { status: 400 });
+    if (err instanceof ZodError) return Response.json({ error: "Invalid data", code: "invalid", issues: err.issues.slice(0, 5) }, { status: 400 });
     return errorResponse(err);
   }
 }

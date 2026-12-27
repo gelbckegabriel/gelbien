@@ -5,7 +5,7 @@ import { CloudOff, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorReason } from "@/lib/data/errors";
-import { useDataset, useMode } from "@/lib/data/hooks";
+import { useDataset, useMode, useSheetTrouble } from "@/lib/data/hooks";
 import { ApiError, outbox, outboxEvents, useOutbox } from "@/lib/data/sources";
 import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
@@ -92,19 +92,20 @@ export function OutboxSync() {
       void qc.invalidateQueries({ queryKey: ["session"] });
       return;
     }
-    if (first) toast(t("sync.kept"), { id: "sync-kept", description: t("sync.keptBody"), icon: <CloudOff className="h-4 w-4 text-gold" /> });
+    if (first) toast(t("sync.kept"), { id: "sync-kept", description: t(why instanceof ApiError ? "sync.keptGoogle" : "sync.keptBody"), icon: <CloudOff className="h-4 w-4 text-gold" /> });
   }, [waiting, why, qc, t]);
 
   return null;
 }
 
-/** "Last synced…", or how many changes are waiting to be */
-export function useSyncText(): { text: string | undefined; held: number } {
+/** "Last synced…", or how many changes are waiting to be. `failed`: what's shown is from before, the last try didn't get through */
+export function useSyncText(): { text: string | undefined; held: number; failed: boolean } {
   const { t, f } = useI18n();
-  const { data } = useDataset();
+  const { data, isError, isPaused } = useDataset();
   const held = useOutbox((s) => s.held);
-  if (held) return { text: t(held === 1 ? "sync.heldOne" : "sync.held", { n: held }), held };
-  return { text: data ? t("prof.data.lastSync", { time: f.relative(data.meta.syncedAt) }) : undefined, held };
+  const failed = isError || isPaused;
+  if (held) return { text: t(held === 1 ? "sync.heldOne" : "sync.held", { n: held }), held, failed };
+  return { text: data ? t(failed ? "sync.failedSince" : "prof.data.lastSync", { time: f.relative(data.meta.syncedAt) }) : undefined, held, failed };
 }
 
 /** At the top of every page while there are changes the sheet doesn't have yet */
@@ -115,8 +116,9 @@ export function WaitingLine() {
   const why = useOutbox((s) => s.why);
   const [trying, setTrying] = useState(false);
   const user = session?.user?.sub;
-  // no signal is the usual; anything else needs its own words (a full Drive, say)
-  const reason = why instanceof ApiError ? errorReason(why, t) : t("sync.heldBody");
+  const trouble = useSheetTrouble();
+  // no signal is the usual; anything else needs its own words (a full Drive, say), unless they're in the banner above already
+  const reason = trouble ? t("sync.heldFix") : why instanceof ApiError ? errorReason(why, t) : t("sync.heldBody");
   // it keeps its words while it folds away
   const [last, setLast] = useState({ text, reason });
   if (held && (last.text !== text || last.reason !== reason)) setLast({ text, reason });

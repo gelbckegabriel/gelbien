@@ -1,7 +1,7 @@
 import "server-only";
 import { EncryptJWT, jwtDecrypt, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
-import { googleConfig, isProd, SESSION_COOKIE, SESSION_MAX_AGE } from "./config";
+import { googleConfig, isProd, SESSION_COOKIE, SESSION_MAX_AGE, SHEET_COOKIE, SHEET_MAX_AGE } from "./config";
 
 export interface Session {
   sub: string;
@@ -54,18 +54,27 @@ export async function readSession(): Promise<Session | null> {
   return s?.sub && s.rt ? s : null;
 }
 
-export async function writeSession(session: Session): Promise<void> {
+async function setCookie(name: string, payload: JWTPayload, maxAge: number) {
   const store = await cookies();
-  store.set(SESSION_COOKIE, await seal({ ...session }, SESSION_MAX_AGE), {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  store.set(name, await seal(payload, maxAge), { httpOnly: true, secure: isProd, sameSite: "lax", path: "/", maxAge });
+}
+
+export async function writeSession(session: Session): Promise<void> {
+  await setCookie(SESSION_COOKIE, { ...session }, SESSION_MAX_AGE);
+  await setCookie(SHEET_COOKIE, { sub: session.sub, sid: session.sid }, SHEET_MAX_AGE);
 }
 
 export async function clearSession(): Promise<void> {
   const store = await cookies();
   store.delete(SESSION_COOKIE);
+}
+
+/**
+ * The spreadsheet this person last used in this browser, or null. When it can't be found as they sign in again,
+ * this is what tells them apart from someone new, who just gets an empty one.
+ */
+export async function rememberedSheet(sub: string): Promise<string | null> {
+  const store = await cookies();
+  const last = await unseal<{ sub: string; sid: string }>(store.get(SHEET_COOKIE)?.value);
+  return last?.sub === sub && last.sid ? last.sid : null;
 }

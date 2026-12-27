@@ -136,7 +136,7 @@ function Copies({ ds }: { ds: Dataset }) {
             green
             icon={FileSpreadsheet}
             title={t("prof.data.sheet")}
-            note={sync.held ? sync.text : t("prof.data.syncedAt", { time: f.relative(ds.meta.syncedAt) })}
+            note={sync.held || sync.failed ? sync.text : t("prof.data.syncedAt", { time: f.relative(ds.meta.syncedAt) })}
             held={!!sync.held}
             corner={ExternalLink}
             href={ds.meta.spreadsheetUrl}

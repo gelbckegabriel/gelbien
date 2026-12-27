@@ -1,9 +1,9 @@
 import "server-only";
+import type { LayoutProblem } from "@/lib/sheet-layout";
 import { GOOGLE_SCOPES, googleConfig } from "./config";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
 export class GoogleApiError extends Error {
   constructor(
@@ -11,36 +11,71 @@ export class GoogleApiError extends Error {
     message: string,
     /** Google's machine-readable cause, e.g. "storageQuotaExceeded" or "SERVICE_DISABLED". */
     public reason?: string,
+    /** what was changed by hand in the spreadsheet, when that's the cause */
+    public problem?: LayoutProblem,
   ) {
     super(message);
   }
 }
 
-/** The user's Google storage is full: Drive refuses to create (or edit) files until they free space. */
-export function isStorageFull(err: unknown): boolean {
-  return err instanceof GoogleApiError && (err.reason === "storageQuotaExceeded" || /storage quota/i.test(err.message));
-}
+/**
+ * Why a call to Google failed, in terms the app can explain to the user (see errorReason on the client):
+ * - storage: their Google storage is full, so Drive refuses to create or edit files until they free space
+ * - rateLimit, dailyLimit: too many requests, in this minute or today
+ * - unavailable: Google is down, or can't be reached from here
+ * - api, setup: the Sheets or Drive API is off, or the app's own key is wrong. A deployment problem, not the user's
+ * - blocked: their company or school doesn't let apps use Drive
+ * - trashed, lost: the spreadsheet is in Drive's trash, or out of the app's reach (deleted for good, or access removed)
+ * - sheet: it isn't laid out as the app left it
+ * - access, google: refused, or failed, with nothing more to say about it
+ */
+export type GoogleErrorCode = "storage" | "rateLimit" | "dailyLimit" | "unavailable" | "api" | "setup" | "blocked" | "trashed" | "lost" | "access" | "sheet" | "google";
 
-/** The Sheets or Drive API is switched off in the Cloud project — a deployment problem, not the user's. */
-export function isApiDisabled(err: unknown): boolean {
-  return err instanceof GoogleApiError && (err.reason === "SERVICE_DISABLED" || err.reason === "accessNotConfigured");
-}
-
-/** Why a Sheets/Drive call failed, in terms the app can explain to the user (see errorReason on the client). */
-export type GoogleErrorCode = "storage" | "rateLimit" | "unavailable" | "api" | "lost" | "access" | "sheet" | "google";
+const BY_REASON: Record<string, GoogleErrorCode> = {
+  storageQuotaExceeded: "storage",
+  dailyLimitExceeded: "dailyLimit",
+  SERVICE_DISABLED: "api",
+  accessNotConfigured: "api",
+  invalid_client: "setup",
+  unauthorized_client: "setup",
+  deleted_client: "setup",
+  domainPolicy: "blocked",
+  admin_policy_enforced: "blocked",
+  // ours, set by explainRefusal and readDataset
+  inTrash: "trashed",
+  fileNotAccessible: "lost",
+};
 
 export function googleErrorCode(err: GoogleApiError): GoogleErrorCode {
-  if (isStorageFull(err)) return "storage";
-  if (isApiDisabled(err)) return "api";
-  // set by explainRefusal: the spreadsheet is out of reach (deleted for good, or the app's access removed)
-  if (err.reason === "fileNotAccessible") return "lost";
+  const known = BY_REASON[err.reason ?? ""];
+  if (known) return known;
+  if (/storage quota/i.test(err.message)) return "storage";
   // Sheets answers 429; Drive uses 403 with a rate-limit reason.
   if (err.status === 429 || /rate_?limit|quota/i.test(err.reason ?? "")) return "rateLimit";
-  if (err.status >= 500) return "unavailable";
+  // 409: two changes met in the same spreadsheet, and Google gave this one up
+  if (err.status >= 500 || err.status === 409) return "unavailable";
   if (err.status === 403) return "access";
   // e.g. "Unable to parse range" after a tab was renamed or deleted by hand
   if (err.status === 400 || err.status === 404) return "sheet";
   return "google";
+}
+
+/** fetch, but not getting through to Google is one more way for it to fail: the app then tries again later, as when Google is down. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, cache: "no-store" });
+  } catch (err) {
+    throw new GoogleApiError(503, `Couldn't reach Google: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+/** What Google answered. One that was cut short on the way counts as not getting through. */
+async function bodyOf<T>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new GoogleApiError(503, "Google's answer was cut short");
+  }
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -91,15 +126,14 @@ export interface TokenResponse {
 }
 
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await reach(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(body),
-    cache: "no-store",
   });
+  if (res.ok) return bodyOf<TokenResponse>(res);
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new GoogleApiError(res.status, json.error_description || json.error || "Token request failed");
-  return json as TokenResponse;
+  throw new GoogleApiError(res.status, json.error_description || json.error || "Token request failed", json.error);
 }
 
 /** The code Google sent the user back with, for the tokens it stands for */
@@ -125,10 +159,6 @@ export async function refreshAccessToken(refreshToken: string) {
   });
 }
 
-export async function revokeToken(token: string) {
-  await fetch(`${REVOKE_URL}?token=${encodeURIComponent(token)}`, { method: "POST" }).catch(() => undefined);
-}
-
 /**
  * Decode the id_token payload. It came straight from Google's token endpoint
  * over TLS in exchange for our client secret, so signature verification is not required.
@@ -143,14 +173,13 @@ export function decodeIdToken(idToken: string): { sub: string; email: string; na
 
 /** Authenticated JSON fetch against a Google API. */
 export async function gfetch<T>(accessToken: string, url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, {
+  const res = await reach(url, {
     ...init,
     headers: {
       Authorization: `Bearer ${accessToken}`,
       ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
-    cache: "no-store",
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
@@ -159,5 +188,5 @@ export async function gfetch<T>(accessToken: string, url: string, init: RequestI
     throw new GoogleApiError(res.status, json?.error?.message || `Google API error ${res.status}`, reason);
   }
   if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  return bodyOf<T>(res);
 }

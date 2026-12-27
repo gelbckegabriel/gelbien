@@ -45,6 +45,9 @@ export function canWait(err: unknown): boolean {
   return !(err instanceof ApiError) || err.status === 401 || err.status === 409 || err.status === 429 || err.status >= 502;
 }
 
+/** It isn't a change the server could ever take. Anything else can still be put right (room made in Drive, a tab's name put back), so it's worth keeping. */
+const neverAccepted = (err: unknown): boolean => err instanceof ApiError && (err.code === "invalid" || err.status === 413);
+
 export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }: Deps) {
   /** forms in this tab still waiting to hear about theirs */
   const waiting = new Map<string, { resolve: (s: Sent) => void; reject: (e: unknown) => void }>();
@@ -104,13 +107,17 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
       return "more";
     } catch (err) {
       const form = waiting.get(head.id);
-      // One nobody is waiting for is only given up when it could never be accepted; a full Drive, say, can be fixed.
-      const refused = form ? !canWait(err) : err instanceof ApiError && err.status === 400;
+      const refused = form ? !canWait(err) : neverAccepted(err);
       if (refused) {
         write(read().filter((h) => h.id !== head.id));
         settle(head.id);
         if (form) form.reject(err);
         else onRefused(head, err);
+        if (late) {
+          // it's not one of those that will have been sent
+          late--;
+          onHeld(pending(user).length);
+        }
         return "more";
       }
       late = Math.max(late, list.length);

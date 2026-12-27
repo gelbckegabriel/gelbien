@@ -7,8 +7,12 @@ import { ApiError } from "./sources";
 const BY_CODE: Record<string, MessageKey> = {
   storage: "err.why.storage",
   rateLimit: "err.why.rateLimit",
+  dailyLimit: "err.why.dailyLimit",
   unavailable: "err.why.unavailable",
   api: "err.why.api",
+  setup: "err.why.setup",
+  blocked: "err.why.blocked",
+  trashed: "err.why.trashed",
   lost: "err.why.lost",
   access: "err.why.access",
   sheet: "err.why.sheet",
@@ -26,8 +30,10 @@ export function errorReason(err: unknown, t: TFn): string {
   if (err instanceof TypeError || (err as Error)?.name === "TimeoutError" || (typeof navigator !== "undefined" && !navigator.onLine)) return t("err.why.network");
   if (!(err instanceof ApiError)) return t("err.why.unknown", { detail: (err as Error)?.message ?? String(err) });
   if (err.status === 401) return t("err.session");
-  const key = err.code ? BY_CODE[err.code] : undefined;
-  if (key) return t(key);
+  // changed by hand: which tab or column to put back
+  if (err.problem) return t(`err.sheet.${err.problem.kind}`, { ...err.problem });
+  const known = reasonForCode(err.code ?? "", t);
+  if (known) return known;
   if (err.status === 400) return t("err.why.invalid", { detail: err.message });
   // 502–504: Google or the function behind /api timed out or is down
   if (err.status >= 502) return t("err.why.unavailable");

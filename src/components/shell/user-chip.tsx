@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
-import { useDataset, useMode, useRefresh } from "@/lib/data/hooks";
+import { useDataset, useMode, useSyncNow } from "@/lib/data/hooks";
 import { EASE_OUT, GLOW, ICON, ROW, STILL } from "@/lib/motion";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -118,7 +118,7 @@ export function AccountMenu() {
   const { t } = useI18n();
   const { isFetching } = useDataset();
   const sync = useSyncText();
-  const refresh = useRefresh();
+  const syncNow = useSyncNow();
   const pathname = usePathname();
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -221,7 +221,7 @@ export function AccountMenu() {
                       className={itemClass}
                       onSelect={(e) => {
                         e.preventDefault();
-                        refresh();
+                        void syncNow();
                       }}
                     >
                       <motion.span variants={icon} className="shrink-0">
@@ -229,7 +229,7 @@ export function AccountMenu() {
                       </motion.span>
                       <span className="min-w-0 flex-1">
                         <span className="block">{t("prof.data.sync")}</span>
-                        {sync.text && <span className={cn("block text-xs", sync.held ? "text-gold" : "text-ink-3")}>{sync.text}</span>}
+                        {sync.text && <span className={cn("block text-xs", sync.held ? "text-gold" : sync.failed ? "text-warn" : "text-ink-3")}>{sync.text}</span>}
                       </span>
                     </DropdownMenu.Item>
                   </motion.div>

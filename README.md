@@ -85,6 +85,8 @@ Without AI, the dashboard still shows rule-based insights (over-budget categorie
 2. Add environment variables `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_SECRET`, and `APP_URL=https://your-app.vercel.app`.
 3. Add `https://your-app.vercel.app/api/auth/callback` to the OAuth client's redirect URIs.
 
+If signing in ends with "took too long, or this browser isn't keeping cookies" every time, the app was opened at another address than `APP_URL` (`127.0.0.1` instead of `localhost`, say): the sign-in's cookie belongs to the address it started from. "Gelbien's own Google key isn't working" means `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is wrong, or the client was deleted.
+
 Any Node host works (`npm run build && npm start`).
 
 ## How it works
@@ -95,7 +97,7 @@ Browser ──(React Query cache, optimistic updates, outbox)──▶ /api/data
    └──(your own key, direct)──▶ Anthropic / Gemini
 ```
 
-- **Auth** (`src/server/*`, `src/app/api/auth/*`): Google OAuth code flow with PKCE. The session (including the Google refresh token) lives in an **encrypted** (JWE, A256GCM) httpOnly cookie, so no database is needed. Access tokens refresh automatically.
+- **Auth** (`src/server/*`, `src/app/api/auth/*`): Google OAuth code flow with PKCE. The session (including the Google refresh token) lives in an **encrypted** (JWE, A256GCM) httpOnly cookie, so no database is needed. Access tokens refresh automatically. Signing out drops the cookie and nothing else: revoking the token at Google would sign out the user's other devices too.
 - **Storage** (`src/lib/sheet-schema.ts`, `src/server/sheets.ts`): tabs `Transactions`, `Categories`, `Subcategories`, `Budgets`, `Income`, `Subscriptions`, `Settings`, `Accounts`, `Balances`, `Goals` (tabs added in newer versions are created automatically in existing sheets). Values are written RAW (a description starting with `=` stays text). The sheet stays human-readable — you can edit it in Google Sheets and Gelbien picks it up on the next sync.
 - **Analytics** (`src/lib/finance.ts`): pure, unit-tested functions reproducing the spreadsheet's formulas (budget status at 85%, runway = reserve ÷ net burn, monthly average over months with spending) plus the new charts.
 - **Demo mode** (`src/lib/demo.ts`): deterministic synthetic data; nothing personal is shipped in the code.

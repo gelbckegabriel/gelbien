@@ -18,7 +18,7 @@ const SEND_MS = 20_000;
 /** What the server answered, or an ApiError with its reason */
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error || res.statusText, body.code);
+  if (!res.ok) throw new ApiError(res.status, body.error || res.statusText, body.code, body.problem);
   return body as T;
 }
 
@@ -164,6 +164,11 @@ export function clearDemo() {
   } catch {
     /* ignore */
   }
+}
+
+/** For a spreadsheet that's gone: takes it out of Drive's trash, or makes another with `data` in it (empty without). */
+export async function recoverSheet(what: { do: "restore" } | { do: "new"; locale: Locale; data?: Dataset }): Promise<void> {
+  await json(await fetch("/api/sheet", { method: "POST", headers: { "Content-Type": "application/json", "x-gelbien": "1" }, body: JSON.stringify(what) }));
 }
 
 export async function uploadReceiptFile(file: Blob, name: string): Promise<{ id: string; url: string }> {

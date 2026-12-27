@@ -105,16 +105,41 @@ describe("outbox", () => {
   });
 
   it("gives up a change that waited only when it can never be accepted", async () => {
-    const { box, server, refused } = setup({ answer: offline });
+    const { box, server, refused, gone, held } = setup({ answer: offline });
     await box.push(ME, [add("a")]);
     await box.push(ME, [add("b")]);
     server.answer = () => new ApiError(403, "Drive is full", "storage");
     await box.flush(ME);
     expect(box.pending(ME)).toHaveLength(2);
-    server.answer = (m) => (idOf(m) === "a" ? new ApiError(400, "Invalid data") : undefined);
+    server.answer = (m) => (idOf(m) === "a" ? new ApiError(400, "Invalid data", "invalid") : undefined);
     await box.flush(ME);
     expect(refused.map((h) => idOf(h.ms[0]))).toEqual(["a"]);
     expect(server.sent).toEqual(["b"]);
+    // two waited, but only one was sent
+    expect(gone).toEqual([1]);
+    expect(held.at(-1)).toBe(0);
+  });
+
+  it("keeps what waited while the spreadsheet is put back as it was", async () => {
+    const { box, server, refused, gone } = setup({ answer: offline });
+    await box.push(ME, [add("a")]);
+    server.answer = () => new ApiError(400, "Unable to parse range", "sheet");
+    await box.flush(ME);
+    expect(box.pending(ME)).toHaveLength(1);
+    expect([refused, gone]).toEqual([[], []]);
+    server.answer = () => undefined;
+    await box.flush(ME);
+    expect(server.sent).toEqual(["a"]);
+    expect(gone).toEqual([1]);
+  });
+
+  it("says nothing was sent when the only one that waited was refused", async () => {
+    const { box, server, gone, held } = setup({ answer: offline });
+    await box.push(ME, [add("a")]);
+    server.answer = () => new ApiError(400, "Invalid data", "invalid");
+    await box.flush(ME);
+    expect(gone).toEqual([]);
+    expect(held.at(-1)).toBe(0);
   });
 
   it("never sends one person's changes as another", async () => {

@@ -5,6 +5,7 @@ import { POST as logout } from "@/app/api/auth/logout/route";
 import { GET as session } from "@/app/api/auth/session/route";
 import { GET as readData, POST as writeData } from "@/app/api/data/route";
 import { POST as writeReceipt } from "@/app/api/receipts/route";
+import { POST as recoverSheet } from "@/app/api/sheet/route";
 import { applyMutationToDataset } from "@/lib/data/reducer";
 import { buildDemoDataset } from "@/lib/demo";
 import { extraPaymentLink } from "@/lib/plans";
@@ -191,19 +192,178 @@ describe("Google in trouble", () => {
     expect((await read()).status).toBe(200);
   });
 
+  it.each([
+    ["userRateLimitExceeded", 403, [429, "rateLimit"]],
+    ["dailyLimitExceeded", 403, [429, "dailyLimit"]],
+    ["ABORTED", 409, [502, "unavailable"]],
+    ["domainPolicy", 403, [403, "blocked"]],
+    ["SERVICE_DISABLED", 403, [403, "api"]],
+    ["storageQuotaExceeded", 403, [403, "storage"]],
+  ])("tells %s from the others", async (reason, code, said) => {
+    await signIn();
+    google.answerWith((_, url) => (url.includes("sheets.googleapis.com") ? answer({ error: { message: "no", errors: [{ reason }] } }, code) : null));
+    expect(await status(await read())).toEqual(said);
+  });
+
+  it("says it can wait when Google can't be reached at all", async () => {
+    await signIn();
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(await status(await read())).toEqual([502, "unavailable"]);
+    expect(await status(await send({ op: "deleteGoal", id: "g" }))).toEqual([502, "unavailable"]);
+  });
+
+  it("doesn't blame the login when the app's own key is wrong", async () => {
+    await signIn();
+    google.answerWith((_, url) => (url.endsWith("/token") ? answer({ error: "invalid_client" }, 401) : url.includes("sheets.googleapis.com") ? answer({ error: { message: "expired" } }, 401) : null));
+    expect(await status(await read())).toEqual([403, "setup"]);
+    expect((await (await session()).json()).user).not.toBeNull();
+    expect(await signIn()).toBe("/login?error=setup");
+  });
+
+  // a save that Google fails halfway, then sent again by itself (outbox.ts)
+  const start = everything();
+  it.each(["saveBalances", "saveBudget", "saveCategories", "deleteAccount", "saveSettings", "replaceAll"] as const)("loses nothing when it fails in the middle of %s", async (op) => {
+    await signIn();
+    await send({ op: "replaceAll", data: start });
+    const before = (await (await read()).json()) as Dataset;
+    const m = everyChange(start)[op];
+    // every request of it fails once, one after another: whichever was the last, what's there is still all there
+    for (let nth = 1, done = false; !done && nth < 12; nth++) {
+      let asked = 0;
+      google.answerWith((_, url) => (url.includes("sheets.googleapis.com") && ++asked === nth ? answer({ error: { message: "down" } }, 503) : null));
+      done = (await send(m)).status === 200;
+      google.answerWith(() => null);
+      const now = (await (await read()).json()) as Dataset;
+      if (op !== "replaceAll") expect(now.transactions).toHaveLength(before.transactions.length);
+      if (op !== "deleteAccount" && op !== "replaceAll") expect(now.balances.length).toBeGreaterThanOrEqual(before.balances.length);
+    }
+    const after = (await (await read()).json()) as Dataset;
+    expect({ ...after, meta: null }).toEqual({ ...applyMutationToDataset(before, m), meta: null });
+  });
+
   it("signs out when Google doesn't take the login anymore", async () => {
     await signIn();
     google.answerWith((_, url) => (url.includes("sheets.googleapis.com") ? answer({ error: { message: "expired" } }, 401) : url.endsWith("/token") ? answer({ error: "invalid_grant" }, 400) : null));
     expect(await status(await read())).toEqual([401, "auth"]);
     expect((await (await session()).json()).user).toBeNull();
   });
+});
 
-  it("makes another spreadsheet when the user deleted theirs", async () => {
+describe("a spreadsheet that's gone", () => {
+  const add = { op: "addTransaction", tx: { ...buildDemoDataset("en", "2026-12-21").transactions[0], id: "mine" } };
+  const recover = (body: unknown, headers: Record<string, string> = { "x-gelbien": "1" }) => recoverSheet(new Request(`${ORIGIN}/api/sheet`, { method: "POST", headers, body: JSON.stringify(body) }));
+  const ids = async (): Promise<string[]> => ((await (await read()).json()) as Dataset).transactions.map((t) => t.id);
+  beforeEach(async () => {
     await signIn();
-    google.loseEverything();
+    await send(add);
+  });
+
+  it("is still used from the trash, with a warning, also after signing in again", async () => {
+    google.trashEverything();
     const ds = (await (await read()).json()) as Dataset;
-    expect(ds.transactions).toEqual([]);
-    expect(ds.categories.length).toBeGreaterThan(0);
-    expect((await (await session()).json()).spreadsheetId).toBe(ds.meta.spreadsheetId);
+    expect([ds.meta.warning, ds.transactions.length]).toEqual(["trashed", 1]);
+    await logout();
+    expect(await signIn()).toBe("/dashboard");
+    expect(await ids()).toEqual(["mine"]);
+    expect(google.books.size).toBe(1);
+
+    expect((await recover({ do: "restore" })).status).toBe(200);
+    expect(((await (await read()).json()) as Dataset).meta.warning).toBeUndefined();
+  });
+
+  it("is said to be in the trash when Google won't open it there", async () => {
+    google.trashEverything();
+    google.answerWith((_, url) => (url.includes("sheets.googleapis.com") ? answer({ error: { message: "no" } }, 404) : null));
+    expect(await status(await read())).toEqual([404, "trashed"]);
+    google.answerWith((_, url) => (url.includes("sheets.googleapis.com") ? answer({ error: { message: "no" } }, 403) : null));
+    expect(await status(await read())).toEqual([403, "trashed"]);
+  });
+
+  it("is never replaced by an empty one, only by one that was asked for", async () => {
+    google.loseEverything();
+    expect(await status(await read())).toEqual([404, "lost"]);
+    expect(await status(await send(add))).toEqual([404, "lost"]);
+    // nor by signing in again in this browser
+    await logout();
+    expect(await signIn()).toBe("/dashboard");
+    expect(await status(await read())).toEqual([404, "lost"]);
+    expect(google.books.size).toBe(0);
+
+    expect((await recover({ do: "new", locale: "en" }, {})).status).toBe(400);
+    expect(google.books.size).toBe(0);
+    expect((await recover({ do: "new", locale: "en" })).status).toBe(200);
+    expect(await ids()).toEqual([]);
+    // asked twice: still one
+    expect((await recover({ do: "new", locale: "en" })).status).toBe(200);
+    expect(google.books.size).toBe(1);
+  });
+
+  it("is made again from what the browser still has", async () => {
+    await send({ op: "replaceAll", data: everything() });
+    const copy = (await (await read()).json()) as Dataset;
+    google.loseEverything();
+    expect((await recover({ do: "new", locale: "en", data: copy })).status).toBe(200);
+    const { meta, ...now } = (await (await read()).json()) as Dataset;
+    expect({ ...now, meta: null }).toEqual({ ...copy, meta: null });
+    expect((await (await session()).json()).spreadsheetId).toBe(meta.spreadsheetId);
+  });
+
+  it("gives way to another one, on every device that still had it", async () => {
+    google.trashEverything();
+    const thisDevice = new Map(cookies);
+    await recover({ do: "new", locale: "en" });
+    expect(await ids()).toEqual([]);
+    cookies.clear();
+    for (const [name, value] of thisDevice) cookies.set(name, value);
+    expect(await ids()).toEqual([]);
+  });
+
+  it("isn't left half made when Google fails while making it", async () => {
+    google.loseEverything();
+    cookies.clear();
+    google.answerWith((_, url) => (url.includes("sheets.googleapis.com") ? answer({ error: { message: "down" } }, 503) : null));
+    expect(await signIn()).toBe("/login?error=unavailable");
+    expect(google.books.size).toBe(0);
+    google.answerWith(() => null);
+    await signIn();
+    expect(((await (await read()).json()) as Dataset).categories.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a spreadsheet changed by hand", () => {
+  const book = () => [...google.books.values()][0];
+  const problem = async (res: Response) => ((await res.json()) as { problem?: unknown }).problem;
+  beforeEach(async () => {
+    await signIn();
+    await send({ op: "addTransaction", tx: { ...buildDemoDataset("en", "2026-12-21").transactions[0], id: "mine" } });
+  });
+
+  it("says which tab was renamed, and works again once it's put back", async () => {
+    const tab = book().get("Transactions")!;
+    book().set("My 'own' expenses", tab);
+    book().delete("Transactions");
+    expect(await problem(await read())).toEqual({ kind: "renamed", tab: "Transactions", now: "My 'own' expenses" });
+    expect(await problem(await send({ op: "deleteTransaction", id: "mine" }))).toEqual({ kind: "renamed", tab: "Transactions", now: "My 'own' expenses" });
+    expect(book().has("Transactions")).toBe(false);
+    book().set("Transactions", tab);
+    book().delete("My 'own' expenses");
+    expect(((await (await read()).json()) as Dataset).transactions).toHaveLength(1);
+  });
+
+  it("neither reads nor writes with the columns moved", async () => {
+    const { rows } = book().get("Transactions")!;
+    for (const row of rows) row.splice(5, 0, "");
+    expect(await problem(await read())).toEqual({ kind: "columns", tab: "Transactions", column: "amount" });
+    const as = JSON.stringify(rows);
+    expect((await send({ op: "deleteTransaction", id: "mine" })).status).toBe(400);
+    expect((await send({ op: "saveTransactionGroup", group: "g", txs: [] })).status).toBe(400);
+    expect(JSON.stringify(rows)).toBe(as);
+  });
+
+  it("says so when the row with the columns' names is gone", async () => {
+    book().get("Transactions")!.rows.shift();
+    expect(await problem(await read())).toEqual({ kind: "header", tab: "Transactions" });
   });
 });

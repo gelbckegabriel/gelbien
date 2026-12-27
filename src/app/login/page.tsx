@@ -9,7 +9,7 @@ import { Logo } from "@/components/logo";
 import { LanguageChips } from "@/components/shell/language";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { useSession } from "@/lib/data/hooks";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { useHydrated } from "@/lib/use-media";
 import { cn, currentMonth } from "@/lib/utils";
@@ -67,6 +67,22 @@ function HeroPreview() {
   );
 }
 
+/** Why they're back here, from the address: the callback's (api/auth/callback), or "expired" from the app itself (AppShell) */
+const ERRORS: Record<string, MessageKey> = {
+  scope: "login.error.scope",
+  config: "login.notConfigured",
+  storage: "login.error.storage",
+  cookie: "login.error.cookie",
+  denied: "login.error.denied",
+  expired: "err.session",
+  api: "err.why.api",
+  setup: "err.why.setup",
+  blocked: "err.why.blocked",
+  rateLimit: "err.why.rateLimit",
+  dailyLimit: "err.why.dailyLimit",
+  unavailable: "err.why.unavailable",
+};
+
 function LoginInner() {
   const hydrated = useHydrated();
   const router = useRouter();
@@ -82,24 +98,7 @@ function LoginInner() {
   }, [isFetchedAfterMount, session?.user, router]);
 
   const error = params.get("error");
-  const errorText =
-    error === "scope"
-      ? t("login.error.scope")
-      : error === "config"
-        ? t("login.notConfigured")
-        : error === "api"
-          ? t("login.error.api")
-          : error === "storage"
-            ? t("login.error.storage")
-            : error === "cookie"
-            ? t("login.error.cookie")
-            : error === "denied"
-              ? t("login.error.denied")
-              : error === "expired"
-                ? t("err.session")
-                : error
-                  ? t("login.error.generic")
-                  : null;
+  const errorText = error && t(ERRORS[error] ?? "login.error.generic");
   const configured = session?.googleConfigured ?? true;
 
   const features = [
