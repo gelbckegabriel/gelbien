@@ -45,24 +45,40 @@ export function Avatar({ name, picture, className }: { name: string; picture?: s
   );
 }
 
-export function UserChip({ compact }: { compact?: boolean }) {
+/** Where you are in the sidebar: it glides from one page to the next, down to the name for Profile */
+export function SidebarMark({ className }: { className: string }) {
+  return (
+    <motion.span
+      layoutId="sidebar-active"
+      className={cn("absolute rounded-xl border border-gold/20 bg-gradient-to-r from-gold/15 to-transparent", className)}
+      transition={{ type: "spring", stiffness: 500, damping: 40 }}
+    />
+  );
+}
+
+/** The bottom of the sidebar: who's signed in, which is also the way to Profile on a computer */
+export function UserChip() {
   const { mode, session } = useMode();
   const { t } = useI18n();
+  const active = usePathname().startsWith("/profile");
   const user = session?.user;
   const name = user?.name ?? t("common.demo");
   return (
     <GuardedLink
       href="/profile"
-      className={cn("flex items-center gap-3 rounded-xl transition-colors hover:bg-white/[0.04]", compact ? "p-0.5" : "border border-line p-2.5")}
+      // it keeps its place, like the pages of the menu
+      scroll={false}
+      className={cn("relative flex items-center gap-3 rounded-xl border p-2.5 transition-colors", active ? "border-transparent" : "border-line hover:border-line-strong hover:bg-white/[0.04]")}
       aria-label={t("nav.profile")}
+      aria-current={active ? "page" : undefined}
+      title={t("nav.profile")}
     >
-      <Avatar name={name} picture={user?.picture} className={compact ? "h-8 w-8" : undefined} />
-      {!compact && (
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium text-ink">{name}</span>
-          <span className="block truncate text-xs text-ink-3">{mode === "demo" ? t("prof.demoMode").split("—")[0].trim() : user?.email}</span>
-        </span>
-      )}
+      {active && <SidebarMark className="-inset-px" />}
+      <Avatar name={name} picture={user?.picture} className="relative" />
+      <span className="relative min-w-0">
+        <span className="block truncate text-sm font-medium text-ink">{name}</span>
+        <span className="block truncate text-xs text-ink-3">{mode === "demo" ? t("prof.demoMode").split("—")[0].trim() : user?.email}</span>
+      </span>
     </GuardedLink>
   );
 }

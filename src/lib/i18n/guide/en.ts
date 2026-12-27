@@ -203,7 +203,7 @@ const en: GuideContent = {
       { title: "Add, hide or delete", body: "**Add category** creates a new one. **Hide** keeps a category out of the expense form while keeping its history. **Delete** removes it, or hides it instead if expenses already use it, so your history stays intact." },
       { title: "Payment methods", body: "Under the categories are the cards and accounts you pay with. Tap one to rename it (past expenses and recurring payments are updated too) or remove it, tap its icon to change its look, and drag it by its dots to reorder: the first one is the default for new recurring expenses. The dashed card adds another." },
       { title: "Save", body: "Changes wait in the bar at the bottom until you press **Save**, or **Reset** to undo them." },
-      { title: "Translate", body: "Changed the app's language? **Translate categories** renames the built-in categories and payment methods into it and, with AI, the ones you created. You review every name before anything changes." },
+      { title: "Translate", body: "Changed the app's language? A message offers to translate your categories too: tap **Review**. The built-in names and the payment methods are ready, so one tap does them all. The ones you created are yours to name; with AI connected, those names are sent to it and come back filled in, and you can go on without waiting for it. Already fine as it is? **Keep** leaves a name alone, and **Keep all** does it for every one you created. **See all** lists every name by category: change any of them, or tap the old one to keep it. Nothing is renamed until you tap **Translate**, and then your past expenses follow. **Translate categories**, at the top of this page, opens the list at any time." },
     ],
   },
 
@@ -211,7 +211,7 @@ const en: GuideContent = {
     title: "Profile",
     summary: "Language, currency, AI, your spreadsheet, backups and signing out.",
     intro: [
-      "Profile holds your account and settings. On a phone, tap your picture at the top right, then **Profile**; on a computer, use the bottom of the sidebar.",
+      "Profile holds your account and settings. On a phone, tap your picture at the top right, then **Profile**; on a computer, click your name at the bottom of the sidebar.",
     ],
     steps: [
       { title: "Account", body: "Shows who's signed in, or Demo. In the demo, **Sign in with Google** switches to your own account. **Sign out** (at the end of the page on a phone) leaves this browser; your data stays safe in your sheet." },

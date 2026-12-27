@@ -7,6 +7,7 @@ import { ICONS } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { LookPicker } from "@/components/ui/look-picker";
 import { Badge } from "@/components/ui/misc";
+import { NameField } from "@/components/ui/name-field";
 import { CATEGORY_ICON_GROUPS } from "@/lib/defaults";
 import { inkOn } from "@/lib/entry";
 import { useI18n } from "@/lib/i18n";
@@ -37,32 +38,10 @@ function Disc({ c, on, className }: { c: PaymentStyle; on: boolean; className?: 
   );
 }
 
-/** The category's name, typed over in place; as wide as what's written, so the pencil stays beside it */
-function NameField({ c, taken, fresh, className, onChange }: { c: Draft; taken: boolean; fresh: boolean; className?: string; onChange: (name: string) => void }) {
+/** The category's name, typed over in place */
+function CategoryName({ c, taken, fresh, className, onChange }: { c: Draft; taken: boolean; fresh: boolean; className?: string; onChange: (name: string) => void }) {
   const { t } = useI18n();
-  return (
-    <label className={cn("group/name relative z-10 flex min-w-0 cursor-text items-center gap-2 font-semibold tracking-tight", className)}>
-      <span className="grid min-w-0">
-        <span aria-hidden className="invisible col-start-1 row-start-1 min-w-[4ch] overflow-hidden whitespace-pre pr-0.5">
-          {c.name || t("cfg.namePh")}
-        </span>
-        <input
-          value={c.name}
-          onChange={(e) => onChange(e.target.value)}
-          // the copy under it sets the width, not the field
-          size={1}
-          autoFocus={fresh}
-          onFocus={(e) => fresh && e.target.select()}
-          placeholder={t("cfg.namePh")}
-          aria-label={t("cfg.namePh")}
-          aria-invalid={taken}
-          maxLength={60}
-          className={cn("col-start-1 row-start-1 w-full min-w-0 truncate rounded bg-transparent text-ink outline-none placeholder:text-ink-3", taken && "text-bad")}
-        />
-      </span>
-      <Pencil aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-3 transition-colors group-focus-within/name:text-gold group-hover/name:text-gold" />
-    </label>
-  );
+  return <NameField value={c.name} placeholder={t("cfg.namePh")} bad={taken} fresh={fresh} maxLength={60} className={cn("font-semibold", className)} onChange={onChange} />;
 }
 
 /** A category in the list. Where it opens in place (phones), its name turns into a field and the rest of it goes under. */
@@ -102,7 +81,7 @@ export function CategoryRow({
       <Disc c={c} on={picked} className={cn("h-10 w-10", c.archived && !picked && "opacity-60")} />
       <div className={cn("min-w-0 flex-1", c.archived && !picked && "opacity-60")}>
         {open ? (
-          <NameField c={c} taken={taken} fresh={fresh} onChange={onRename} className="text-[17px]" />
+          <CategoryName c={c} taken={taken} fresh={fresh} onChange={onRename} className="text-[17px]" />
         ) : (
           <p className={cn("truncate text-[15px] font-medium leading-snug text-ink", taken && "text-bad")}>{c.name.trim() || t("cfg.namePh")}</p>
         )}
@@ -133,7 +112,7 @@ export function PanelHead({ c, uses, taken, fresh, withLook, onChange }: { c: Dr
     <div className="flex items-center gap-3.5 px-5 py-4">
       <Disc c={c} on className="h-12 w-12" />
       <div className="min-w-0 flex-1">
-        <NameField c={c} taken={taken} fresh={fresh} onChange={(name) => onChange({ name })} className="text-[21px] leading-tight" />
+        <CategoryName c={c} taken={taken} fresh={fresh} onChange={(name) => onChange({ name })} className="text-[21px] leading-tight" />
         <p className="text-[13px] text-ink-3">{usage(usesOf(uses, c))}</p>
       </div>
       {withLook && <LookButton value={c} onChange={onChange} />}

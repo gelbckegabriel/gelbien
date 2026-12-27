@@ -1,14 +1,13 @@
 "use client";
 
 import { Languages, Plus } from "lucide-react";
-import { Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CategoryRow, PanelBody, PanelHead, type Uses } from "@/components/categories/category-panel";
 import { DragList, LIFTED } from "@/components/ui/drag-list";
 import { fromPaymentDrafts, subNames, toDraft, toPaymentDrafts, type Draft, type PaymentDraft } from "@/components/categories/draft";
 import { PaymentCards } from "@/components/categories/payment-cards";
 import { PageGate } from "@/components/shell/page-gate";
-import { TranslateCategoriesDialog } from "@/components/translate-categories";
 import { Button } from "@/components/ui/button";
 import { PageHeader, Section } from "@/components/ui/card";
 import { Collapse } from "@/components/ui/collapse";
@@ -17,8 +16,8 @@ import { useDataset, useMutate } from "@/lib/data/hooks";
 import { CATEGORY_COLORS } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset, PaymentStyle } from "@/lib/types";
+import { useUi } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
-import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
 import { addTo, cn, normalize, uid } from "@/lib/utils";
 
@@ -28,9 +27,7 @@ const stylesKey = (st: Record<string, PaymentStyle>) => JSON.stringify(Object.ke
 export default function ConfigPage() {
   return (
     <PageGate>
-      <Suspense>
-        <Config />
-      </Suspense>
+      <Config />
     </PageGate>
   );
 }
@@ -38,26 +35,15 @@ export default function ConfigPage() {
 function Config() {
   const ds = useDataset().data as Dataset;
   const version = `${JSON.stringify(ds.categories)}|${ds.settings.paymentMethods.join("|")}|${JSON.stringify(ds.settings.paymentStyles)}`;
-  // /config?translate=1 (offered after a language change) opens the review straight away
-  const [translate, setTranslate] = useState({ open: false, nonce: 0 });
   // the category that was open, by name: saving re-mounts the editor, which opens on it again
   const [open, setOpen] = useState<string | null>(null);
-  const openTranslate = () => setTranslate((s) => ({ open: true, nonce: s.nonce + 1 }));
-  useLinkParams((params) => {
-    if (params.get("translate") === "1") openTranslate();
-  });
-  return (
-    <>
-      <ConfigEditor key={version} ds={ds} onTranslate={openTranslate} startOpen={open} onSaved={setOpen} />
-      {/* outside the editor, which re-mounts as soon as the translated names are applied */}
-      <TranslateCategoriesDialog key={translate.nonce} ds={ds} open={translate.open} onClose={() => setTranslate((s) => ({ ...s, open: false }))} />
-    </>
-  );
+  return <ConfigEditor key={version} ds={ds} startOpen={open} onSaved={setOpen} />;
 }
 
-function ConfigEditor({ ds, onTranslate, startOpen, onSaved }: { ds: Dataset; onTranslate: () => void; startOpen: string | null; onSaved: (open: string | null) => void }) {
+function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: string | null; onSaved: (open: string | null) => void }) {
   const { t } = useI18n();
   const mutate = useMutate();
+  const openTranslate = useUi((s) => s.openTranslate);
   const initialCats = useMemo(() => toDraft(ds.categories), [ds.categories]);
   const [cats, setCats] = useStashedDraft<Draft[]>("config:categories", () => initialCats);
   const initialPayments = useMemo(() => toPaymentDrafts(ds.settings), [ds.settings]);
@@ -177,7 +163,7 @@ function ConfigEditor({ ds, onTranslate, startOpen, onSaved }: { ds: Dataset; on
         action={
           <>
             {/* works on the saved categories, so pending edits must be saved first */}
-            <Button variant="outline" size="sm" onClick={onTranslate} disabled={dirty} title={dirty ? t("cfg.translateDirty") : undefined}>
+            <Button variant="outline" size="sm" onClick={() => openTranslate("list")} disabled={dirty} title={dirty ? t("cfg.translateDirty") : undefined}>
               <Languages className="h-4 w-4" /> {t("cfg.translate")}
             </Button>
             <Button variant="primary" size="sm" onClick={addCategory}>

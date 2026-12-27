@@ -17,6 +17,7 @@ import { ExpenseDialog } from "../expense-dialog";
 import { Logo, LogoMark } from "../logo";
 import { MonthReviewSheet } from "../month-review";
 import { SubscriptionDialog } from "../subscription-dialog";
+import { TranslateReview } from "../translate/review";
 import { buttonClasses } from "../ui/button";
 import { WelcomeTour } from "../welcome-tour";
 import { MonthPicker } from "./month-picker";
@@ -261,6 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <SubscriptionDialog />
           <BillAmountsDialog />
           <MonthReviewSheet />
+          <TranslateReview />
           <UnsavedDialog />
           <WelcomeTour />
         </>

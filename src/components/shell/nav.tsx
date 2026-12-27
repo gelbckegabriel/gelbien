@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, LayoutDashboard, ListOrdered, MessageCircle, PiggyBank, Plus, Tags, Target, UserRound } from "lucide-react";
+import { BookOpen, LayoutDashboard, ListOrdered, MessageCircle, PiggyBank, Plus, Tags, Target } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,18 +14,20 @@ import { CoinMark, Logo } from "../logo";
 import { Burst } from "../ui/burst";
 import { Button } from "../ui/button";
 import { GuardedLink } from "./unsaved";
-import { UserChip } from "./user-chip";
+import { SidebarMark, UserChip } from "./user-chip";
 
-export const NAV: { href: string; label: MessageKey; icon: typeof LayoutDashboard }[] = [
+/** The sidebar's menu. Profile isn't in it: that's the name at its bottom (UserChip), and in phones' account menu. */
+const NAV: { href: string; label: MessageKey; icon: typeof LayoutDashboard }[] = [
   { href: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard },
   { href: "/budget", label: "nav.budget", icon: PiggyBank },
   { href: "/goals", label: "nav.goals", icon: Target },
   { href: "/expenses", label: "nav.expenses", icon: ListOrdered },
-  { href: "/chat", label: "nav.chat", icon: MessageCircle },
   { href: "/config", label: "nav.config", icon: Tags },
-  { href: "/profile", label: "nav.profile", icon: UserRound },
+  { href: "/chat", label: "nav.chat", icon: MessageCircle },
   { href: "/guide", label: "nav.guide", icon: BookOpen },
 ];
+/** Every page, from the top of the sidebar to its bottom */
+export const PAGES = [...NAV.map((n) => n.href), "/profile"];
 
 /**
  * The + of every "add expense" button: turns into × while the new expense is open, and a press sends
@@ -82,7 +84,7 @@ export function RouteWarmup() {
   const router = useRouter();
   useEffect(() => {
     const warm = () => {
-      for (const item of NAV) router.prefetch(item.href);
+      for (const page of PAGES) router.prefetch(page);
     };
     // once the page has settled (Safari has no requestIdleCallback)
     const start = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(warm, { timeout: 1500 }) : null;
@@ -144,13 +146,7 @@ export function Sidebar() {
                 active ? "text-ink" : "text-ink-3 hover:bg-white/[0.03] hover:text-ink-2",
               )}
             >
-              {active && (
-                <motion.span
-                  layoutId="sidebar-active"
-                  className="absolute inset-0 rounded-xl border border-gold/20 bg-gradient-to-r from-gold/15 to-transparent"
-                  transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                />
-              )}
+              {active && <SidebarMark className="inset-0" />}
               <SidebarItem item={item} active={active} label={t(item.label)} />
             </GuardedLink>
           );

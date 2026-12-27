@@ -11,6 +11,8 @@ interface DrawerProps {
   title: React.ReactNode;
   /** beside the title */
   action?: React.ReactNode;
+  /** in the middle, instead of the title (which is still read out) */
+  header?: React.ReactNode;
   footer?: React.ReactNode;
   /** only its handle on top (the title is for screen readers), and what's behind it stays in plain sight */
   bare?: boolean;
@@ -45,7 +47,7 @@ export function Drawer({ open, onOpenChange, onKeyDown, ...panel }: DrawerProps)
   );
 }
 
-function Panel({ title, action, footer, bare, children, close }: Omit<DrawerProps, "open" | "onOpenChange" | "onKeyDown"> & { close: () => void }) {
+function Panel({ title, action, header, footer, bare, children, close }: Omit<DrawerProps, "open" | "onOpenChange" | "onKeyDown"> & { close: () => void }) {
   const drag = useDragControls();
   const y = useMotionValue(0);
   return (
@@ -66,8 +68,11 @@ function Panel({ title, action, footer, bare, children, close }: Omit<DrawerProp
     >
       <div className={cn("shrink-0 touch-none px-5 pt-2.5", bare && "pb-2.5")} onPointerDown={(e) => drag.start(e)}>
         <span aria-hidden className="mx-auto block h-1 w-9 rounded-full bg-white/15" />
-        {bare ? (
-          <Dialog.Title className="sr-only">{title}</Dialog.Title>
+        {bare || header ? (
+          <>
+            <Dialog.Title className="sr-only">{title}</Dialog.Title>
+            {header && <div className="flex justify-center pb-1 pt-5">{header}</div>}
+          </>
         ) : (
           <div className="flex h-12 items-center justify-between gap-3">
             <Dialog.Title className="text-[17px] font-semibold tracking-tight text-ink">{title}</Dialog.Title>

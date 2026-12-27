@@ -2,14 +2,13 @@
 
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
-import { NAV } from "@/components/shell/nav";
+import { PAGES } from "@/components/shell/nav";
 import { useGate } from "@/components/shell/page-gate";
 import { leavePage, turnPage } from "@/components/shell/page-turn";
 import { introRemaining } from "@/lib/motion";
 
-// The order of the pages in each layout's navigation: phones' bottom bar (then the rest), the sidebar
+// The order of the pages in each layout's navigation: phones' bottom bar (then the rest). Computers' is the sidebar's, PAGES
 const PHONE_ORDER = ["/dashboard", "/budget", "/expenses", "/goals", "/chat", "/config", "/profile", "/guide"];
-const SIDEBAR_ORDER = NAV.map((n) => n.href);
 
 // The page shown last, and how far down each page was when it was left
 let previous: string | null = null;
@@ -23,7 +22,7 @@ if (typeof window !== "undefined") {
 
 /** 1: the new page is further along the nav, -1: back, 0: neither (or the first page). */
 function direction(from: string | null, to: string, computer: boolean) {
-  const order = computer ? SIDEBAR_ORDER : PHONE_ORDER;
+  const order = computer ? PAGES : PHONE_ORDER;
   const a = from ? order.findIndex((p) => from.startsWith(p)) : -1;
   const b = order.findIndex((p) => to.startsWith(p));
   return a < 0 || b < 0 || a === b ? 0 : b > a ? 1 : -1;

@@ -1,7 +1,6 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
 import { useLatestDataset, useMutate } from "@/lib/data/hooks";
@@ -10,6 +9,7 @@ import { LOCALES, translate, useI18n, usePrefs } from "@/lib/i18n";
 import { loadGuide } from "@/lib/i18n/guide";
 import { painted } from "@/lib/motion";
 import type { Locale } from "@/lib/types";
+import { useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { reword } from "../slide-over";
@@ -70,15 +70,20 @@ async function speak(l: Locale) {
   await reword(() => usePrefs.getState().setLocale(l));
 }
 
+const OFFER = "translate-offer";
+
 /**
  * Changes the language here and in the sheet, so every device follows. Built-in categories and payment
- * methods stay in the language the sheet was created in: it offers to switch them too.
+ * methods stay in the language the sheet was created in: a message offers to translate them too,
+ * and only its "Review" opens the question (translate/review.tsx).
  */
 export function useChangeLanguage() {
   const latest = useLatestDataset();
   const mutate = useMutate();
-  const router = useRouter();
+  const openTranslate = useUi((s) => s.openTranslate);
   return async (l: Locale) => {
+    // what was offered for the language before
+    toast.dismiss(OFFER);
     // saved once the words have settled: it draws the page once more
     await speak(l);
     // another one was picked meanwhile: that's the one to save
@@ -87,10 +92,12 @@ export function useChangeLanguage() {
     if (!ds || l === ds.settings.locale) return;
     mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, locale: l } });
     if (!hasBuiltInTranslations(ds.categories, l) && !paymentTranslations(ds.settings.paymentMethods, l).length) return;
-    const review = () => router.push("/config?translate=1");
+    // after what "Save and continue" saves is there: it's asked about too
+    const review = () => void painted().then(() => openTranslate("quick"));
     toast(translate(l, "cfg.tr.offer"), {
-      id: "translate-offer",
+      id: OFFER,
       duration: 10_000,
+      // renaming draws the page's forms again, which would lose what's being changed in them
       action: { label: translate(l, "cfg.tr.review"), onClick: () => (hasUnsaved() ? askToLeave(review) : review()) },
     });
   };

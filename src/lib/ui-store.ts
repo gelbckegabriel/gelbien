@@ -28,6 +28,8 @@ interface ExpenseDialogState {
   nonce: number;
 }
 
+export type TranslateView = "quick" | "list";
+
 interface UiState {
   month: string;
   setMonth: (m: string) => void;
@@ -52,6 +54,10 @@ interface UiState {
   billAmounts: { open: boolean; charges: BillCharge[]; paidOn?: string; nonce: number };
   askBillAmounts: (charges: BillCharge[], paidOn?: string) => void;
   closeBillAmounts: () => void;
+  /** Translating the names of the categories (translate/review.tsx): the quick question ("Review", after the language changes) or the whole list */
+  translate: { open: boolean; view: TranslateView; nonce: number };
+  openTranslate: (view: TranslateView) => void;
+  closeTranslate: () => void;
   /** Month-end review sheet */
   review: { open: boolean; month: string };
   openReview: (month: string) => void;
@@ -99,6 +105,9 @@ export const useUi = create<UiState>()(
       billAmounts: { open: false, charges: [], nonce: 0 },
       askBillAmounts: (charges, paidOn) => set((s) => ({ billAmounts: { open: true, charges, paidOn, nonce: s.billAmounts.nonce + 1 } })),
       closeBillAmounts: () => set((s) => ({ billAmounts: { ...s.billAmounts, open: false } })),
+      translate: { open: false, view: "quick", nonce: 0 },
+      openTranslate: (view) => set((s) => ({ translate: { open: true, view, nonce: s.translate.nonce + 1 } })),
+      closeTranslate: () => set((s) => ({ translate: { ...s.translate, open: false } })),
       review: { open: false, month: currentMonth() },
       openReview: (month) => set({ review: { open: true, month } }),
       closeReview: () => set((s) => ({ review: { ...s.review, open: false } })),

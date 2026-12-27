@@ -203,7 +203,7 @@ const fr: GuideContent = {
       { title: "Ajouter, masquer ou supprimer", body: "**Ajouter une catégorie** en crée une nouvelle. **Masquer** retire une catégorie du formulaire de dépense tout en gardant son historique. **Supprimer** l'enlève, ou la masque à la place si des dépenses l'utilisent déjà, pour garder votre historique intact." },
       { title: "Moyens de paiement", body: "Sous les catégories se trouvent les cartes et comptes avec lesquels vous payez. Touchez-en un pour le renommer (les dépenses passées et les paiements récurrents sont mis à jour aussi) ou le retirer, touchez son icône pour changer son apparence, et faites-le glisser par ses points pour changer l'ordre : le premier est celui par défaut pour les nouvelles dépenses récurrentes. La carte en pointillés en ajoute un autre." },
       { title: "Enregistrer", body: "Les changements attendent dans la barre du bas jusqu'à ce que vous touchiez **Enregistrer**, ou **Réinitialiser** pour les annuler." },
-      { title: "Traduire", body: "Vous avez changé la langue de l'application ? **Traduire les catégories** renomme dans cette langue les catégories et moyens de paiement intégrés et, avec l'IA, ceux que vous avez créés. Vous vérifiez chaque nom avant tout changement." },
+      { title: "Traduire", body: "Vous avez changé la langue de l'application ? Un message propose de traduire aussi vos catégories : touchez **Revoir**. Les noms intégrés et les moyens de paiement sont prêts : une seule touche suffit pour tous. Ceux que vous avez créés, vous les écrivez vous-même ; avec une IA connectée, ces noms lui sont envoyés et reviennent remplis, et vous pouvez continuer sans l'attendre. Le nom convient déjà ? **Garder** le laisse tel quel, et **Tout garder** le fait pour tous ceux que vous avez créés. **Tout voir** liste chaque nom par catégorie : changez-en un, ou touchez l'ancien pour le garder. Rien n'est renommé avant de toucher **Traduire**, et vos dépenses passées suivent alors. **Traduire les catégories**, en haut de cette page, ouvre la liste à tout moment." },
     ],
   },
 
@@ -211,7 +211,7 @@ const fr: GuideContent = {
     title: "Profil",
     summary: "Langue, devise, IA, votre feuille, sauvegardes et déconnexion.",
     intro: [
-      "Le Profil regroupe votre compte et vos réglages. Sur téléphone, touchez votre photo en haut à droite, puis **Profil** ; sur ordinateur, utilisez le bas du menu latéral.",
+      "Le Profil regroupe votre compte et vos réglages. Sur téléphone, touchez votre photo en haut à droite, puis **Profil** ; sur ordinateur, cliquez sur votre nom, en bas du menu latéral.",
     ],
     steps: [
       { title: "Compte", body: "Affiche qui est connecté, ou Démo. Dans la démo, **Se connecter avec Google** passe à votre propre compte. **Se déconnecter** (en bas de la page sur téléphone) quitte ce navigateur ; vos données restent en sécurité dans votre feuille." },

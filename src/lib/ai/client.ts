@@ -66,22 +66,27 @@ interface JsonRequest<T> {
   effort: Effort;
   /** the error when the model won't */
   refused?: string;
+  /** stops asking */
+  signal?: AbortSignal;
 }
 
 /** Asks for an answer in the shape of `schema`, from whichever provider the user has. */
-async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, context, effort: wanted, refused = "the model declined this request" }: JsonRequest<T>): Promise<T> {
+async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, context, effort: wanted, refused = "the model declined this request", signal }: JsonRequest<T>): Promise<T> {
   if (ai.provider === "anthropic") {
     const client = await anthropic(ai);
     const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
     const { extras, effort } = claudeExtras(ai.model, wanted);
-    const res = await client.beta.messages.parse({
-      model: ai.model,
-      max_tokens: 16000,
-      ...(system ? { system: context ? cachedSystem(system, context) : system } : {}),
-      messages: [{ role: "user", content: file ? [claudeFile(file), { type: "text", text: ask }] : ask }],
-      output_config: { format: betaZodOutputFormat(schema), ...(effort ? { effort } : {}) },
-      ...extras,
-    });
+    const res = await client.beta.messages.parse(
+      {
+        model: ai.model,
+        max_tokens: 16000,
+        ...(system ? { system: context ? cachedSystem(system, context) : system } : {}),
+        messages: [{ role: "user", content: file ? [claudeFile(file), { type: "text", text: ask }] : ask }],
+        output_config: { format: betaZodOutputFormat(schema), ...(effort ? { effort } : {}) },
+        ...extras,
+      },
+      { signal },
+    );
     if (res.stop_reason === "refusal") throw new Error(refused);
     if (!res.parsed_output) throw new Error("the model returned an unexpected format");
     return res.parsed_output;
@@ -95,6 +100,7 @@ async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, contex
       ...(system ? { systemInstruction: context ? `${system}\n\n${context}` : system } : {}),
       responseMimeType: "application/json",
       responseJsonSchema: z.toJSONSchema(schema),
+      abortSignal: signal,
     },
   });
   return schema.parse(JSON.parse(res.text ?? "{}"));
@@ -212,6 +218,7 @@ export async function translateCategoryNames(
   ai: AiSettings,
   groups: NameGroup[],
   locale: Locale,
+  signal?: AbortSignal,
 ): Promise<Map<string, { name: string; subcategories: Map<string, string> }>> {
   const language = LANGUAGE_NAME[locale];
   const ask = [
@@ -224,7 +231,7 @@ export async function translateCategoryNames(
     JSON.stringify(groups),
   ].join("\n");
 
-  const raw = await askForJson(ai, { schema: categoryTranslationSchema, ask, system: "You translate short labels for a personal-finance budgeting app.", effort: "low" });
+  const raw = await askForJson(ai, { schema: categoryTranslationSchema, ask, system: "You translate short labels for a personal-finance budgeting app.", effort: "low", signal });
   return new Map(
     raw.categories.map((c) => [
       c.name,

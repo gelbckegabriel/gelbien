@@ -203,7 +203,7 @@ const pt: GuideContent = {
       { title: "Adicionar, ocultar ou excluir", body: "**Adicionar categoria** cria uma nova. **Ocultar** tira a categoria do formulário de gasto, mas mantém o histórico. **Excluir** remove, ou oculta no lugar de excluir se já houver gastos nela, para não perder o histórico." },
       { title: "Formas de pagamento", body: "Abaixo das categorias ficam os cartões e contas com que você paga. Toque num para renomear (gastos passados e pagamentos recorrentes são atualizados também) ou remover, toque no ícone para mudar a aparência e arraste pelos pontos para reordenar: a primeira é a padrão para novos gastos recorrentes. O cartão tracejado adiciona outra." },
       { title: "Salvar", body: "As mudanças esperam na barra de baixo até você tocar em **Salvar**, ou em **Redefinir** para desfazer." },
-      { title: "Traduzir", body: "Mudou o idioma do app? **Traduzir categorias** renomeia as categorias e formas de pagamento padrão para esse idioma e, com IA, também as que você criou. Você revisa cada nome antes de qualquer mudança." },
+      { title: "Traduzir", body: "Mudou o idioma do app? Uma mensagem oferece traduzir suas categorias também: toque em **Revisar**. Os nomes padrão e as formas de pagamento já estão prontos: um toque resolve todos. Os que você criou, você mesmo escreve; com IA conectada, esses nomes são enviados a ela e voltam preenchidos, e você pode seguir sem esperar por ela. O nome já está bom? **Manter** deixa como está, e **Manter todos** faz isso com todos os que você criou. **Ver todas** lista cada nome por categoria: mude qualquer um, ou toque no antigo para manter. Nada é renomeado até você tocar em **Traduzir**, e aí os gastos antigos acompanham. **Traduzir categorias**, no topo desta página, abre a lista quando quiser." },
     ],
   },
 
@@ -211,7 +211,7 @@ const pt: GuideContent = {
     title: "Perfil",
     summary: "Idioma, moeda, IA, sua planilha, backups e sair.",
     intro: [
-      "O Perfil guarda sua conta e suas configurações. No celular, toque na sua foto no canto superior direito e depois em **Perfil**; no computador, use a parte de baixo do menu lateral.",
+      "O Perfil guarda sua conta e suas configurações. No celular, toque na sua foto no canto superior direito e depois em **Perfil**; no computador, clique no seu nome, na parte de baixo do menu lateral.",
     ],
     steps: [
       { title: "Conta", body: "Mostra quem está conectado, ou Demo. Na demonstração, **Entrar com o Google** passa para a sua própria conta. **Sair** (no fim da página, no celular) desconecta este navegador; seus dados continuam seguros na planilha." },

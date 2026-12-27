@@ -350,6 +350,25 @@ export function hasBuiltInTranslations(categories: { name: string; subcategories
   });
 }
 
+/** The language most of the built-in names are in, of the ones that read differently in `to`. null when there are none. */
+export function writtenIn(categories: { name: string; subcategories: string[] }[], to: Locale): Locale | null {
+  const names = categories.flatMap((c) => [c.name, ...c.subcategories]);
+  const inLanguage = (l: Locale) =>
+    categories.flatMap((c) => {
+      const tr = builtInTranslation(c.name, c.subcategories, l);
+      return [tr.name, ...tr.subcategories];
+    });
+  const target = inLanguage(to);
+  const [best] = (Object.keys(IDX) as Locale[])
+    .filter((l) => l !== to)
+    .map((locale) => {
+      const own = inLanguage(locale);
+      return { locale, count: names.filter((name, i) => own[i] === name && target[i] !== name).length };
+    })
+    .sort((a, b) => b.count - a.count);
+  return best.count > 0 ? best.locale : null;
+}
+
 /** Look up a default category's look (icon + color) by any of its three names — used when importing. */
 export function templateFor(name: string): { icon: string; color: string } | null {
   const tpl = categoryTemplate(name);
