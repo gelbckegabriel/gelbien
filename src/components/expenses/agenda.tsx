@@ -2,7 +2,7 @@
 
 import { Paperclip, Repeat, Split } from "lucide-react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { PRIORITIES, type Category, type MoneyIn, type Transaction } from "@/lib
 import { useUi } from "@/lib/ui-store";
 import { cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 import { isLanding, LANDS } from "../entry/tear-off";
+import { isTurning } from "../shell/page-turn";
 import { atOnce, isSliding } from "../slide-over";
 
 const PAGE = 120;
@@ -199,22 +200,31 @@ function Line({ id, children }: { id: string; children: React.ReactNode }) {
 }
 
 /**
- * A day of the list. It comes in as the page does, and after that opens and folds away like a row; one that's there for
- * what was just saved (`only`) opens for it.
+ * A day of the list. It comes in as the page does the first time (never again when the page comes back, like the cards),
+ * and after that opens and folds away like a row; one that's there for what was just saved (`only`) opens for it.
  */
 function Day({ arrived, id, label, place, only, className, children }: { arrived: React.RefObject<boolean>; id: string; label: string; /** how far down the list */ place: number; /** the one thing on it */ only?: string; className: string; children: React.ReactNode }) {
   const [lands] = useState(() => !!only && isLanding(only));
   const [opens] = useState(() => lands || arrived.current);
+  const box = useRef<HTMLElement>(null);
+  const risen = useRef(false);
+  useLayoutEffect(() => {
+    if (risen.current) return;
+    risen.current = true;
+    // (another month slides in whole)
+    if (opens || isSliding() || isTurning() || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    box.current?.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: Math.min(place, 10) * 30, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" });
+  }, [opens, place]);
   return (
     <motion.section
+      ref={box}
       id={id}
       aria-label={label}
-      // (another month slides in whole)
-      initial={!lands && isSliding() ? false : opens ? { ...CLOSED, ...PADS } : { opacity: 0, transform: "translateY(10px)" }}
-      animate={opens ? { ...OPEN, paddingTop: 8, paddingBottom: 8 } : { opacity: 1, transform: "none" }}
+      initial={opens && (lands || !isSliding()) ? { ...CLOSED, ...PADS } : false}
+      animate={{ ...OPEN, paddingTop: 8, paddingBottom: 8 }}
       variants={GOING}
       exit="dayGone"
-      transition={lands ? LANDING : opens ? { ...UNFOLD, paddingTop: FOLD_PACE, paddingBottom: FOLD_PACE } : { delay: Math.min(place, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
+      transition={lands ? LANDING : { ...UNFOLD, paddingTop: FOLD_PACE, paddingBottom: FOLD_PACE }}
       className={cn(className, "[overflow-y:clip]")}
     >
       {children}

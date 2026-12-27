@@ -508,6 +508,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: 22px 22px 0 0;
   pointer-events: none;
 }
+/* a page making way for another (shell/page-turn.ts), held still over it, under the app's bars */
+.page-leaving {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.page-leaving .sticky {
+  position: relative;
+  top: auto;
+}
 /* between the paper and the words: what's the same on both sides; over them, the dust one turns into the other by */
 .paper-stands {
   position: absolute;

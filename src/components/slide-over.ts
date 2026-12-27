@@ -111,7 +111,7 @@ function viewOf(el: HTMLElement) {
 type View = ReturnType<typeof viewOf>;
 
 /** Leaves out of a copy what's below the view: a page goes on for long, and a copy of all of it takes its time. */
-function trim(from: HTMLElement, copy: HTMLElement, bottom: number) {
+export function trim(from: HTMLElement, copy: HTMLElement, bottom: number) {
   const copies = [...copy.children];
   let cut = false;
   [...from.children].forEach((child, i) => {

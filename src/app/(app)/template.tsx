@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
 import { NAV } from "@/components/shell/nav";
 import { useGate } from "@/components/shell/page-gate";
+import { leavePage, turnPage } from "@/components/shell/page-turn";
 import { introRemaining } from "@/lib/motion";
 
 // The order of the pages in each layout's navigation: phones' bottom bar (then the rest), the sidebar
@@ -32,8 +33,8 @@ function direction(from: string | null, to: string, computer: boolean) {
  * Every page arrives through here. Next keeps recently visited pages alive in the background (hidden,
  * with their state — cacheComponents), so going back to a tab doesn't build it again; this runs both
  * when a page first mounts and each time it's shown again: back where you left it (or at the top the
- * first time), sliding in a little from the side of the tab you came from. One layer, opacity and a
- * transform on the compositor, a quarter of a second — the page is there and usable at once.
+ * first time), side by side with the one you came from (page-turn.ts), a third of a second — the page is there
+ * and usable at once. The first one, with no page before it, rises in as the intro opens.
  */
 export default function Template({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -45,13 +46,18 @@ export default function Template({ children }: { children: React.ReactNode }) {
     if (!el || !open) return;
     const first = previous === null;
     const computer = window.matchMedia("(min-width: 1024px)").matches;
-    const dir = direction(previous, pathname, computer);
     // a link that asks for something (a filter) shows it from the top
-    window.scrollTo(0, window.location.search ? 0 : (scrolledTo.get(pathname) ?? 0));
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const from = dir === 0 ? "translate(0px, 12px)" : computer ? `translate(0px, ${dir * 16}px)` : `translate(${dir * 28}px, 0px)`;
-      el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], {
-        // the first page lands as the intro opens
+    const y = window.location.search ? 0 : (scrolledTo.get(pathname) ?? 0);
+    window.scrollTo(0, y);
+    // Going back, Chrome puts the page where it was by something on it, which is a little off while that's still coming
+    // in: put right as it does, before it's drawn (nobody scrolls that soon).
+    const keep = () => window.scrollY !== y && window.scrollTo(0, y);
+    if (!window.location.hash) {
+      window.addEventListener("scroll", keep);
+      window.setTimeout(() => window.removeEventListener("scroll", keep), 150);
+    }
+    if (!turnPage(el, direction(previous, pathname, computer), computer) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      el.animate([{ opacity: 0, transform: "translate(0px, 12px)" }, { opacity: 1, transform: "none" }], {
         duration: first ? 420 : 260,
         delay: first ? introRemaining() : 0,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -62,12 +68,15 @@ export default function Template({ children }: { children: React.ReactNode }) {
     // How far down it is, kept as it goes: once it's hidden the page is out of the layout, and the
     // window's own reading may already have been cut short to fit what's left.
     const mine = { y: window.scrollY };
+    const top = el.offsetTop + ((el.offsetParent as HTMLElement | null)?.offsetTop ?? 0);
     here = mine;
     const onScroll = () => (mine.y = window.scrollY);
     window.addEventListener("scroll", onScroll, { passive: true });
     // hidden (another page shown) or gone: remember where it was
     return () => {
       window.removeEventListener("scroll", onScroll);
+      // it's still on the screen for a moment longer: React hides it right after this
+      leavePage(el, { top, y: mine.y });
       scrolledTo.set(pathname, mine.y);
       if (here === mine) here = null;
     };
