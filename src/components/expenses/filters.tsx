@@ -7,7 +7,7 @@ import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { PaymentIcon } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
-import { Collapse, Fold } from "@/components/ui/collapse";
+import { Collapse } from "@/components/ui/collapse";
 import { Drawer } from "@/components/ui/drawer";
 import { Input, Segmented } from "@/components/ui/form";
 import { ColorDot } from "@/components/ui/misc";
@@ -82,62 +82,12 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 
 type PickProps = Omit<FilterProps, "sort" | "onSort">;
 
-/** Categories as small chips, for the export: what it takes in, not what they add up to */
-function CategoryChips(p: PickProps) {
-  const { t } = useI18n();
-  if (p.categories.length === 0) return null;
-  return (
-    <Group label={t("exp.col.category")}>
-      <div className="flex flex-wrap gap-1.5">
-        {p.categories.map(({ name }) => (
-          <Chip
-            key={name}
-            small
-            active={p.picked.categories.includes(name)}
-            icon={<CategoryIcon icon={p.looks.get(name)?.icon ?? "Package"} color={p.looks.get(name)?.color ?? REST_COLOR} size="sm" className="h-5 w-5 rounded-full border-0 [&_svg]:h-3 [&_svg]:w-3" />}
-            onClick={() => p.onToggle("categories", name)}
-          >
-            {name}
-          </Chip>
-        ))}
-      </div>
-      <SubcategoryChips {...p} />
-    </Group>
-  );
-}
-
-/** Under the categories, for each one picked: its subcategories, in its colour */
-function SubcategoryChips(p: PickProps) {
-  const { t } = useI18n();
-  return (
-    <AnimatePresence initial={false}>
-      {p.subcategories.map(({ category, options }) => {
-        const color = p.looks.get(category)?.color ?? REST_COLOR;
-        return (
-          <Fold key={category} gap="pt-3">
-            <div role="group" aria-label={`${category}: ${t("form.subcategory")}`} className="border-l-2 pl-3" style={{ borderColor: color }}>
-              <p className="mb-2 text-xs text-ink-3">{category}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {options.map(({ key, name }) => (
-                  <Chip key={key} small active={p.picked.subcategories.includes(key)} icon={<ColorDot color={color} className="h-2 w-2" />} onClick={() => p.onToggle("subcategories", key)}>
-                    {name || t("budget.peek.noSub")}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-          </Fold>
-        );
-      })}
-    </AnimatePresence>
-  );
-}
-
-/** Every filter as small chips, without the order: for the export */
-export function PickFilters(p: PickProps) {
+/** Every filter without the order, for the export: the same as the page's */
+export function PickFilters({ big, ...p }: PickProps & { big?: boolean }) {
   return (
     <>
-      <CategoryChips {...p} />
-      <ChipFilters small {...p} />
+      <CategoryRows big={big} {...p} />
+      <ChipFilters small={!big} {...p} />
     </>
   );
 }

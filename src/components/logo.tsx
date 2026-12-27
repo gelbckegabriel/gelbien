@@ -26,11 +26,13 @@ export function CoinMark({ className }: { className?: string }) {
   );
 }
 
+export const LogoName = ({ className }: { className?: string }) => <span className={cn("gold-text text-lg font-semibold tracking-tight", className)}>Gelbien</span>;
+
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <LogoMark />
-      <span className="gold-text text-lg font-semibold tracking-tight">Gelbien</span>
+      <LogoName />
     </span>
   );
 }

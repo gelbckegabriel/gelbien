@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countPicked, dailyTotals, expenseList, NOTHING_PICKED, pickedIn, subKey, togglePicked, type ExpenseFilters } from "./expense-list";
+import { countPicked, dailyTotals, expenseList, isYear, monthlyTotals, NOTHING_PICKED, pickedIn, scopeOf, subKey, togglePicked, type ExpenseFilters } from "./expense-list";
 import type { Transaction } from "./types";
 import { normalize } from "./utils";
 
@@ -20,6 +20,14 @@ describe("expenseList", () => {
   it("lists the month, or all time", () => {
     expect(expenseList(ALL, none).rows).toHaveLength(5);
     expect(expenseList(ALL, { ...none, month: null }).rows).toHaveLength(6);
+  });
+
+  it("lists a whole calendar year", () => {
+    const years = [...ALL, tx({ date: "2025-12-31", amount: 5, category: "Health" }), tx({ date: "2027-01-01", amount: 7, category: "Health" })];
+    const of = (scope: Parameters<typeof scopeOf>[0]) => expenseList(years, { ...none, ...scopeOf(scope, "2026-12") }).rows.length;
+    expect([of("2025"), of("2026"), of("2027"), of("2024")]).toEqual([1, 6, 1, 0]);
+    expect([of("month"), of("all")]).toEqual([5, 8]);
+    expect(["2026", "all", "month", "20", "2026-12"].map(isYear)).toEqual([true, false, false, false, false]);
   });
 
   it("combines the filters, and says how many there were before", () => {
@@ -140,5 +148,14 @@ describe("a period", () => {
     expect(dates("2026-12-15")).toEqual(["2026-12-15", "2026-12-16"]);
     expect(dates(undefined, "2026-10-31")).toEqual(["2026-10-31"]);
     expect(dates()).toHaveLength(4);
+  });
+});
+
+describe("monthlyTotals", () => {
+  it("adds up each month of the year, and only that year", () => {
+    const totals = monthlyTotals([...ALL, tx({ date: "2025-12-31", amount: 5, category: "Health" })], "2026");
+    expect(totals).toHaveLength(12);
+    expect(totals.slice(9)).toEqual([0, 20, 1809.36]);
+    expect(monthlyTotals(ALL, "2025").every((v) => v === 0)).toBe(true);
   });
 });

@@ -28,11 +28,20 @@ export function togglePicked<K extends keyof Picked>(p: Picked, filter: K, value
 }
 
 export interface Scope {
-  /** "YYYY-MM", or null for all time */
+  /** "YYYY-MM", or null for anything else */
   month: string | null;
-  /** with no month: only from this day on, and up to this one (an export's period) */
+  /** with no month: only from this day on, and up to this one (a year, an export's period). Neither: all time */
   from?: string;
   to?: string;
+}
+
+/** What the Expenses page is about: the month at the top, a whole calendar year ("2025") or all time */
+export type ExpenseScope = "month" | "all" | `${number}`;
+export const isYear = (scope: string): scope is `${number}` => /^\d{4}$/.test(scope);
+
+export function scopeOf(scope: ExpenseScope, month: string): Scope {
+  if (scope === "all") return { month: null };
+  return isYear(scope) ? { month: null, from: `${scope}-01-01`, to: `${scope}-12-31` } : { month };
 }
 
 const within = (date: string, { month, from, to }: Scope) => (month ? monthOf(date) === month : (!from || date >= from) && (!to || date <= to));
@@ -51,7 +60,7 @@ export interface SubcategoryChoices {
 
 /**
  * The Expenses page's list and the choices its filters offer. Categories and payment methods are the ones
- * used in the month (or all time), in an order that holds still while filtering; each category's total is
+ * used in the month (or year, or all time), in an order that holds still while filtering; each category's total is
  * what picking it adds, so it follows the other filters but not the categories picked. The same goes for the
  * subcategories, offered for each category picked once it has more than one.
  */
@@ -114,5 +123,12 @@ const withPicked = (names: string[], picked: string[]) => [...names, ...picked.f
 export function dailyTotals(rows: Transaction[], month: string): number[] {
   const out = Array.from({ length: daysInMonth(month) }, () => 0);
   for (const tx of rows) if (monthOf(tx.date) === month) out[dayOf(tx.date) - 1] += tx.amount;
+  return out.map(round2);
+}
+
+/** What was spent in each month of the year, January to December. */
+export function monthlyTotals(rows: Transaction[], year: string): number[] {
+  const out = Array.from({ length: 12 }, () => 0);
+  for (const tx of rows) if (tx.date.startsWith(`${year}-`)) out[Number(tx.date.slice(5, 7)) - 1] += tx.amount;
   return out.map(round2);
 }

@@ -694,6 +694,51 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 @keyframes strip-day {
   from { opacity: 0; transform: scaleY(0.3); }
 }
+/* The top bar where the month does nothing (TopBar): the calendar goes into the coin (--coin: where that is, from the
+   calendar's left; --month: how wide it is), then the name comes out of it. Coming back, the name and the icons are
+   gone before the calendar opens. */
+.month-box,
+.month-prev,
+.month-name,
+.month-next,
+.bar-name,
+.bar-sync,
+.bar-guide {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.month-box { transform-origin: var(--coin, 0) 50%; transition-delay: 80ms; }
+.month-prev,
+.month-name,
+.month-next { transition-delay: 150ms; }
+/* the arrows go with the words, never over them: gone first, back last */
+.month-prev,
+.month-next { transition-delay: 150ms, 220ms; }
+[data-away] .month-box {
+  opacity: 0;
+  /* lower too, so it goes in behind the coin whole */
+  transform: scale(0.03, 0.6);
+  transition-duration: 230ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1), cubic-bezier(0.9, 0, 1, 1);
+  transition-delay: 0ms;
+}
+[data-away] :is(.month-prev, .month-name, .month-next) {
+  opacity: 0;
+  transform: translateX(calc((var(--coin, 0px) - var(--month, 0px) / 2) * 0.55));
+  transition-duration: 120ms;
+  transition-delay: 0ms;
+}
+[data-away] :is(.month-prev, .month-next) { transition-duration: 120ms, 70ms; }
+.bar-name,
+.bar-sync,
+.bar-guide { opacity: 0; transform: translateX(16px); transition-duration: 110ms; transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+.bar-name { transform: translateX(-102%); }
+[data-away] :is(.bar-name, .bar-sync, .bar-guide) { opacity: 1; transform: none; transition-duration: 260ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+[data-away] .bar-name { transition-delay: 190ms; }
+[data-away] .bar-guide { transition-delay: 70ms; }
+[data-away] .bar-sync { transition-delay: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  .month-box, .month-prev, .month-name, .month-next, .bar-name, .bar-sync, .bar-guide { transition: none; }
+}
 /* a panel coming up over the bottom of a phone's page (Drawer), the page dimming behind it. Leaving has its
    own keyframes: the same name played in reverse wouldn't run again. */
 .drawer[data-state="open"] { animation: drawer-in 380ms cubic-bezier(0.22, 1, 0.36, 1); }

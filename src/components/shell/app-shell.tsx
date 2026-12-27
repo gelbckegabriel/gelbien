@@ -4,7 +4,7 @@ import { CircleHelp, CloudCheck, CloudOff, FileUp, MessageCircle, RefreshCw } fr
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useDataset, useMode, useRefresh } from "@/lib/data/hooks";
 import { useI18n, usePrefs } from "@/lib/i18n";
@@ -14,13 +14,13 @@ import { useFileDrop, useFilePaste } from "@/lib/use-file-drop";
 import { cn } from "@/lib/utils";
 import { BillAmountsDialog } from "../dashboard/bill-amounts";
 import { ExpenseDialog } from "../expense-dialog";
-import { Logo, LogoMark } from "../logo";
+import { Logo, LogoMark, LogoName } from "../logo";
 import { MonthReviewSheet } from "../month-review";
 import { SubscriptionDialog } from "../subscription-dialog";
 import { TranslateReview } from "../translate/review";
 import { buttonClasses } from "../ui/button";
 import { WelcomeTour } from "../welcome-tour";
-import { MonthPicker } from "./month-picker";
+import { goesByMonth, MonthPicker } from "./month-picker";
 import { KeptLink, keepLink } from "./entry-link";
 import { LanguageChips, LanguageMenu } from "./language";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
@@ -50,7 +50,7 @@ function SyncIndicator() {
   );
 }
 
-/** Computers: the guide at this page's section. (On phones it's in the account menu, where there's room.) */
+/** The guide at this page's section. (Phones have the room for it only where the month isn't; it's in the account menu too.) */
 function HelpButton() {
   const { t } = useI18n();
   const pathname = usePathname();
@@ -67,22 +67,60 @@ function HelpButton() {
   );
 }
 
+/**
+ * Where a page doesn't go by the month (Goals, Profile…), the calendar is pulled into the coin; on phones the app's name
+ * comes out of it, and the sync and the guide join chat. Nothing is laid out again: each has its place, over the other's,
+ * and they only move and fade (.month-* and .bar-* in globals.css). On a computer the calendar just folds to its left.
+ */
 function TopBar() {
   const { mode } = useMode();
   const { t } = useI18n();
   const intro = useIntroDelay();
+  const away = !goesByMonth(usePathname());
+  const bar = useRef<HTMLElement>(null);
+  const was = useRef(away);
+  useLayoutEffect(() => {
+    if (was.current === away) return;
+    was.current = away;
+    const picker = bar.current?.querySelector<HTMLElement>("[data-month-picker]");
+    const coin = bar.current?.querySelector<HTMLElement>("[data-coin]");
+    if (!picker || !coin) return;
+    // how far the coin is from the calendar's left, wherever this screen puts them (computers have it in the sidebar)
+    const there = coin.offsetWidth > 0;
+    const box = picker.getBoundingClientRect();
+    const at = coin.getBoundingClientRect();
+    bar.current!.style.setProperty("--coin", `${there ? Math.round(at.left + at.width / 2 - box.left) : 0}px`);
+    bar.current!.style.setProperty("--month", `${Math.round(box.width)}px`);
+    if (there && away && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      coin.animate([{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 340, delay: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }, [away]);
   return (
     <header
+      ref={bar}
+      data-away={away || undefined}
       className={cn("sticky top-0 z-20 border-b border-line/60 bg-bg/80 pt-[env(safe-area-inset-top)] backdrop-blur-md", intro > 0 && "intro-drop")}
       style={intro > 0 ? { ["--intro-delay" as string]: `${intro + 120}ms` } : undefined}
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
-        {/* the smallest phones (under 360px) need the room; the dashboard is in the bottom bar anyway */}
-        <GuardedLink href="/dashboard" scroll={false} className="lg:hidden max-[359px]:hidden" aria-label="Gelbien">
-          <LogoMark />
+      <div className="relative mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
+        {/* the smallest phones (under 360px) need the room: there it's only where the month isn't, laid over its place */}
+        <GuardedLink href="/dashboard" scroll={false} className={cn("relative lg:hidden max-[359px]:absolute max-[359px]:left-4", !away && "max-[359px]:hidden")} aria-label="Gelbien">
+          <span data-coin className="relative z-10 block">
+            <LogoMark />
+          </span>
+          <span aria-hidden className={cn("absolute left-full top-0 ml-2.5 h-8 overflow-hidden", !away && "pointer-events-none")}>
+            <LogoName className="bar-name block pr-0.5 leading-8" />
+          </span>
         </GuardedLink>
-        <MonthPicker className="mx-auto lg:mx-0" />
-        <div className="ml-auto flex items-center gap-1 lg:ml-auto">
+        <MonthPicker away={away} className="mx-auto lg:mx-0" />
+        <div className="relative ml-auto flex items-center gap-1">
+          <div inert={!away} className="absolute right-full top-1/2 mr-1 flex -translate-y-1/2 gap-1 lg:hidden">
+            <span className="bar-sync">
+              <SyncIndicator />
+            </span>
+            <span className="bar-guide">
+              <HelpButton />
+            </span>
+          </div>
           {mode === "demo" && (
             <GuardedLink href="/profile" className="hidden rounded-full border border-gold/30 bg-gold-soft px-2.5 py-1 text-[11px] font-medium text-gold-bright sm:inline">
               {t("common.demo")}

@@ -63,8 +63,9 @@ const dayCount = (from: string, to: string) => daysBetween(from, to) + 1;
 const monthCount = (from: string, to: string) => monthsBetween(from, to) + 1;
 const wholeMonths = (from: string, to: string) => from.endsWith("-01") && to === lastDayOf(monthOf(to));
 
-/** "December 2026", "October – December 2026", "Dec 3 – 15, 2026" */
+/** "December 2026", "October – December 2026", "2026" for all of it, "Dec 3 – 15, 2026" */
 export function periodName(from: string, to: string, f: Formatters): string {
+  if (from.endsWith("-01-01") && to === `${from.slice(0, 4)}-12-31`) return from.slice(0, 4);
   return wholeMonths(from, to) ? f.monthRange(monthOf(from), monthOf(to)) : f.dateRange(from, to);
 }
 

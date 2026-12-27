@@ -20,8 +20,8 @@ import { SidebarMark, UserChip } from "./user-chip";
 const NAV: { href: string; label: MessageKey; icon: typeof LayoutDashboard }[] = [
   { href: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard },
   { href: "/budget", label: "nav.budget", icon: PiggyBank },
-  { href: "/goals", label: "nav.goals", icon: Target },
   { href: "/expenses", label: "nav.expenses", icon: ListOrdered },
+  { href: "/goals", label: "nav.goals", icon: Target },
   { href: "/config", label: "nav.config", icon: Tags },
   { href: "/chat", label: "nav.chat", icon: MessageCircle },
   { href: "/guide", label: "nav.guide", icon: BookOpen },
@@ -160,7 +160,7 @@ export function Sidebar() {
 }
 
 // Phones: Dashboard, Budget, +, Expenses, Goals — Chat moves to the top bar. Five equal columns.
-const MOBILE = [NAV[0], NAV[1], null, NAV[3], NAV[2]] as const;
+const MOBILE = [NAV[0], NAV[1], null, NAV[2], NAV[3]] as const;
 const columnOf = (href: string | null) => (href ? MOBILE.findIndex((i) => i?.href === href) : -1);
 const COIN = 22; // px
 const GLIDE = "cubic-bezier(0.4, 0.55, 0.2, 1)";

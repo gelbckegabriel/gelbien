@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { Agenda, dayId } from "@/components/expenses/agenda";
-import { DayStrip } from "@/components/expenses/day-strip";
+import { DayStrip, YearStrip } from "@/components/expenses/day-strip";
 import { ExportButton } from "@/components/expenses/export";
 import { FilterBar, FilterPanel, SearchBox, type FilterProps } from "@/components/expenses/filters";
 import { PageGate } from "@/components/shell/page-gate";
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { AnimatedNumber, EmptyState, fitFont } from "@/components/ui/misc";
 import { atOnce, gatherPage, slideMonth } from "@/components/slide-over";
 import { useDataset } from "@/lib/data/hooks";
-import { countPicked, dailyTotals, expenseList, listedMoneyIn, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
+import { countPicked, dailyTotals, expenseList, isYear, listedMoneyIn, monthlyTotals, NOTHING_PICKED, scopeOf, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { painted } from "@/lib/motion";
@@ -40,9 +40,11 @@ function Expenses() {
   const month = useUi((s) => s.month);
   const openExpense = useUi((s) => s.openExpense);
   const { t, f } = useI18n();
-  // the month, or all time: chosen in the month picker at the top
+  // the month, a whole year, or all time: chosen in the month picker at the top
   const [scope, setScope] = useExpenseScope();
   const allTime = scope === "all";
+  const year = isYear(scope) ? scope : null;
+  const period = useMemo(() => scopeOf(scope, month), [scope, month]);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Picked>(NOTHING_PICKED);
   const [sort, setSort] = useView("expenses.sort", "date", ["date", "amount"] as const);
@@ -90,18 +92,18 @@ function Expenses() {
 
   const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
   const list = useMemo(
-    () => expenseList(ds.transactions, { month: allTime ? null : month, q, ...picked }),
-    [ds.transactions, allTime, month, q, picked],
+    () => expenseList(ds.transactions, { ...period, q, ...picked }),
+    [ds.transactions, period, q, picked],
   );
   const rows = useMemo(() => [...list.rows].sort(sort === "amount" ? (a, b) => b.amount - a.amount : newestFirst), [list.rows, sort]);
   // Money in (gifts, side jobs…) shows in its day, in its own colour, and never counts in the totals of spending.
   const ins = useMemo(
-    () => listedMoneyIn(ds.moneyIn ?? [], { month: allTime ? null : month, q, ...picked }, (m) => t(`in.kind.${m.kind}`)),
-    [ds.moneyIn, allTime, month, picked, q, t],
+    () => listedMoneyIn(ds.moneyIn ?? [], { ...period, q, ...picked }, (m) => t(`in.kind.${m.kind}`)),
+    [ds.moneyIn, period, picked, q, t],
   );
   const shown = useMemo(() => {
     if (!behind) return { rows, ins, picked, byAmount: sort === "amount" };
-    const was = { month: allTime ? null : month, q, ...behind.picked };
+    const was = { ...period, q, ...behind.picked };
     const byAmount = behind.sort === "amount";
     return {
       rows: [...expenseList(ds.transactions, was).rows].sort(byAmount ? (a, b) => b.amount - a.amount : newestFirst),
@@ -109,10 +111,10 @@ function Expenses() {
       picked: behind.picked,
       byAmount,
     };
-  }, [behind, rows, ins, picked, sort, allTime, month, q, ds.transactions, ds.moneyIn, t]);
+  }, [behind, rows, ins, picked, sort, period, q, ds.transactions, ds.moneyIn, t]);
   // the strip is gold, or the category's colour while it's the only one picked
   const tint = shown.picked.categories.length === 1 ? looks.get(shown.picked.categories[0])?.color : undefined;
-  const days = useMemo(() => (allTime ? [] : dailyTotals(shown.rows, month)), [allTime, shown.rows, month]);
+  const totals = useMemo(() => (allTime ? [] : year ? monthlyTotals(shown.rows, year) : dailyTotals(shown.rows, month)), [allTime, year, shown.rows, month]);
 
   const goToDay = (date: string) => {
     if (![...shown.rows, ...shown.ins].some((x) => x.date === date)) return;
@@ -121,6 +123,12 @@ function Expenses() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(dayId(date))?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   };
+  /** From the year, one of its months: the same as picking it in the calendar */
+  const openMonth = (m: string) =>
+    gatherPage(() => {
+      useUi.getState().setMonth(m);
+      setScope("month");
+    });
 
   const summary = (
     <Summary
@@ -129,7 +137,7 @@ function Expenses() {
       of={filtered ? list.all : null}
       moneyIn={round2(sum(ins, (m) => m.amount))}
       onClear={filtered ? clearFilters : undefined}
-      menu={<ExportButton ds={ds} start={{ month: allTime ? null : month, picked, query, byAmount: sort === "amount" }} />}
+      menu={<ExportButton ds={ds} start={{ months: allTime ? null : year ? [`${year}-01`, `${year}-12`] : [month, month], picked, query, byAmount: sort === "amount" }} />}
     />
   );
   const filters: FilterProps = {
@@ -159,7 +167,11 @@ function Expenses() {
         {!wide && summary}
         {!allTime && !blank && (
           <div data-by-month className="pt-5 lg:pt-4">
-            <DayStrip month={month} totals={days} color={tint} onPick={shown.byAmount ? undefined : goToDay} />
+            {year ? (
+              <YearStrip year={year} totals={totals} color={tint} onPick={openMonth} />
+            ) : (
+              <DayStrip month={month} totals={totals} color={tint} onPick={shown.byAmount ? undefined : goToDay} />
+            )}
           </div>
         )}
         {!wide && !blank && (
@@ -171,7 +183,7 @@ function Expenses() {
           {shown.rows.length === 0 && shown.ins.length === 0 ? (
             <EmptyState
               icon={<Search className="h-6 w-6" />}
-              title={filtered ? t("exp.empty") : t("exp.emptyMonth")}
+              title={filtered ? t("exp.empty") : year ? t("exp.emptyYear", { year }) : t("exp.emptyMonth")}
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   {filtered ? (
@@ -185,9 +197,15 @@ function Expenses() {
                     </>
                   ) : (
                     <>
-                      <Button variant="ghost" onClick={() => slideMonth(() => useUi.getState().setMonth(addMonths(month, -1)), -1)}>
-                        ← {f.monthShort(addMonths(month, -1))}
-                      </Button>
+                      {year ? (
+                        <Button variant="ghost" onClick={() => slideMonth(() => setScope(`${Number(year) - 1}`), -1)}>
+                          ← {Number(year) - 1}
+                        </Button>
+                      ) : (
+                        <Button variant="ghost" onClick={() => slideMonth(() => useUi.getState().setMonth(addMonths(month, -1)), -1)}>
+                          ← {f.monthShort(addMonths(month, -1))}
+                        </Button>
+                      )}
                       <Button variant="primary" onClick={() => openExpense()}>
                         {t("nav.add")}
                       </Button>
@@ -197,7 +215,7 @@ function Expenses() {
               }
             />
           ) : (
-            <Agenda rows={shown.rows} ins={shown.ins} transactions={ds.transactions} categories={looks} byAmount={shown.byAmount} month={allTime ? null : month} limit={limit} onMore={setLimit} />
+            <Agenda rows={shown.rows} ins={shown.ins} transactions={ds.transactions} categories={looks} byAmount={shown.byAmount} scope={scope === "month" ? month : scope} limit={limit} onMore={setLimit} />
           )}
         </div>
       </div>

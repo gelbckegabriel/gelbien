@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { BillCharge } from "./bills";
 import type { EntryPrefill } from "./entry-link";
+import { isYear, type ExpenseScope } from "./expense-list";
 import type { MoneyIn, Subscription, Transaction } from "./types";
 import { currentMonth } from "./utils";
 
@@ -143,5 +144,8 @@ export function useView<T extends string>(key: string, fallback: T, allowed?: re
   return [value, (v: T) => setView(key, v)];
 }
 
-/** What the Expenses page lists: the month at the top, or all time. The month picker sets it there. */
-export const useExpenseScope = () => useView("expenses.scope", "month", ["month", "all"] as const);
+/** What the Expenses page lists: the month at the top, a whole year, or all time. The month picker sets it there. */
+export function useExpenseScope(): [ExpenseScope, (scope: ExpenseScope) => void] {
+  const [saved, setScope] = useView<string>("expenses.scope", "month");
+  return [saved === "all" || isYear(saved) ? saved : "month", setScope];
+}

@@ -27,8 +27,8 @@ import { PickFilters, SearchBox } from "./filters";
 
 /** What the page shows as it's opened: the export starts from the same. */
 export interface ExportStart {
-  /** null for all time */
-  month: string | null;
+  /** the first and last one, null for all time */
+  months: [string, string] | null;
   picked: Picked;
   query: string;
   byAmount: boolean;
@@ -96,9 +96,10 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
   const touch = useMediaQuery("(pointer: coarse)");
   const [format, setFormat] = useView("expenses.export", "image", FORMATS);
   const [span, setSpan] = useState<Span>(() => {
-    const month = start.month ?? currentMonth();
+    const [a, b] = start.months ?? [currentMonth(), currentMonth()];
     const today = todayISO();
-    return { by: start.month ? "months" : "all", months: [month, month], dates: [`${month}-01`, monthOf(today) === month ? today : lastDayOf(month)] };
+    // up to today, when that's in it
+    return { by: start.months ? "months" : "all", months: [a, b], dates: [`${a}-01`, monthOf(today) >= a && monthOf(today) <= b ? today : lastDayOf(b)] };
   });
   const [picked, setPicked] = useState(start.picked);
   const [query, setQuery] = useState(start.query);
@@ -141,8 +142,9 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
       title={t("exp.export")}
       className="sm:max-w-[58rem]"
       footer={
-        <div className={cn("flex items-center gap-2", first && "flex-row-reverse")}>
-          <p className="min-w-0 flex-1 truncate text-sm text-ink-3 max-sm:hidden">
+        <div className={cn("flex flex-wrap items-center gap-2", first && "flex-row-reverse")}>
+          {/* phones: a line of its own over the buttons, as the preview is far down while the filters are open */}
+          <p className="min-w-0 truncate text-ink-3 max-sm:min-h-5 max-sm:basis-full max-sm:text-center max-sm:text-[13px] sm:flex-1 sm:text-sm">
             {job && (
               <>
                 <span className="font-semibold text-ink">{job.statement.total.amount}</span> · {job.statement.total.note}
@@ -167,6 +169,7 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
           <Filters count={countPicked(picked)} onClear={filtered ? clear : undefined}>
             <SearchBox value={query} onChange={setQuery} />
             <PickFilters
+              big={touch}
               picked={picked}
               onToggle={(filter, value) => setPicked((p) => togglePicked(p, filter, value))}
               categories={list.categories}
@@ -392,8 +395,9 @@ function Filters({ count, onClear, children }: { count: number; onClear?: () => 
           </button>
         )}
       </div>
-      <Collapse show={open}>
-        <div className="space-y-5 px-0.5 pb-1 pt-2">{children}</div>
+      {/* the rows reach a little past the column, and nothing outside this box is seen */}
+      <Collapse show={open} className="-mx-3">
+        <div className="space-y-5 px-3 pb-1 pt-2">{children}</div>
       </Collapse>
     </div>
   );

@@ -13,6 +13,7 @@ export function MonthGrid({
   min,
   max,
   marked,
+  whole,
 }: {
   year: number;
   onYear: (year: number) => void;
@@ -24,6 +25,8 @@ export function MonthGrid({
   max?: string;
   /** Months that get a dot (e.g. months with data) */
   marked?: Set<string>;
+  /** Offers the year itself too, under its months */
+  whole?: { label: string; on: boolean; onPick: () => void };
 }) {
   const { t, f } = useI18n();
   const now = currentMonth();
@@ -53,7 +56,7 @@ export function MonthGrid({
               disabled={(!!min && m < min) || (!!max && m > max)}
               className={cn(
                 "relative h-10 rounded-xl text-sm capitalize transition-colors disabled:pointer-events-none disabled:opacity-30",
-                selected ? "bg-gold text-[#1b1406] font-semibold" : "text-ink-2 hover:bg-white/5",
+                selected ? "bg-gold text-[#1b1406] font-semibold" : whole?.on ? "bg-gold-soft text-gold-bright" : "text-ink-2 hover:bg-white/5",
                 m === now && !selected && "ring-1 ring-gold/40",
               )}
             >
@@ -62,6 +65,16 @@ export function MonthGrid({
             </button>
           );
         })}
+        {whole && (
+          <button
+            type="button"
+            aria-pressed={whole.on}
+            onClick={whole.onPick}
+            className={cn("col-span-3 h-10 rounded-xl border text-sm transition-colors", whole.on ? "border-gold bg-gold font-semibold text-[#1b1406]" : "border-line text-ink-2 hover:bg-white/5")}
+          >
+            {whole.label}
+          </button>
+        )}
       </div>
     </>
   );

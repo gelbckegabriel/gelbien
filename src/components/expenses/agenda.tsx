@@ -31,7 +31,7 @@ export function Agenda({
   transactions,
   categories,
   byAmount,
-  month,
+  scope,
   limit,
   onMore,
 }: {
@@ -42,13 +42,14 @@ export function Agenda({
   transactions: Transaction[];
   categories: Map<string, Category>;
   byAmount: boolean;
-  /** null: all time */
-  month: string | null;
+  /** "YYYY-MM", or with its months as headings: "YYYY" or "all" */
+  scope: string;
   limit: number;
   onMore: (limit: number) => void;
 }) {
   const { f } = useI18n();
-  const allTime = month === null;
+  const allTime = scope === "all";
+  const oneMonth = scope.length === 7;
   // the first ones come in as the page does; any after that, by themselves
   const arrived = useRef(false);
   useEffect(() => {
@@ -128,9 +129,9 @@ export function Agenda({
         list(days[0])
       ) : (
         // (another month is another list)
-        <AnimatePresence key={month ?? "all"}>
+        <AnimatePresence key={scope}>
           {days.flatMap((d, i) => [
-            allTime && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
+            !oneMonth && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
               <motion.h2 key={monthOf(d.date)} initial={isSliding() ? false : CLOSED} animate={OPEN} variants={GOING} exit="rowGone" transition={UNFOLD} className="overflow-clip text-sm font-medium text-ink-2">
                 <span className={cn("block pb-2", i > 0 && "pt-7")}>{f.monthLong(monthOf(d.date))}</span>
               </motion.h2>

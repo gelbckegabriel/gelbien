@@ -18,6 +18,9 @@ describe("periodName", () => {
     expect(periodName("2026-12-01", "2026-12-31", f)).toBe("December 2026");
     expect(periodName("2026-10-01", "2026-12-31", f)).toBe("October – December 2026");
     expect(periodName("2025-11-01", "2026-02-28", f)).toBe("November 2025 – February 2026");
+    // all of a year is just the year
+    expect(periodName("2025-01-01", "2025-12-31", f)).toBe("2025");
+    expect(periodName("2025-01-01", "2026-12-31", f)).toBe("January 2025 – December 2026");
     expect(periodName("2026-12-03", "2026-12-15", f)).toBe("Dec 3 – 15, 2026");
     expect(periodName("2026-12-03", "2026-12-03", f)).toBe("Dec 3, 2026");
     expect(periodName("2026-10-01", "2026-12-31", words("pt").f)).toBe("Outubro – dezembro de 2026");
