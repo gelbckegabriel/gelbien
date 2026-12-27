@@ -1,7 +1,9 @@
+import { MotionGlobalConfig } from "motion/react";
 import { flushSync } from "react-dom";
 import { copyOf } from "@/lib/copy-of";
-import { DUST, groundAt, wordsAt } from "@/lib/dust";
-import { dustBetween, isLarge, marksOf } from "./dust";
+import { behindAt, DUST, wordsAt } from "@/lib/dust";
+import { painted } from "@/lib/motion";
+import { dustBetween, isLarge, marksOf, type Mark } from "./dust";
 
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** A ticket's paper, in ms: how long its foot takes to where the other side ends, and the colour along its edge */
@@ -9,8 +11,13 @@ const PAPER = { foot: 260, edge: 320, even: "cubic-bezier(0.4, 0, 0.2, 1)" };
 
 let finish: (() => void) | null = null;
 let drawing = false;
-/** One side (or month) is making way for the other right now: what's drawn is simply there, no entrance of its own (useRise) */
-export const isSliding = () => finish !== null || drawing;
+/** what the dust is on, meanwhile */
+let changing: HTMLElement | null = null;
+/**
+ * One side (or month) is making way for the other right now: what's drawn is simply there, no entrance of its own
+ * (useRise). With `el`, only if it's part of what the dust is on: the rest of the page goes on as it does.
+ */
+export const isSliding = (el?: Element | null) => (el ? !!changing?.contains(el) : finish !== null || drawing);
 
 const seen = (el: HTMLElement) => el.getClientRects().length > 0;
 
@@ -122,9 +129,9 @@ function trim(from: HTMLElement, copy: HTMLElement, bottom: number) {
 }
 
 /** Lays a copy of a side where it's seen now, for once the side has gone back to its top. `scrolled` is how far it was. */
-function layOver(el: HTMLElement, scrolled: number, { copy, settle }: ReturnType<typeof copyOf>, where: "before" | "after") {
+function layOver(el: HTMLElement, scrolled: number, { copy, settle }: ReturnType<typeof copyOf>, lay: (copy: HTMLElement) => void) {
   Object.assign(copy.style, { position: "absolute", left: px(el.offsetLeft), top: px(el.offsetTop - scrolled), width: px(el.offsetWidth), margin: "0" });
-  el[where](copy);
+  lay(copy);
   settle();
 }
 
@@ -134,8 +141,17 @@ function groundOf(el: HTMLElement, view: View, scrolled: number) {
   ground.copy.classList.add("ground");
   const drawings = ground.copy.querySelectorAll("svg");
   el.querySelectorAll("svg").forEach((svg, i) => isLarge(svg.getBoundingClientRect()) && (drawings[i].dataset.drawing = ""));
+  const copies = ground.copy.querySelectorAll<HTMLElement | SVGElement>("*");
+  const twins = new Map([...el.querySelectorAll("*")].map((x, i) => [x, copies[i]]));
+  /** a text or an icon that's the same before and after is on it too, as it is */
+  const keep = ({ of, ink = "" }: Mark) => {
+    const twin = twins.get(of);
+    if (!twin) return;
+    twin.dataset.same = "";
+    twin.style.setProperty(/^(text|tspan)$/.test(of.localName) ? "fill" : "color", ink, "important");
+  };
   trim(el, ground.copy, view.bottom);
-  return { el: ground.copy, lay: () => layOver(el, scrolled, ground, "before") };
+  return { el: ground.copy, keep, layIn: (layer: HTMLElement) => layOver(el, scrolled, ground, (copy) => layer.append(copy)) };
 }
 
 /** What a ticket can have in the same place on both sides, and is no dust: where it tears, its save button, the pointer to what's picked */
@@ -213,7 +229,7 @@ export function slideOver(swap: () => void, from?: Element | null) {
   finish?.();
   const el = from?.closest('[role="dialog"]')?.querySelector<HTMLElement>("[data-sides]") ?? [...document.querySelectorAll<HTMLElement>("main [data-sides]")].find(seen);
   if (still(el)) return swap();
-  gather(el, swap, false);
+  gather(el, swap, "side");
 }
 
 /**
@@ -224,19 +240,36 @@ export async function reword(swap: () => void) {
   finish?.();
   const el = document.querySelector<HTMLElement>("[data-screen]");
   if (still(el)) return swap();
-  await new Promise<void>((done) => gather(el, swap, true, done));
+  await new Promise<void>((done) => gather(el, swap, "words", done));
 }
+
+/**
+ * The page about something else at once: a month picked from the calendar, other filters. The same dust on all of the
+ * page, or only on one part of it, which stays where it was scrolled to. For one jump, not for what's tapped several
+ * times in a row (`slideMonth`).
+ */
+export function gatherPage(swap: () => void, part = "main") {
+  finish?.();
+  const el = document.querySelector<HTMLElement>(part);
+  if (still(el)) return swap();
+  gather(el, swap, "values");
+}
+
+/** The other side of a coin, the same page in other words, or the same page with other values */
+type Change = "side" | "words" | "values";
 
 /**
  * What's written in `el` comes apart into dust that gathers into what it says once `swap` has drawn it again (dust.ts).
  * What's the same before and after doesn't move. Behind the words, a ticket (every form with a coin) keeps its paper
- * (`paperOf`); a page's cards and bars come one side's over the other's (`groundOf`), or, `same` as they were but for
- * the words, are simply there.
+ * (`paperOf`); a page's cards, bars and charts come one's over the other's (`groundOf`), or, when only the words are
+ * others, are simply there.
  */
-function gather(el: HTMLElement, swap: () => void, same: boolean, done?: () => void) {
+function gather(el: HTMLElement, swap: () => void, change: Change, done?: () => void) {
+  const side = change === "side";
+  const same = change === "words";
   const scroller = el.closest(".overflow-y-auto") ?? document.scrollingElement!;
   const scrolled = scroller.scrollTop;
-  const ticket = same ? null : el.querySelector<HTMLElement>("[data-ticket]");
+  const ticket = !side ? null : el.querySelector<HTMLElement>("[data-ticket]");
   let view = viewOf(el);
   const reading = ticket ? { but: STANDS } : { wordsOnly: true, between: same ? betweenBars(el, view) : undefined };
   // all that's measured first, then what's laid on the page
@@ -247,20 +280,21 @@ function gather(el: HTMLElement, swap: () => void, same: boolean, done?: () => v
   if (!ticket) trim(el, leaving.copy, view.bottom);
   const { copy } = leaving;
   // how far up it goes from where it is now
-  const up = same ? 0 : scrolled;
-  layOver(el, up, leaving, "after");
-  ground?.lay();
+  const up = side ? scrolled : 0;
+  layOver(el, up, leaving, (x) => el.after(x));
+  // a page's cards, with what's the same on them: one layer, all of it seen or fading at once
+  const back = ticket ? null : box("ground-layer", { opacity: "0" });
+  if (back) el.before(back);
+  if (back) ground?.layIn(back);
   const paper = ticket && was && paperOf(el, copy, ticket, was.place, was);
   // (not `visibility`: a field in it would lose the focus)
   el.style.opacity = "0";
-  if (!same) scroller.scrollTop = 0;
+  if (side) scroller.scrollTop = 0;
 
   const extra: Element[] = [copy];
-  if (ground) {
-    extra.push(ground.el);
-    // the page's title is back over what was scrolled past it
-    for (const x of [copy, ground.el]) x.style.clipPath = `inset(${up}px -40px 0)`;
-  }
+  if (back) extra.push(back);
+  // the page's title is back over what was scrolled past it
+  if (ground && side) for (const x of [copy, ground.el]) x.style.clipPath = `inset(${up}px -40px 0)`;
   if (paper) extra.push(paper.paper);
   const playing: Animation[] = [];
   let frame = 0;
@@ -268,6 +302,8 @@ function gather(el: HTMLElement, swap: () => void, same: boolean, done?: () => v
   const end = () => {
     if (finish !== end) return;
     finish = null;
+    changing = null;
+    MotionGlobalConfig.skipAnimations = false;
     cancelAnimationFrame(frame);
     window.clearTimeout(limit);
     for (const a of playing) a.cancel();
@@ -276,70 +312,105 @@ function gather(el: HTMLElement, swap: () => void, same: boolean, done?: () => v
       // an iPhone only has so much memory for these, and is slow to take it back
       if (x instanceof HTMLCanvasElement) x.width = x.height = 0;
     }
-    el.style.opacity = "";
+    Object.assign(el.style, { opacity: "", mixBlendMode: "" });
     delete el.dataset.onPaper;
     // its own edge takes over from the one that ran along it, without fading in
     settled(el);
     done?.();
   };
   finish = end;
-  flushSync(swap);
-  settled(el);
-  const written = el.querySelector<HTMLElement>("[data-ticket]");
-  if (paper && !written) return end();
-
-  view = viewOf(el);
-  // the page may have kept its place by scrolling a little, if what's above it is longer now
-  if (same) copy.style.top = px(el.offsetTop + scroller.scrollTop - scrolled);
-  const { still: unmoved, dust, draw } = dustBetween(before, marksOf(el, view, reading), view.width, view.height);
-  const corner = el.offsetParent?.getBoundingClientRect() ?? view;
-  for (const layer of [unmoved, dust]) {
-    layer.className = layer === unmoved ? "dust-layer dust-layer--under" : "dust-layer";
-    layer.ariaHidden = "true";
-    Object.assign(layer.style, { left: px(view.left - corner.left), top: px(view.top - corner.top) });
-  }
-  extra.push(unmoved, dust);
-  const newGround = ticket ? null : groundOf(el, view, 0);
-  if (newGround) {
-    newGround.lay();
-    extra.push(newGround.el);
-  }
-  el.before(unmoved);
-  copy.after(dust);
-  if (paper && written) {
-    const { under, over, playing: moves } = paper.turned(written, view);
-    el.before(under);
-    copy.after(...over);
-    extra.push(under, ...over);
-    playing.push(...moves);
-  }
-
-  // By its own clock, which a busy moment holds back rather than runs through: the start is always seen. The
-  // browser's own animations wait for it.
-  for (const a of playing) a.pause();
-  let t = 0;
-  let last = 0;
-  const show = () => {
-    const words = wordsAt(t);
-    copy.style.opacity = String(words.leaving);
-    el.style.opacity = String(words.arriving);
-    const behind = groundAt(t);
-    if (ground) ground.el.style.opacity = String(behind.leaving);
-    if (newGround) newGround.el.style.opacity = String(ground ? behind.arriving : behind.only);
-    draw(t);
-  };
-  const tick = (time: number) => {
-    if (last && !t) for (const a of playing) a.play();
-    if (last) t += Math.min(time - last, 34) / DUST.time;
-    last = time;
-    if (t >= 1 || !el.isConnected) return end();
-    show();
-    frame = requestAnimationFrame(tick);
-  };
-  show();
-  frame = requestAnimationFrame(tick);
+  changing = el;
   // a page that stops being drawn halfway (another tab, a phone out of breath) isn't left like that
   limit = window.setTimeout(end, DUST.time * 3);
+  // rows that come and go, numbers that count and charts that grow are where they'll end up: the dust does the moving.
+  // They take a frame or two to get there, under the copy of what was there. (A part of a page sees to it by itself,
+  // with `isSliding`: the rest goes on moving as it does.)
+  MotionGlobalConfig.skipAnimations = change === "values" && el.localName === "main";
+  flushSync(swap);
+  if (change === "values") void painted().then(() => finish === end && arrive());
+  else arrive();
+
+  function arrive() {
+    MotionGlobalConfig.skipAnimations = false;
+    settled(el);
+    const written = el.querySelector<HTMLElement>("[data-ticket]");
+    if (paper && !written) return end();
+
+    if (!side) {
+      // It may be shorter now, or longer above what's in view: where the page is scrolled to without the copies on it,
+      // so that it doesn't jump there once they're gone. They're moved along, to stay where they were seen.
+      const copies = back ? [copy, back] : [copy];
+      for (const x of copies) x.style.display = "none";
+      const at = scroller.scrollTop;
+      for (const x of copies) x.style.display = "";
+      for (const x of ground ? [copy, ground.el] : [copy]) x.style.top = px(el.offsetTop + at - scrolled);
+    }
+    view = viewOf(el);
+    const newGround = back && groundOf(el, view, 0);
+    const { still: unmoved, dust, draw } = dustBetween(before, marksOf(el, view, reading), view.width, view.height, newGround ? { was: ground?.keep, now: newGround.keep } : undefined);
+    const corner = el.offsetParent?.getBoundingClientRect() ?? view;
+    for (const layer of unmoved ? [unmoved, dust] : [dust]) {
+      layer.className = layer === unmoved ? "dust-layer dust-layer--under" : "dust-layer";
+      layer.ariaHidden = "true";
+      Object.assign(layer.style, { left: px(view.left - corner.left), top: px(view.top - corner.top) });
+    }
+    extra.push(dust);
+    if (back && newGround) {
+      newGround.layIn(back);
+      // (see behindAt)
+      for (const x of [el, copy, back, newGround.el, ...(ground ? [ground.el] : [])]) x.style.mixBlendMode = "plus-lighter";
+    }
+    if (unmoved) {
+      extra.push(unmoved);
+      el.before(unmoved);
+    }
+    copy.after(dust);
+    if (paper && written) {
+      const { under, over, playing: moves } = paper.turned(written, view);
+      el.before(under);
+      copy.after(...over);
+      extra.push(under, ...over);
+      playing.push(...moves);
+    }
+
+    // By its own clock, which a busy moment holds back rather than runs through: the start is always seen. The
+    // browser's own animations wait for it.
+    for (const a of playing) a.pause();
+    let t = 0;
+    let last = 0;
+    const show = () => {
+      const words = wordsAt(t);
+      copy.style.opacity = String(words.leaving);
+      el.style.opacity = String(words.arriving);
+      if (back && newGround) {
+        const { seen, turned } = behindAt(t);
+        back.style.opacity = String(seen);
+        if (ground) ground.el.style.opacity = String(1 - turned);
+        newGround.el.style.opacity = String(ground ? turned : 1);
+      }
+      draw(t);
+    };
+    const tick = (time: number) => {
+      if (last && !t) for (const a of playing) a.play();
+      if (last) t += Math.min(time - last, 34) / DUST.time;
+      last = time;
+      if (t >= 1 || !el.isConnected) return end();
+      show();
+      frame = requestAnimationFrame(tick);
+    };
+    show();
+    frame = requestAnimationFrame(tick);
+  }
+}
+
+/** What `swap` draws is simply there: no row of it opens or comes in by itself (`isSliding`) */
+export function atOnce(swap: () => void) {
+  drawing = true;
+  try {
+    flushSync(swap);
+  } finally {
+    drawing = false;
+  }
 }
 
 /**
@@ -348,13 +419,9 @@ function gather(el: HTMLElement, swap: () => void, same: boolean, done?: () => v
  * pressed several times in a row. Nothing `fixed` may be inside, it would move along.
  */
 export function slideMonth(swap: () => void, to: 1 | -1) {
+  finish?.();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return swap();
-  drawing = true;
-  try {
-    flushSync(swap);
-  } finally {
-    drawing = false;
-  }
+  atOnce(swap);
   const drift = to * (window.innerWidth < 640 ? 14 : 20);
   for (const el of document.querySelectorAll<HTMLElement>("main [data-by-month]"))
     if (seen(el)) el.animate([{ opacity: 0.2, transform: `translateX(${drift}px)` }, { opacity: 1, transform: "translateX(0px)" }], { duration: 260, easing: EASE });

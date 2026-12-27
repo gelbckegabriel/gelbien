@@ -1,19 +1,19 @@
 "use client";
 
 import { Paperclip, Repeat, Split } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useMemo, useState } from "react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { MONEY_IN_LOOK, REST_COLOR } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
-import { EASE_OUT, FOLD_AWAY, REVEAL } from "@/lib/motion";
+import { EASE_OUT, FOLD_AWAY, FOLD_PACE, UNFOLD } from "@/lib/motion";
 import { PRIORITIES, type Category, type MoneyIn, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, dayOf, monthOf, round2, sum, todayISO } from "@/lib/utils";
 import { isLanding, LANDS } from "../entry/tear-off";
-import { isSliding } from "../slide-over";
+import { atOnce, isSliding } from "../slide-over";
 
 const PAGE = 120;
 
@@ -30,7 +30,7 @@ export function Agenda({
   transactions,
   categories,
   byAmount,
-  allTime,
+  month,
   limit,
   onMore,
 }: {
@@ -41,11 +41,18 @@ export function Agenda({
   transactions: Transaction[];
   categories: Map<string, Category>;
   byAmount: boolean;
-  allTime: boolean;
+  /** null: all time */
+  month: string | null;
   limit: number;
   onMore: (limit: number) => void;
 }) {
   const { f } = useI18n();
+  const allTime = month === null;
+  // the first ones come in as the page does; any after that, by themselves
+  const arrived = useRef(false);
+  useEffect(() => {
+    arrived.current = true;
+  }, []);
   // parts per split purchase: a purchase shows as one row when all of its parts are listed
   const groupSize = useMemo(() => {
     const m = new Map<string, number>();
@@ -116,32 +123,39 @@ export function Agenda({
 
   return (
     <div>
-      {byAmount
-        ? list(days[0])
-        : days.map((d, i) => (
-            <Fragment key={d.date}>
-              {allTime && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
-                <h2 className={cn("pb-2 text-sm font-medium text-ink-2", i > 0 && "pt-7")}>{f.monthLong(monthOf(d.date))}</h2>
-              )}
-              <Day
-                id={dayId(d.date)}
-                label={f.dayLong(d.date)}
-                place={i}
-                only={onlyOn(d)}
-                className="flex scroll-mt-[calc(env(safe-area-inset-top)+4.5rem)] gap-4 border-t border-line py-2 lg:gap-6"
-              >
-                {/* stays in view beside a long day */}
-                <div aria-hidden className="sticky top-[calc(env(safe-area-inset-top)+5rem)] w-8 shrink-0 self-start pb-1 pt-2.5 text-center">
-                  <span className={cn("block text-xl font-semibold leading-none tabular-nums", d.date === today ? "text-gold-bright" : "text-ink")}>{dayOf(d.date)}</span>
-                  <span className="mt-1 block text-[11px] leading-none text-ink-3">{weekday(d.date, f.weekday)}</span>
-                </div>
-                {list(d)}
-              </Day>
-            </Fragment>
-          ))}
+      {byAmount ? (
+        list(days[0])
+      ) : (
+        // (another month is another list)
+        <AnimatePresence key={month ?? "all"}>
+          {days.flatMap((d, i) => [
+            allTime && (i === 0 || monthOf(days[i - 1].date) !== monthOf(d.date)) && (
+              <motion.h2 key={monthOf(d.date)} initial={isSliding() ? false : CLOSED} animate={OPEN} variants={GOING} exit="rowGone" transition={UNFOLD} className="overflow-clip text-sm font-medium text-ink-2">
+                <span className={cn("block pb-2", i > 0 && "pt-7")}>{f.monthLong(monthOf(d.date))}</span>
+              </motion.h2>
+            ),
+            <Day
+              key={d.date}
+              arrived={arrived}
+              id={dayId(d.date)}
+              label={f.dayLong(d.date)}
+              place={i}
+              only={onlyOn(d)}
+              className="flex scroll-mt-[calc(env(safe-area-inset-top)+4.5rem)] gap-4 border-t border-line py-2 lg:gap-6"
+            >
+              {/* stays in view beside a long day */}
+              <div aria-hidden className="sticky top-[calc(env(safe-area-inset-top)+5rem)] w-8 shrink-0 self-start pb-1 pt-2.5 text-center">
+                <span className={cn("block text-xl font-semibold leading-none tabular-nums", d.date === today ? "text-gold-bright" : "text-ink")}>{dayOf(d.date)}</span>
+                <span className="mt-1 block text-[11px] leading-none text-ink-3">{weekday(d.date, f.weekday)}</span>
+              </div>
+              {list(d)}
+            </Day>,
+          ])}
+        </AnimatePresence>
+      )}
       {left > 0 && (
         <div className="flex justify-center pt-4">
-          <Button onClick={() => onMore(limit + PAGE)}>
+          <Button onClick={() => atOnce(() => onMore(limit + PAGE))}>
             +{Math.min(PAGE, left)} · {left}
           </Button>
         </div>
@@ -153,6 +167,16 @@ export function Agenda({
 /** What a purchase's row goes by: a split one's parts share it */
 const homeOf = (txs: Transaction[]) => (txs.length > 1 ? txs[0].group : txs[0].id);
 
+/** What comes and goes in the list, both the same way */
+const CLOSED = { opacity: 0, height: 0 };
+const OPEN = { opacity: 1, height: "auto" };
+const PADS = { paddingTop: 0, paddingBottom: 0 };
+// read as they start closing: with the dust, or another month, they're simply gone
+const GOING: Variants = {
+  rowGone: () => ({ ...CLOSED, transition: isSliding() ? { duration: 0 } : FOLD_AWAY }),
+  dayGone: () => ({ ...CLOSED, ...PADS, transition: isSliding() ? { duration: 0 } : { ...FOLD_AWAY, paddingTop: FOLD_PACE, paddingBottom: FOLD_PACE } }),
+};
+
 /** One just saved: its place opens at once, and what's on it shows as its ticket lands there (tearTicket) */
 const OPENS = { duration: 0.28, ease: EASE_OUT };
 const LANDING = { height: OPENS, paddingTop: OPENS, paddingBottom: OPENS, opacity: { delay: LANDS, duration: 0.25 } };
@@ -162,30 +186,36 @@ function Line({ id, children }: { id: string; children: React.ReactNode }) {
   return (
     <motion.li
       data-home={id}
-      className={cn("rounded-xl", lands && "[overflow-y:clip]")}
-      initial={lands ? { opacity: 0, height: 0 } : undefined}
-      animate={lands ? { opacity: 1, height: "auto" } : undefined}
-      exit={{ opacity: 0, height: 0, transition: FOLD_AWAY }}
-      transition={lands ? LANDING : REVEAL}
+      className="rounded-xl [overflow-y:clip]"
+      initial={!lands && isSliding() ? false : CLOSED}
+      animate={OPEN}
+      variants={GOING}
+      exit="rowGone"
+      transition={lands ? LANDING : UNFOLD}
     >
       {children}
     </motion.li>
   );
 }
 
-/** A day of the list, coming in as the list does. One that's there for what was just saved (`only`) opens for it instead. */
-function Day({ id, label, place, only, className, children }: { id: string; label: string; /** how far down the list */ place: number; /** the one thing on it */ only?: string; className: string; children: React.ReactNode }) {
+/**
+ * A day of the list. It comes in as the page does, and after that opens and folds away like a row; one that's there for
+ * what was just saved (`only`) opens for it.
+ */
+function Day({ arrived, id, label, place, only, className, children }: { arrived: React.RefObject<boolean>; id: string; label: string; /** how far down the list */ place: number; /** the one thing on it */ only?: string; className: string; children: React.ReactNode }) {
   const [lands] = useState(() => !!only && isLanding(only));
-  const closed = { opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 };
+  const [opens] = useState(() => lands || arrived.current);
   return (
     <motion.section
       id={id}
       aria-label={label}
       // (another month slides in whole)
-      initial={lands ? closed : isSliding() ? false : { opacity: 0, transform: "translateY(10px)" }}
-      animate={lands ? { opacity: 1, height: "auto", paddingTop: 8, paddingBottom: 8 } : { opacity: 1, transform: "none" }}
-      transition={lands ? LANDING : { delay: Math.min(place, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
-      className={cn(className, lands && "[overflow-y:clip]")}
+      initial={!lands && isSliding() ? false : opens ? { ...CLOSED, ...PADS } : { opacity: 0, transform: "translateY(10px)" }}
+      animate={opens ? { ...OPEN, paddingTop: 8, paddingBottom: 8 } : { opacity: 1, transform: "none" }}
+      variants={GOING}
+      exit="dayGone"
+      transition={lands ? LANDING : opens ? { ...UNFOLD, paddingTop: FOLD_PACE, paddingBottom: FOLD_PACE } : { delay: Math.min(place, 10) * 0.03, type: "spring", stiffness: 300, damping: 30 }}
+      className={cn(className, "[overflow-y:clip]")}
     >
       {children}
     </motion.section>

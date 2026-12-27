@@ -28,7 +28,12 @@ interface Clip extends Box {
 export interface Mark {
   /** the same thing, looking the same, in the same place */
   key: string;
+  /** what it was read off, and the colour it was written in then */
+  of: Element;
+  ink?: string;
   dust: boolean;
+  /** it's on the copy behind the words already: while it's the same on both sides, that's what shows it */
+  behind?: boolean;
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
@@ -96,7 +101,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
   const x = (n: number) => n - view.left;
   const y = (n: number) => n - view.top;
 
-  const add = (what: string, box: Box, clip: Clip, alpha: number, dust: boolean, draw: Mark["draw"]) => {
+  const add = (of: Element, what: string, box: Box, clip: Clip, alpha: number, dust: boolean, draw: Mark["draw"], more?: Pick<Mark, "ink" | "behind">) => {
     if ((wordsOnly && !dust) || empty(meet(box, clip))) return;
     const cut = within(box, clip) ? null : clip;
     // only what reaches into the corners is cut by them
@@ -104,7 +109,9 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
     const cornered = round && !within(box, inside(round.box, round.by * 0.3)) ? round : null;
     marks.push({
       key: [what, near(x(box.left)), near(y(box.top)), near(box.right - box.left), near(box.bottom - box.top), alpha.toFixed(2)].join("|"),
+      of,
       dust,
+      ...more,
       draw: (ctx) => {
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -125,17 +132,17 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
     });
   };
 
-  const addText = (letters: { text: string; left: number; top: number; height: number }[], box: Box, font: string, color: string, clip: Clip, alpha: number) => {
+  const addText = (of: Element, letters: { text: string; left: number; top: number; height: number }[], box: Box, font: string, color: string, clip: Clip, alpha: number) => {
     const { up, tall } = heights(font);
-    add(`${letters.map((l) => l.text).join("")}|${font}|${color}`, box, clip, alpha, true, (ctx) => {
+    add(of, `${letters.map((l) => l.text).join("")}|${font}|${color}`, box, clip, alpha, true, (ctx) => {
       ctx.font = font;
       ctx.fillStyle = color;
       for (const l of letters) ctx.fillText(l.text, x(l.left), y(l.top) + (l.height - tall) / 2 + up);
-    });
+    }, { ink: color });
   };
 
   const readText = (node: Text, style: CSSStyleDeclaration, font: string, clip: Clip, alpha: number, color = style.color) => {
-    const letters: Parameters<typeof addText>[0] = [];
+    const letters: Parameters<typeof addText>[1] = [];
     const box: Box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
     let at = 0;
     for (const letter of node.data) {
@@ -150,7 +157,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
       box.right = Math.max(box.right, r.right);
       box.bottom = Math.max(box.bottom, r.bottom);
     }
-    if (letters.length) addText(letters, box, font, color, clip, alpha);
+    if (letters.length) addText(node.parentElement!, letters, box, font, color, clip, alpha);
   };
 
   /** What's typed in a field, or its placeholder: where its letters are can't be asked, so it's worked out */
@@ -164,7 +171,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
     const inner = { left: r.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth), right: r.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) };
     const left = style.textAlign === "center" ? (inner.left + inner.right - wide) / 2 : style.textAlign === "right" || style.textAlign === "end" ? inner.right - wide : inner.left;
     const top = field.localName === "textarea" ? r.top + parseFloat(style.paddingTop) : (r.top + r.bottom - tall) / 2;
-    addText([{ text, left, top, height: tall }], { left, top, right: left + wide, bottom: top + tall }, font, color, { ...meet(clip, { ...inner, top: r.top, bottom: r.bottom }), round: clip.round }, alpha);
+    addText(field, [{ text, left, top, height: tall }], { left, top, right: left + wide, bottom: top + tall }, font, color, { ...meet(clip, { ...inner, top: r.top, bottom: r.bottom }), round: clip.round }, alpha);
   };
 
   const fontOf = (style: CSSStyleDeclaration) => `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -186,7 +193,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
       return at && (fill || stroke) ? [{ path: outline(el), at, fill, stroke, width: parseFloat(s.strokeWidth) || 1, alpha: Number(s.opacity) }] : [];
     });
     const small = !isLarge(r);
-    add(`${svg.innerHTML}|${shapes.map((s) => `${s.fill}${s.stroke}`).join()}`, r, clip, alpha, small, (ctx) => {
+    add(svg, `${svg.innerHTML}|${shapes.map((s) => `${s.fill}${s.stroke}`).join()}`, r, clip, alpha, small, (ctx) => {
       ctx.translate(x(r.left), y(r.top));
       ctx.scale(scale, scale);
       ctx.lineCap = ctx.lineJoin = "round";
@@ -205,22 +212,22 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
         }
         ctx.restore();
       }
-    });
+    }, { ink: getComputedStyle(svg).color });
   };
 
   const SIDES = ["Top", "Right", "Bottom", "Left"] as const;
-  const readBox = (r: DOMRect, style: CSSStyleDeclaration, clip: Clip, alpha: number) => {
+  const readBox = (of: Element, r: DOMRect, style: CSSStyleDeclaration, clip: Clip, alpha: number) => {
     const [w, h] = [r.width, r.height];
     const round = cornersOf(r, style);
     const small = !isLarge(r);
     if (!/^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor)) {
       const color = style.backgroundColor;
-      add(`fill|${color}|${round}`, r, clip, alpha, small, (ctx) => {
+      add(of, `fill|${color}|${round}`, r, clip, alpha, small, (ctx) => {
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.roundRect(x(r.left), y(r.top), w, h, round);
         ctx.fill();
-      });
+      }, { behind: wordsOnly });
     }
     const lines = SIDES.map((side) => ({ side, width: style[`border${side}Style`] === "none" ? 0 : parseFloat(style[`border${side}Width`]), color: style[`border${side}Color`] })).filter((l) => l.width > 0);
     if (!lines.length) return;
@@ -228,7 +235,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
     const [{ width, color }] = lines;
     // all around it: a chip, a disc
     const ring = lines.length === 4;
-    add(`line|${lines.map((l) => `${l.side}${l.width}${l.color}`).join()}|${round}`, r, clip, alpha, ring && !dashed && h <= SMALL && round > 6, (ctx) => {
+    add(of, `line|${lines.map((l) => `${l.side}${l.width}${l.color}`).join()}|${round}`, r, clip, alpha, ring && !dashed && h <= SMALL && round > 6, (ctx) => {
       if (dashed) ctx.setLineDash([4, 4]);
       if (ring) {
         ctx.strokeStyle = color;
@@ -242,7 +249,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
         if (l.side === "Top" || l.side === "Bottom") ctx.fillRect(x(r.left), y(l.side === "Top" ? r.top : r.bottom - l.width), w, l.width);
         else ctx.fillRect(x(l.side === "Left" ? r.left : r.right - l.width), y(r.top), l.width, h);
       }
-    });
+    }, { behind: wordsOnly });
   };
 
   const walk = (el: Element, seen: Clip, faded: number) => {
@@ -255,7 +262,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
     // out of sight (what has no size of its own may still have something in it)
     if (r.width && r.height && empty(meet(r, over))) return;
     if (el instanceof SVGSVGElement) return readIcon(el, r, over, alpha);
-    readBox(r, style, over, alpha);
+    readBox(el, r, style, over, alpha);
     const by = cornersOf(r, style);
     const clip: Clip = style.overflowX === "visible" && style.overflowY === "visible" ? over : { ...meet(over, r), round: by ? { box: r, by } : over.round };
     if (empty(clip)) return;
@@ -297,24 +304,37 @@ function specksOf(marks: Mark[], width: number, height: number, most: number): {
 }
 
 /**
- * Two layers as large as the view: `still`, for under both sides, is what's the same on them; `dust`, for over them, is
- * the rest on its way from one to the other, drawn at each moment by `draw` (0–1).
+ * What's the same before and after stays, and the rest is dust on its way from one to the other: a layer as large as the
+ * view, for over them, drawn at each moment by `draw` (0–1). What stays is given to `keep`, as it was and as it is, or
+ * without it drawn on a layer of its own (`still`), for under both sides.
  */
-export function dustBetween(was: Mark[], now: Mark[], width: number, height: number) {
+export function dustBetween(was: Mark[], now: Mark[], width: number, height: number, keep?: { was?: (m: Mark) => void; now: (m: Mark) => void }) {
   const scale = Math.min(2, window.devicePixelRatio || 1);
-  const still = canvasOf(width, height, scale);
   const dust = canvasOf(width, height, scale);
-  const [before, after] = [new Set(was.map((m) => m.key)), new Set(now.map((m) => m.key))];
+  const before = new Set(was.map((m) => m.key));
+  // an element stays whole or not at all
+  const whole = (marks: Mark[], same: Set<string>) => {
+    const others = new Set(marks.filter((m) => !m.behind && !same.has(m.key)).map((m) => m.of));
+    return marks.filter((m) => same.has(m.key) && (m.behind || !others.has(m.of)));
+  };
+  const stay = whole(now, before);
+  const stays = new Set(stay.map((m) => m.key));
 
-  const under = still.getContext("2d")!;
-  under.scale(scale, scale);
-  for (const m of now) if (before.has(m.key)) m.draw(under);
+  let still: HTMLCanvasElement | null = null;
+  if (keep) {
+    for (const m of stay) if (!m.behind) keep.now(m);
+    if (keep.was) for (const m of whole(was, stays)) if (!m.behind) keep.was(m);
+  } else {
+    still = canvasOf(width, height, scale);
+    const under = still.getContext("2d")!;
+    under.scale(scale, scale);
+    for (const m of stay) m.draw(under);
+  }
 
   const most = GRAINS * Math.min(2, Math.max(1, width / 500));
-  const from = specksOf(was.filter((m) => m.dust && !after.has(m.key)), width, height, most);
-  const to = specksOf(now.filter((m) => m.dust && !before.has(m.key)), width, height, most);
-  const count = Math.max(from.all, to.all);
-  const grains: Grain[] = grainsBetween(from.pick(count), to.pick(count), width);
+  const from = specksOf(was.filter((m) => m.dust && !stays.has(m.key)), width, height, most);
+  const to = specksOf(now.filter((m) => m.dust && !stays.has(m.key)), width, height, most);
+  const grains: Grain[] = grainsBetween(from.pick(from.all), to.pick(to.all), width);
 
   const ctx = dust.getContext("2d")!;
   const spot: Spot = { x: 0, y: 0, way: 0, seen: 0 };

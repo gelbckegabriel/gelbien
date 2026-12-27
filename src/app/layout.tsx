@@ -72,9 +72,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: introScript }} />
       </head>
-      <body className="isolate min-h-full">
+      <body className="min-h-full">
         <Intro />
-        <Providers>{children}</Providers>
+        <Providers>
+          {/* what the dust adds up in (slide-over.ts): nothing behind it but the page's own background */}
+          <div className="isolate">{children}</div>
+        </Providers>
       </body>
     </html>
   );

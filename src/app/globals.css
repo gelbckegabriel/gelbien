@@ -522,19 +522,26 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   pointer-events: none;
 }
 .dust-layer--under,
-.ground {
+.ground-layer {
   z-index: -1;
 }
-/* a page's cards and bars, without a word or an icon */
+.ground-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  pointer-events: none;
+}
+/* a page's cards and bars, without a word or an icon but the ones that stay (`data-same`) */
 .ground,
-.ground * {
+.ground :not([data-same], svg[data-same] *) {
   color: transparent !important;
   text-decoration-color: transparent !important;
 }
-.ground ::placeholder {
+.ground :not([data-same])::placeholder {
   color: transparent !important;
 }
-.ground svg:not([data-drawing]) {
+.ground svg:not([data-drawing], [data-same]) {
   visibility: hidden;
 }
 .ground text {

@@ -82,8 +82,8 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 
 type PickProps = Omit<FilterProps, "sort" | "onSort">;
 
-/** Categories as chips: where there isn't the width for a list with their totals */
-function CategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
+/** Categories as small chips, for the export: what it takes in, not what they add up to */
+function CategoryChips(p: PickProps) {
   const { t } = useI18n();
   if (p.categories.length === 0) return null;
   return (
@@ -92,22 +92,22 @@ function CategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
         {p.categories.map(({ name }) => (
           <Chip
             key={name}
-            small={small}
+            small
             active={p.picked.categories.includes(name)}
-            icon={<CategoryIcon icon={p.looks.get(name)?.icon ?? "Package"} color={p.looks.get(name)?.color ?? REST_COLOR} size="sm" className={cn("rounded-full border-0", small ? "h-5 w-5 [&_svg]:h-3 [&_svg]:w-3" : "h-6 w-6")} />}
+            icon={<CategoryIcon icon={p.looks.get(name)?.icon ?? "Package"} color={p.looks.get(name)?.color ?? REST_COLOR} size="sm" className="h-5 w-5 rounded-full border-0 [&_svg]:h-3 [&_svg]:w-3" />}
             onClick={() => p.onToggle("categories", name)}
           >
             {name}
           </Chip>
         ))}
       </div>
-      <SubcategoryChips small={small} {...p} />
+      <SubcategoryChips {...p} />
     </Group>
   );
 }
 
 /** Under the categories, for each one picked: its subcategories, in its colour */
-function SubcategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
+function SubcategoryChips(p: PickProps) {
   const { t } = useI18n();
   return (
     <AnimatePresence initial={false}>
@@ -119,7 +119,7 @@ function SubcategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
               <p className="mb-2 text-xs text-ink-3">{category}</p>
               <div className="flex flex-wrap gap-1.5">
                 {options.map(({ key, name }) => (
-                  <Chip key={key} small={small} active={p.picked.subcategories.includes(key)} icon={<ColorDot color={color} className="h-2 w-2" />} onClick={() => p.onToggle("subcategories", key)}>
+                  <Chip key={key} small active={p.picked.subcategories.includes(key)} icon={<ColorDot color={color} className="h-2 w-2" />} onClick={() => p.onToggle("subcategories", key)}>
                     {name || t("budget.peek.noSub")}
                   </Chip>
                 ))}
@@ -136,7 +136,7 @@ function SubcategoryChips({ small, ...p }: PickProps & { small?: boolean }) {
 export function PickFilters(p: PickProps) {
   return (
     <>
-      <CategoryChips small {...p} />
+      <CategoryChips {...p} />
       <ChipFilters small {...p} />
     </>
   );
@@ -193,11 +193,12 @@ function CommonFilters({ small, ...p }: FilterProps & { small?: boolean }) {
 }
 
 /** Under a category picked in the panel: its subcategories, hanging from a line in its colour, each with what it adds */
-function SubcategoryRows({ category, color, options, picked, onToggle }: { category: string; color: string; options: SubcategoryChoices["options"] } & Pick<FilterProps, "picked" | "onToggle">) {
+function SubcategoryRows({ big, category, color, options, picked, onToggle }: { big?: boolean; category: string; color: string; options: SubcategoryChoices["options"] } & Pick<FilterProps, "picked" | "onToggle">) {
   const { t, f } = useI18n();
   return (
-    <ul aria-label={`${category}: ${t("form.subcategory")}`} className="relative py-1 pl-[2.125rem]">
-      <span aria-hidden className="absolute inset-y-1.5 left-[1.1875rem] w-0.5 rounded-full opacity-60" style={{ background: color }} />
+    <ul aria-label={`${category}: ${t("form.subcategory")}`} className={cn("relative", big ? "pb-2 pl-11 pt-1" : "py-1 pl-[2.125rem]")}>
+      {/* down from the middle of its icon */}
+      <span aria-hidden className={cn("absolute w-0.5 rounded-full opacity-60", big ? "bottom-3 left-[1.5625rem] top-1" : "inset-y-1.5 left-[1.1875rem]")} style={{ background: color }} />
       {options.map(({ key, name, total }) => {
         const active = picked.subcategories.includes(key);
         return (
@@ -207,7 +208,8 @@ function SubcategoryRows({ category, color, options, picked, onToggle }: { categ
               aria-pressed={active}
               onClick={() => onToggle("subcategories", key)}
               className={cn(
-                "relative flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-xs outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
+                "relative flex w-full items-center gap-2 text-left outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
+                big ? "h-10 rounded-[10px] px-2.5 text-sm" : "h-7 rounded-lg px-2 text-xs",
                 active ? "bg-gold-soft text-gold-bright" : "text-ink-2 hover:bg-white/5 hover:text-ink",
                 total === 0 && !active && "opacity-45",
               )}
@@ -224,48 +226,70 @@ function SubcategoryRows({ category, color, options, picked, onToggle }: { categ
   );
 }
 
-/** Computers: always open beside the list. The categories are the month's summary, and picking some filters by them. */
-export function FilterPanel(p: FilterProps) {
+/**
+ * The categories, each with what it adds up to: the month's summary, and picking some filters by them. One that's picked
+ * opens its subcategories right under it. `big`: for a thumb.
+ */
+function CategoryRows({ big, ...p }: PickProps & { big?: boolean }) {
   const { t, f } = useI18n();
   const choices = new Map(p.subcategories.map((c) => [c.category, c.options]));
+  if (p.categories.length === 0) return null;
+  return (
+    <Group label={t("exp.col.category")}>
+      <ul className={big ? "-mx-2.5" : "-mx-2"}>
+        {p.categories.map(({ name, total }) => {
+          const active = p.picked.categories.includes(name);
+          const look = p.looks.get(name);
+          return (
+            <Category key={name} follow={big} open={choices.has(name)} head={
+              <button
+                type="button"
+                aria-pressed={active}
+                onClick={() => p.onToggle("categories", name)}
+                className={cn(
+                  "group/cat relative flex w-full items-center rounded-lg text-left outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
+                  big ? "h-11 gap-3 rounded-xl px-2.5 text-[15px]" : "h-8 gap-2.5 px-2 text-[13px]",
+                  active ? "text-gold-bright" : "text-ink hover:bg-white/5",
+                  // nothing under the other filters
+                  total === 0 && !active && "opacity-45",
+                )}
+              >
+                {/* gold runs across it from the icon */}
+                <span aria-hidden className={cn("absolute inset-0 origin-left rounded-[inherit] bg-gold-soft transition-[opacity,scale] duration-300 ease-out motion-reduce:transition-none", active ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0")} />
+                <span className="relative transition-[scale] duration-200 ease-out group-hover/cat:scale-110 group-hover/cat:motion-safe:animate-wiggle">
+                  <CategoryIcon icon={look?.icon ?? "Package"} color={look?.color ?? REST_COLOR} size="sm" className={big ? "h-8 w-8 rounded-[10px]" : "h-6 w-6"} />
+                </span>
+                <span className="relative min-w-0 flex-1 truncate">{name}</span>
+                <span className={cn("relative tabular-nums", !active && "text-ink-2")}>{f.money(total)}</span>
+              </button>
+            }>
+              <SubcategoryRows big={big} category={name} color={look?.color ?? REST_COLOR} options={choices.get(name) ?? []} picked={p.picked} onToggle={p.onToggle} />
+            </Category>
+          );
+        })}
+      </ul>
+    </Group>
+  );
+}
+
+/** One of them. `follow`: what opens under it is brought into view, if it's below the end of the box it scrolls in. */
+function Category({ follow, open, head, children }: { follow?: boolean; open: boolean; head: React.ReactNode; children: React.ReactNode }) {
+  const row = useRef<HTMLLIElement>(null);
+  return (
+    <li ref={row} className="scroll-mb-3">
+      {head}
+      <Collapse show={open} onOpened={() => follow && row.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })}>
+        {children}
+      </Collapse>
+    </li>
+  );
+}
+
+/** Computers: always open beside the list */
+export function FilterPanel(p: FilterProps) {
   return (
     <div className="space-y-5">
-      {p.categories.length > 0 && (
-        <Group label={t("exp.col.category")}>
-          <ul className="-mx-2">
-            {p.categories.map(({ name, total }) => {
-              const active = p.picked.categories.includes(name);
-              const look = p.looks.get(name);
-              return (
-                <li key={name}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => p.onToggle("categories", name)}
-                    className={cn(
-                      "group/cat relative flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
-                      active ? "text-gold-bright" : "text-ink hover:bg-white/5",
-                      // nothing under the other filters
-                      total === 0 && !active && "opacity-45",
-                    )}
-                  >
-                    {/* gold runs across it from the icon */}
-                    <span aria-hidden className={cn("absolute inset-0 origin-left rounded-lg bg-gold-soft transition-[opacity,scale] duration-300 ease-out motion-reduce:transition-none", active ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0")} />
-                    <span className="relative transition-[scale] duration-200 ease-out group-hover/cat:scale-110 group-hover/cat:motion-safe:animate-wiggle">
-                      <CategoryIcon icon={look?.icon ?? "Package"} color={look?.color ?? REST_COLOR} size="sm" className="h-6 w-6" />
-                    </span>
-                    <span className="relative min-w-0 flex-1 truncate">{name}</span>
-                    <span className={cn("relative tabular-nums", !active && "text-ink-2")}>{f.money(total)}</span>
-                  </button>
-                  <Collapse show={choices.has(name)}>
-                    <SubcategoryRows category={name} color={look?.color ?? REST_COLOR} options={choices.get(name) ?? []} picked={p.picked} onToggle={p.onToggle} />
-                  </Collapse>
-                </li>
-              );
-            })}
-          </ul>
-        </Group>
-      )}
+      <CategoryRows {...p} />
       <CommonFilters small {...p} />
     </div>
   );
@@ -275,9 +299,13 @@ export function FilterPanel(p: FilterProps) {
  * Phones: search and one button that opens every filter. Once they've scrolled out of view the button comes
  * back as a pill floating over the list, with a way to clear.
  */
-export function FilterBar({ query, onQuery, count, onClear, ...p }: FilterProps & { query: string; onQuery: (query: string) => void; /** how many expenses show */ count: number; onClear: () => void }) {
+export function FilterBar({ query, onQuery, count, onClear, onOpen, ...p }: FilterProps & { query: string; onQuery: (query: string) => void; /** they open over the list, or close */ onOpen: (open: boolean) => void; /** how many expenses show */ count: number; onClear: () => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenNow] = useState(false);
+  const setOpen = (o: boolean) => {
+    setOpenNow(o);
+    onOpen(o);
+  };
   const bar = useRef<HTMLDivElement>(null);
   const [past, setPast] = useState(false);
   const n = countPicked(p.picked);
@@ -296,7 +324,7 @@ export function FilterBar({ query, onQuery, count, onClear, ...p }: FilterProps 
 
   // Changed from further down, the list is another one: start it from the top (behind the panel), where
   // what it adds up to can be seen changing too.
-  const fromTop = () => past && window.scrollTo(0, 0);
+  const fromTop = () => open && past && window.scrollTo(0, 0);
   const clear = () => {
     fromTop();
     onClear();
@@ -358,7 +386,7 @@ export function FilterBar({ query, onQuery, count, onClear, ...p }: FilterProps 
         }
       >
         <div className="space-y-5">
-          <CategoryChips {...p} onToggle={toggle} />
+          <CategoryRows big {...p} onToggle={toggle} />
           <CommonFilters {...p} onToggle={toggle} onSort={sort} />
         </div>
       </Drawer>

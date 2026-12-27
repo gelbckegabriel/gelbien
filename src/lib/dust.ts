@@ -26,6 +26,8 @@ export interface Grain {
   dx: number;
   dy: number;
   size: number;
+  /** it has no place on the other side: it dissolves where it is as it lifts off, or shows as it lands */
+  loose?: "leaving" | "landing";
 }
 
 /** Where a grain is, and how much of it is seen */
@@ -64,21 +66,53 @@ function pairUp(from: Speck[], to: Speck[], met: (from: Speck, to: Speck) => voi
   pairUp(a.slice(half), b.slice(half), met);
 }
 
-/** The grains between two sides. The one with fewer specks shares each among several. None when a side has nothing. */
+/** At most this many grains go to one speck, or come from it: a whole page isn't sucked into its only row */
+const SHARED = 2;
+
+/** `specks`, the ones nearest to where the others are first */
+function nearestTo(others: Speck[], specks: Speck[]) {
+  let [low, high] = [Infinity, -Infinity];
+  for (const s of others) [low, high] = [Math.min(low, s.y), Math.max(high, s.y)];
+  const away = (s: Speck) => Math.max(low - s.y, s.y - high, 0);
+  return [...specks].sort((a, b) => away(a) - away(b));
+}
+
+/**
+ * The grains between two sides. The one with fewer specks shares each among a few; what's still over on the other,
+ * the furthest from it, has nowhere to go or come from: it's `loose`.
+ */
 export function grainsBetween(from: Speck[], to: Speck[], width: number, random: () => number = Math.random): Grain[] {
-  const grains: Grain[] = [];
-  if (!from.length || !to.length) return grains;
-  const count = Math.max(from.length, to.length);
-  const enough = (specks: Speck[]) => Array.from({ length: count }, (_, i) => specks[i % specks.length]);
   const between = (low: number, high: number) => low + random() * (high - low);
-  pairUp(enough(from), enough(to), (a, b) =>
-    grains.push({ from: a, to: b, late: between(0, 0.2) + (a.x / width) * 0.06, dx: between(-26, 26), dy: between(-30, 14), size: between(0.7, 1.5) }),
-  );
+  const grain = (a: Speck, b: Speck, loose?: Grain["loose"]): Grain => ({ from: a, to: b, late: between(0, 0.2) + (a.x / width) * 0.06, dx: between(-26, 26), dy: between(-30, 14), size: between(0.7, 1.5), loose });
+  const count = Math.min(Math.max(from.length, to.length), SHARED * Math.min(from.length, to.length));
+  const split = (specks: Speck[], others: Speck[]) => {
+    if (specks.length <= count) return { go: specks, over: [] };
+    const near = nearestTo(others, specks);
+    return { go: near.slice(0, count), over: near.slice(count) };
+  };
+  const [a, b] = [split(from, to), split(to, from)];
+  const enough = (specks: Speck[]) => Array.from({ length: count }, (_, i) => specks[i % specks.length]);
+  const grains: Grain[] = [];
+  if (count) pairUp(enough(a.go), enough(b.go), (x, y) => grains.push(grain(x, y)));
+  // a breath of the same wind, there or back
+  const blown = (s: Speck): Speck => ({ ...s, x: s.x + between(-18, 18), y: s.y - between(4, 30) });
+  for (const s of a.over) grains.push(grain(s, blown(s), "leaving"));
+  for (const s of b.over) grains.push(grain(blown(s), s, "landing"));
   return grains;
 }
 
 /** Puts in `spot` where a grain is at `t` (0–1): the same one every time, there are thousands of them a frame */
-export function placeGrain({ from, to, late, dx, dy }: Grain, t: number, spot: Spot) {
+export function placeGrain({ from, to, late, dx, dy, loose }: Grain, t: number, spot: Spot) {
+  if (loose) {
+    // out within the first half, or in within the second
+    const way = loose === "leaving" ? clamp((t - late * 0.6) / 0.42) : clamp((t - 0.36 - late * 0.6) / 0.42);
+    const eased = loose === "leaving" ? way * (2 - way) : 1 - (1 - way) ** 2;
+    spot.way = 1;
+    spot.x = from.x + (to.x - from.x) * eased;
+    spot.y = from.y + (to.y - from.y) * eased;
+    spot.seen = to.a * 0.95 * (loose === "leaving" ? clamp(t / 0.08) * (1 - way) : way * clamp((1 - t) / 0.2));
+    return;
+  }
   const way = ease(clamp((t - late) / 0.66));
   const off = Math.sin(way * Math.PI);
   spot.way = way;
@@ -91,12 +125,12 @@ export function placeGrain({ from, to, late, dx, dy }: Grain, t: number, spot: S
 export const wordsAt = (t: number) => ({ leaving: 1 - clamp(t / DUST.gone), arriving: clamp((t - DUST.back) / DUST.over) });
 
 /**
- * The same of what's behind them on a page (cards, bars), which the words' own layer has too: it takes over as the old
- * words go and gives way as the new ones come, or what's see-through would be there twice. Between two sides, one's
- * comes over the other's; `only` is for when both are the same.
+ * On a page there's a layer meanwhile with its cards and bars, and all that's the same before and after: how much of it is
+ * `seen`, and how far its cards have `turned` from what they were to what they are. With the words' own layers it always
+ * comes to one, and they're added up (`plus-lighter`), not laid one over the other: what doesn't change stays exactly
+ * as it was.
  */
-export function groundAt(t: number) {
-  const over = clamp(t / 0.15);
-  const under = 1 - clamp((t - 0.72) / 0.24);
-  return { leaving: Math.min(over, 1 - clamp((t - 0.4) / 0.3)), arriving: Math.min(clamp((t - 0.12) / 0.4), under), only: Math.min(over, under) };
+export function behindAt(t: number) {
+  const { leaving, arriving } = wordsAt(t);
+  return { seen: 1 - leaving - arriving, turned: clamp((t - 0.15) / 0.45) };
 }

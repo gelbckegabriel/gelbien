@@ -7,10 +7,11 @@ import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
 import { useDataset } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
+import { painted } from "@/lib/motion";
 import { useExpenseScope, useUi } from "@/lib/ui-store";
 import { askToLeave, hasUnsaved } from "@/lib/unsaved";
 import { addMonths, cn, currentMonth, monthOf } from "@/lib/utils";
-import { slideMonth } from "../slide-over";
+import { gatherPage, slideMonth } from "../slide-over";
 import { MonthGrid } from "../ui/month-grid";
 
 export function MonthPicker({ className }: { className?: string }) {
@@ -27,16 +28,14 @@ export function MonthPicker({ className }: { className?: string }) {
   const [scope, setScope] = useExpenseScope();
   const onExpenses = usePathname() === "/expenses";
   const allTime = onExpenses && scope === "all";
-  const setMonth = (m: string) => {
+  /** From the calendar (`jump`), its values gather out of the others'. The arrows, tapped several times in a row, are quicker: it slides. */
+  const setMonth = (m: string, jump?: boolean) => {
     if (m === month && !allTime) return;
-    const change = () =>
-      slideMonth(
-        () => {
-          if (allTime) setScope("month");
-          setMonthNow(m);
-        },
-        m < month ? -1 : 1,
-      );
+    const swap = () => {
+      if (allTime) setScope("month");
+      setMonthNow(m);
+    };
+    const change = () => (jump ? closeThen(swap) : slideMonth(swap, m < month ? -1 : 1));
     // A month-scoped draft (the budget editor) would be dropped by switching months.
     if (hasUnsaved(true)) askToLeave(change);
     else change();
@@ -47,6 +46,11 @@ export function MonthPicker({ className }: { className?: string }) {
     setMonth(allTime ? month : addMonths(month, delta));
   };
   const now = currentMonth();
+  // the calendar is seen closing first: drawing the page again takes a moment on a phone
+  const closeThen = (swap: () => void) => {
+    setOpen(false);
+    void painted().then(() => gatherPage(swap));
+  };
 
   return (
     <div className={cn("flex items-center gap-1 rounded-xl border border-line bg-surface/70 p-1 backdrop-blur", className)}>
@@ -87,14 +91,14 @@ export function MonthPicker({ className }: { className?: string }) {
               marked={withData}
               onPick={(m) => {
                 setDir(m > month ? 1 : -1);
-                setMonth(m);
+                setMonth(m, true);
                 setOpen(false);
               }}
             />
             <div className="mt-3 flex gap-2">
               <button
                 onClick={() => {
-                  setMonth(now);
+                  setMonth(now, true);
                   setOpen(false);
                 }}
                 className="flex-1 rounded-xl border border-line py-2 text-sm text-ink-2 hover:bg-white/5"
@@ -104,10 +108,7 @@ export function MonthPicker({ className }: { className?: string }) {
               {onExpenses && (
                 <button
                   aria-pressed={allTime}
-                  onClick={() => {
-                    setScope("all");
-                    setOpen(false);
-                  }}
+                  onClick={() => (allTime ? setOpen(false) : closeThen(() => setScope("all")))}
                   className={cn("flex-1 rounded-xl border py-2 text-sm", allTime ? "border-gold bg-gold font-semibold text-[#1b1406]" : "border-line text-ink-2 hover:bg-white/5")}
                 >
                   {t("exp.allTime")}

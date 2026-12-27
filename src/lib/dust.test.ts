@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DUST, grainsBetween, groundAt, placeGrain, wordsAt, type Speck, type Spot } from "./dust";
+import { behindAt, DUST, grainsBetween, placeGrain, wordsAt, type Speck, type Spot } from "./dust";
 
 const speck = (x: number, y: number): Speck => ({ x, y, r: 255, g: 255, b: 255, a: 1 });
 const block = (left: number, top: number, n: number) => Array.from({ length: n }, (_, i) => speck(left + (i % 20), top + Math.floor(i / 20)));
@@ -13,10 +13,25 @@ describe("grainsBetween", () => {
     expect(new Set(grains.map((g) => g.to))).toEqual(new Set(to));
   });
 
-  it("shares the specks of the side with fewer among all the grains", () => {
-    const grains = grainsBetween(block(0, 0, 30), block(0, 100, 200), 340);
+  it("shares the specks of the side with fewer, two grains each at most", () => {
+    const grains = grainsBetween(block(0, 0, 120), block(0, 100, 200), 340);
     expect(grains).toHaveLength(200);
-    expect(new Set(grains.map((g) => g.from)).size).toBe(30);
+    expect(new Set(grains.map((g) => g.from)).size).toBe(120);
+    expect(grains.some((g) => g.loose)).toBe(false);
+  });
+
+  it("doesn't pull a whole page into its only row: what's far from it dissolves where it is", () => {
+    const [page, row] = [Array.from({ length: 10 }, (_, i) => block(0, i * 60, 100)).flat(), block(0, 0, 50)];
+    const grains = grainsBetween(page, row, 340);
+    const [flying, loose] = [grains.filter((g) => !g.loose), grains.filter((g) => g.loose === "leaving")];
+    expect([flying.length, loose.length]).toEqual([100, 900]);
+    for (const g of flying) expect(g.from.y).toBeLessThan(60);
+    for (const g of loose) expect(Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y)).toBeLessThan(40);
+  });
+
+  it("brings a page back the same way", () => {
+    const grains = grainsBetween(block(0, 0, 50), Array.from({ length: 10 }, (_, i) => block(0, i * 60, 100)).flat(), 340);
+    expect(grains.filter((g) => g.loose === "landing")).toHaveLength(900);
   });
 
   it("keeps what's in a corner around it", () => {
@@ -24,9 +39,9 @@ describe("grainsBetween", () => {
     for (const g of grains) expect(Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y)).toBeLessThan(60);
   });
 
-  it("has none when there's nothing to go from or to", () => {
-    expect(grainsBetween([], block(0, 0, 10), 340)).toEqual([]);
-    expect(grainsBetween(block(0, 0, 10), [], 340)).toEqual([]);
+  it("lets it all dissolve, or show, when there's nothing on the other side", () => {
+    expect(grainsBetween([], block(0, 0, 10), 340).map((g) => g.loose)).toEqual(Array(10).fill("landing"));
+    expect(grainsBetween(block(0, 0, 10), [], 340).map((g) => g.loose)).toEqual(Array(10).fill("leaving"));
   });
 });
 
@@ -42,6 +57,18 @@ describe("placeGrain", () => {
     }
   });
 
+  it("starts and ends unseen when it's loose too, and never jumps", () => {
+    for (const g of [...grainsBetween(block(0, 0, 40), [], 340), ...grainsBetween([], block(0, 0, 40), 340)]) {
+      let last: Spot | null = null;
+      for (let t = 0; t <= 1.0001; t += 0.02) {
+        placeGrain(g, Math.min(t, 1), spot);
+        if (!last || t > 0.99) expect(spot.seen).toBeCloseTo(0);
+        if (last) expect(Math.hypot(spot.x - last.x, spot.y - last.y)).toBeLessThan(6);
+        last = { ...spot };
+      }
+    }
+  });
+
   it("has landed before the new words are all there", () => {
     const at = DUST.back + DUST.over;
     for (const g of grainsBetween(block(0, 0, 60), block(200, 90, 60), 340)) {
@@ -53,24 +80,17 @@ describe("placeGrain", () => {
   });
 });
 
-describe("groundAt", () => {
-  const moments = Array.from({ length: 101 }, (_, i) => i / 100);
-  /** how solid what's in all of these layers is */
-  const solid = (...layers: number[]) => 1 - layers.reduce((left, seen) => left * (1 - seen), 1);
-
-  it("goes from one side's to the other's, and never empties the page on the way", () => {
-    for (const t of moments) {
-      const [words, ground] = [wordsAt(t), groundAt(t)];
-      expect(solid(words.leaving, ground.leaving, ground.arriving, words.arriving)).toBeGreaterThan(0.75);
-      expect(solid(words.leaving, ground.only, words.arriving)).toBeGreaterThan(0.75);
+describe("behindAt", () => {
+  it("comes to one with the words' own layers, all along", () => {
+    for (let t = 0; t <= 1; t += 0.01) {
+      const [{ leaving, arriving }, { seen }] = [wordsAt(t), behindAt(t)];
+      expect(leaving + seen + arriving).toBeCloseTo(1);
+      expect(seen).toBeGreaterThanOrEqual(0);
     }
   });
 
-  it("isn't there twice, where it can be seen through", () => {
-    for (const t of moments) expect(wordsAt(t).leaving + groundAt(t).only + wordsAt(t).arriving).toBeLessThan(1.3);
-  });
-
-  it("leaves nothing behind", () => {
-    expect(groundAt(1)).toEqual({ leaving: 0, arriving: 0, only: 0 });
+  it("has turned the old cards into the new ones before the new words come", () => {
+    expect(behindAt(DUST.gone).turned).toBeLessThan(0.2);
+    expect(behindAt(DUST.back)).toEqual({ seen: 1, turned: 1 });
   });
 });

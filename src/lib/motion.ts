@@ -55,12 +55,21 @@ export const STILL: Variants = { hidden: {}, show: {} };
  */
 export const REVEAL: Transition = { height: { duration: 0.28, ease: EASE_OUT }, opacity: { duration: 0.18, ease: "easeOut" } };
 
+/** How evenly, and for how long, a height folds away: for whatever goes along with it (a padding) */
+export const FOLD_PACE: Transition = { duration: 0.48, ease: [0.37, 0, 0.63, 1] };
+
 /**
  * A section closing (Collapse, Fold, a row taken out of a list): slower than it opened and eased in and
  * out evenly, so what's under it — and a scroll box at its end — glides up after it instead of being
  * pulled. The fade finishes first, so what's left of it never shows half cut off.
  */
-export const FOLD_AWAY: Transition = { height: { duration: 0.48, ease: [0.37, 0, 0.63, 1] }, opacity: { duration: 0.3, ease: "easeInOut" } };
+export const FOLD_AWAY: Transition = { height: FOLD_PACE, opacity: { duration: 0.3, ease: "easeInOut" } };
+
+/**
+ * The same backwards, for what comes into a list where others fold away: its place opens at their pace, so the list
+ * moves as one, and it shows once there's room for it.
+ */
+export const UNFOLD: Transition = { height: FOLD_PACE, opacity: { duration: 0.3, delay: 0.18, ease: "easeInOut" } };
 
 /**
  * Keeps `el` where it is on screen while sections around it open and close — a switch's own details

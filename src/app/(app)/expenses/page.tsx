@@ -2,7 +2,6 @@
 
 import { Search } from "lucide-react";
 import { Suspense, useDeferredValue, useMemo, useState } from "react";
-import { flushSync } from "react-dom";
 import { Agenda, dayId } from "@/components/expenses/agenda";
 import { DayStrip } from "@/components/expenses/day-strip";
 import { ExportButton } from "@/components/expenses/export";
@@ -10,11 +9,12 @@ import { FilterBar, FilterPanel, SearchBox, type FilterProps } from "@/component
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber, EmptyState, fitFont } from "@/components/ui/misc";
-import { slideMonth } from "@/components/slide-over";
+import { atOnce, gatherPage, slideMonth } from "@/components/slide-over";
 import { useDataset } from "@/lib/data/hooks";
 import { countPicked, dailyTotals, expenseList, listedMoneyIn, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
+import { painted } from "@/lib/motion";
 import { useExpenseScope, useUi, useView } from "@/lib/ui-store";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
@@ -32,6 +32,9 @@ export default function ExpensesPage() {
   );
 }
 
+/** The part of the page with what's listed: the filters beside it aren't in it */
+const LISTED = "[data-listed]";
+
 function Expenses() {
   const ds = useDataset().data as Dataset;
   const month = useUi((s) => s.month);
@@ -44,15 +47,25 @@ function Expenses() {
   const [picked, setPicked] = useState<Picked>(NOTHING_PICKED);
   const [sort, setSort] = useView("expenses.sort", "date", ["date", "amount"] as const);
   const [limit, setLimit] = useState(PAGE);
+  // Phones: what the list keeps showing behind the filters while they're open. It changes once, as they close.
+  const [behind, setBehind] = useState<{ picked: Picked; sort: typeof sort } | null>(null);
   const q = useDeferredValue(normalize(query));
   const filtered = countPicked(picked) > 0 || query !== "";
   // computers have the room for the filters beside the list
   const wide = useMediaQuery("(min-width: 1024px)");
 
-  const clearFilters = () => {
-    setQuery("");
-    setPicked(NOTHING_PICKED);
-  };
+  /** With other filters what's listed is another list: it gathers out of the one there was, from its top */
+  const show = (change: () => void) =>
+    gatherPage(() => {
+      change();
+      window.scrollTo(0, 0);
+    }, LISTED);
+  const refilter = (change: () => void) => (behind ? change() : show(change));
+  const clearFilters = () =>
+    refilter(() => {
+      setQuery("");
+      setPicked(NOTHING_PICKED);
+    });
   // /expenses?category=… (from the budget page) opens with just that filter; ?q=… with just that search (a
   // merchant on the dashboard). Either is about the month it was clicked in.
   useLinkParams((params) => {
@@ -86,14 +99,25 @@ function Expenses() {
     () => listedMoneyIn(ds.moneyIn ?? [], { month: allTime ? null : month, q, ...picked }, (m) => t(`in.kind.${m.kind}`)),
     [ds.moneyIn, allTime, month, picked, q, t],
   );
+  const shown = useMemo(() => {
+    if (!behind) return { rows, ins, picked, byAmount: sort === "amount" };
+    const was = { month: allTime ? null : month, q, ...behind.picked };
+    const byAmount = behind.sort === "amount";
+    return {
+      rows: [...expenseList(ds.transactions, was).rows].sort(byAmount ? (a, b) => b.amount - a.amount : newestFirst),
+      ins: listedMoneyIn(ds.moneyIn ?? [], was, (m) => t(`in.kind.${m.kind}`)),
+      picked: behind.picked,
+      byAmount,
+    };
+  }, [behind, rows, ins, picked, sort, allTime, month, q, ds.transactions, ds.moneyIn, t]);
   // the strip is gold, or the category's colour while it's the only one picked
-  const tint = picked.categories.length === 1 ? looks.get(picked.categories[0])?.color : undefined;
-  const days = useMemo(() => (allTime ? [] : dailyTotals(rows, month)), [allTime, rows, month]);
+  const tint = shown.picked.categories.length === 1 ? looks.get(shown.picked.categories[0])?.color : undefined;
+  const days = useMemo(() => (allTime ? [] : dailyTotals(shown.rows, month)), [allTime, shown.rows, month]);
 
   const goToDay = (date: string) => {
-    if (![...rows, ...ins].some((x) => x.date === date)) return;
+    if (![...shown.rows, ...shown.ins].some((x) => x.date === date)) return;
     // it may still be waiting behind "show more"
-    flushSync(() => setLimit((l) => Math.max(l, rows.length)));
+    atOnce(() => setLimit((l) => Math.max(l, shown.rows.length)));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(dayId(date))?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   };
@@ -110,35 +134,41 @@ function Expenses() {
   );
   const filters: FilterProps = {
     picked,
-    onToggle: (filter, value) => setPicked((p) => togglePicked(p, filter, value)),
+    onToggle: (filter, value) => refilter(() => setPicked((p) => togglePicked(p, filter, value))),
     sort,
-    onSort: setSort,
+    onSort: (by) => by !== sort && refilter(() => setSort(by)),
     categories: list.categories,
     subcategories: list.subcategories,
     payments: list.payments,
     looks,
     paymentStyles: ds.settings.paymentStyles,
   };
+  const onFilters = (open: boolean) => {
+    if (open) return setBehind({ picked, sort });
+    // (the panel is seen on its way out first)
+    if (behind && (behind.picked !== picked || behind.sort !== sort)) void painted().then(() => show(() => setBehind(null)));
+    else setBehind(null);
+  };
   // a month with nothing in it has nothing to filter
   const blank = list.all === 0 && ins.length === 0 && !filtered;
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-8 xl:gap-12">
-      <div className="min-w-0">
+      <div data-listed className="min-w-0">
         <h1 className="sr-only">{t("exp.title")}</h1>
         {!wide && summary}
         {!allTime && !blank && (
           <div data-by-month className="pt-5 lg:pt-4">
-            <DayStrip month={month} totals={days} color={tint} onPick={sort === "date" ? goToDay : undefined} />
+            <DayStrip month={month} totals={days} color={tint} onPick={shown.byAmount ? undefined : goToDay} />
           </div>
         )}
         {!wide && !blank && (
           <div className="pt-4">
-            <FilterBar {...filters} query={query} onQuery={setQuery} count={rows.length} onClear={clearFilters} />
+            <FilterBar {...filters} query={query} onQuery={setQuery} count={rows.length} onClear={clearFilters} onOpen={onFilters} />
           </div>
         )}
         <div data-by-month className="pt-4">
-          {rows.length === 0 && ins.length === 0 ? (
+          {shown.rows.length === 0 && shown.ins.length === 0 ? (
             <EmptyState
               icon={<Search className="h-6 w-6" />}
               title={filtered ? t("exp.empty") : t("exp.emptyMonth")}
@@ -167,7 +197,7 @@ function Expenses() {
               }
             />
           ) : (
-            <Agenda rows={rows} ins={ins} transactions={ds.transactions} categories={looks} byAmount={sort === "amount"} allTime={allTime} limit={limit} onMore={setLimit} />
+            <Agenda rows={shown.rows} ins={shown.ins} transactions={ds.transactions} categories={looks} byAmount={shown.byAmount} month={allTime ? null : month} limit={limit} onMore={setLimit} />
           )}
         </div>
       </div>

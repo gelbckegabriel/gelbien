@@ -60,11 +60,13 @@ export function AnimatedNumber({
   // counts up as the page arrives; on the other side of a coin it's there already
   const [shown, setShown] = useState(() => (isSliding() ? value : 0));
   const from = useRef(shown);
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     // counting up to a whole amount, every step is whole too — no cents flickering in and out
     const whole = Math.round(value * 100) % 100 === 0;
     const controls = animate(from.current, value, {
-      duration: 0.9,
+      // (the dust gathers into the number itself)
+      duration: isSliding(box.current) ? 0 : 0.9,
       ease: [0.16, 1, 0.3, 1],
       onUpdate: (v) => {
         from.current = v;
@@ -75,7 +77,7 @@ export function AnimatedNumber({
   }, [value]);
   // digits of equal width, so the number doesn't jiggle or re-flow every frame while it counts
   return (
-    <span className={cn("tabular-nums", className)} style={style}>
+    <span ref={box} className={cn("tabular-nums", className)} style={style}>
       {smallCents ? <MoneyText text={format(shown)} /> : format(shown)}
     </span>
   );
