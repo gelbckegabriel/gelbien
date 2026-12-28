@@ -82,10 +82,15 @@ export function CheckInDialog({ ds, open, onClose }: { ds: Dataset; open: boolea
     if (to) typeInto(to);
     else (document.activeElement as HTMLElement | null)?.blur();
   };
-  /** Opens an account ready to be typed. In the tap itself: a phone's keyboard only comes up for a field that has it right away. */
+  /** Beside the list, picking an account goes into its balance */
   const pick = (r: CheckInRow) => {
     flushSync(() => setPicked(r.account.id));
     typeInto(r);
+  };
+  /** In place, opening one is only looking: its balance waits for a tap, and the keyboard of the one before goes */
+  const toggle = (r: CheckInRow) => {
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    setPicked(picked === r.account.id ? null : r.account.id);
   };
   /** By its id: the one folding away still has its own field for a moment */
   const typeInto = (r: CheckInRow) => document.getElementById(fieldId(r.account.id))?.focus({ preventScroll: !beside });
@@ -183,7 +188,7 @@ export function CheckInDialog({ ds, open, onClose }: { ds: Dataset; open: boolea
           )}
           <ul className="-mx-2">
             {rows.map((r) => (
-              <InPlace key={r.account.id} {...line(r)} open={picked === r.account.id} onToggle={() => (picked === r.account.id ? setPicked(null) : pick(r))} />
+              <InPlace key={r.account.id} {...line(r)} open={picked === r.account.id} onToggle={() => toggle(r)} />
             ))}
           </ul>
         </>

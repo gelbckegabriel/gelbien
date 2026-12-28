@@ -1,10 +1,10 @@
 import { MotionGlobalConfig } from "motion/react";
 import { flushSync } from "react-dom";
 import { copyOf } from "@/lib/copy-of";
-import { pairsBetween } from "@/lib/dust";
+import { eachInto, inPlaceOf, wordInto, type Speck } from "@/lib/dust";
 import { painted } from "@/lib/motion";
-import { POUR, reachedAt, sandBetween, sandOfPairs, seenAcross, type Seen } from "@/lib/pour";
-import { canvasOf, changesBetween, marksOf, specksOf, type Mark } from "./dust";
+import { POUR, reachedAt, sandBetween, sandOfPairs, seenAcross, type Sand, type Seen } from "@/lib/pour";
+import { canvasOf, changesBetween, marksOf, picksIn, specksOf, wordsOf, type Choice, type Group, type Mark } from "./dust";
 import { drawer, footOf, GRAINS, inkOf, START } from "./pour";
 
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -208,7 +208,7 @@ function betweenBars(screen: HTMLElement, view: View) {
 interface Chart {
   svg: SVGSVGElement;
   box: DOMRect;
-  ink: ReturnType<typeof inkOf>;
+  ink: Speck[];
 }
 
 /** The charts among some marks: where they are, and what they're made of from the corner of `view`. What's as dark as a card (the outline of a dot) is no sand. */
@@ -230,6 +230,36 @@ function sameCharts(gone: Chart[], come: Chart[]): [Chart | undefined, Chart | u
     return [was, at >= 0 ? left.splice(at, 1)[0] : undefined];
   });
   return [...pairs, ...left.map((is): [undefined, Chart] => [undefined, is])];
+}
+
+/** At most this many grains for all the icons to pick from, as many again for their names */
+const PICKS = 6000;
+
+/**
+ * What there is to pick from at the top of a form: each one there is now is formed by one there was, and none is left
+ * out, however many there are of each (`eachInto`). The one that's picked is part of it even if it's the same on both
+ * sides: a few can come out of it, or go into it.
+ */
+function picksInto(was: Choice[], now: Choice[], changed: { was: Mark[]; now: Mark[] }, read: (groups: Group[], most: number) => Speck[][], { width, way }: { width: number; way: 1 | -1 }): Sand[] {
+  const others = new Set([...changed.was, ...changed.now]);
+  const changes = (p: Choice) => [...(p.icon?.marks ?? []), ...(p.name?.marks ?? [])].some((m) => others.has(m));
+  const [a, b] = [was, now].map((picks) => picks.filter((p) => p.picked || changes(p)));
+  const [p, q] = [a, b].map((picks) => picks.findIndex((x) => x.picked));
+  const pairs = eachInto(a.length, b.length, p >= 0 && q >= 0 ? [p, q] : undefined).filter(([i, j]) => changes(a[i]) || changes(b[j]));
+  return (["icon", "name"] as const).flatMap((part) => {
+    const groups = [a, b].map((picks) => picks.map((x) => x[part]));
+    const specks = groups.map((some) => {
+      const there = some.filter((g) => g !== undefined);
+      const all = read(there, PICKS);
+      return some.map((g) => (g ? all[there.indexOf(g)] : []));
+    });
+    return pairs.flatMap(([i, j]) => {
+      // several into the same one: a part of it each
+      const mine = pairs.filter((x) => x[1] === j).map((x) => x[0]);
+      const into = specks[1][j].filter((_, k) => k % mine.length === mine.indexOf(i));
+      return sandOfPairs(wordInto(specks[0][i], into), { width, way, tall: part === "icon" ? 40 : 14, apart: true });
+    });
+  });
 }
 
 /** With reduced motion, or nothing on the page to change, it just swaps */
@@ -297,6 +327,7 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
   const before = marksOf(el, view, words ? betweenBars(el, view) : undefined);
   const wasFoot = teeth();
   const wasCharts = chartsIn(before, view);
+  const wasPicks = picksIn(before);
   const old = shotOf(el, view.bottom);
   // its cards are the same in other words: the new ones are enough
   const behind = words ? null : groundOf(el, view.bottom);
@@ -370,9 +401,18 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
     const scale = Math.min(2, window.devicePixelRatio || 1);
     const [dx, dy] = [place.left - view.left, place.top - view.top];
     const most = WORDS * Math.min(2, Math.max(1, width / 500));
-    const from = (specks: ReturnType<typeof specksOf>) => specks.map((s) => ({ ...s, x: s.x - dx, y: s.y - dy })).filter((s) => s.y >= 0 && s.x >= 0 && s.x <= width);
-    const dusty = (marks: Mark[]) => from(specksOf(marks.filter((m) => m.dust), view.width, view.height, most));
-    const grains = sandOfPairs(pairsBetween(dusty(changed.was), dusty(changed.now), width), { width, way });
+    const from = (specks: Speck[]) => specks.map((s) => ({ ...s, x: s.x - dx, y: s.y - dy })).filter((s) => s.y >= 0 && s.x >= 0 && s.x <= width);
+    const read = (groups: Group[], most: number) => specksOf(groups, view.width, view.height, most).map(from);
+    const nowPicks = picksIn(after);
+    const grains = picksInto(wasPicks, nowPicks, changed, read, { width, way });
+    const ofPicks = new Set([...wasPicks, ...nowPicks].flatMap((p) => [...(p.icon?.marks ?? []), ...(p.name?.marks ?? [])]));
+    const others = (marks: Mark[]) => wordsOf(marks.filter((m) => m.dust && !ofPicks.has(m)));
+    const [a, b] = [others(changed.was), others(changed.now)];
+    const [was, is] = [read(a, most), read(b, most)];
+    for (const [i, j] of inPlaceOf(a.map((w) => w.at), b.map((w) => w.at))) {
+      const tall = Math.max(...[i === undefined ? undefined : a[i], j === undefined ? undefined : b[j]].map((w) => (w ? w.at.bottom - w.at.top : 0)));
+      grains.push(...sandOfPairs(wordInto(i === undefined ? [] : was[i], j === undefined ? [] : is[j]), { width, way, tall }));
+    }
     const [gone, come] = [wasCharts.filter((c) => changed.was.some((m) => m.of === c.svg)), chartsIn(changed.now, view)];
     for (const [was, is] of sameCharts(gone, come)) {
       const [a, b] = [from(was?.ink ?? []), from(is?.ink ?? [])];

@@ -113,7 +113,7 @@ export function Segmented<T extends string>({
 }
 
 /** The switch itself: a track and its knob */
-function SwitchTrack({ checked, small }: { checked: boolean; small?: boolean }) {
+export function SwitchTrack({ checked, small }: { checked: boolean; small?: boolean }) {
   return (
     <span className={cn("relative shrink-0 rounded-full border transition-colors", small ? "h-[18px] w-[31px]" : "h-6 w-11", checked ? "border-gold/50 bg-gold/80" : "border-line-strong bg-surface-3")}>
       <motion.span

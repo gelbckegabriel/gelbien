@@ -15,6 +15,11 @@ export const LIFTED = "bg-[#24242b] shadow-[0_18px_34px_-6px_#000000b3] ring-[1.
 /** How long the others take to make room, and a piece to settle where it's let go */
 const ROOM = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
 const SETTLE = 200;
+/** How long a finger rests on the dots before the piece comes along, and how far it may stray meanwhile: sooner or further, it was scrolling */
+const HOLD = 400;
+const STRAY = 8;
+/** A mouse only has to move this far */
+const PULL = 3;
 
 interface Props<T> {
   items: T[];
@@ -56,9 +61,9 @@ const pieceOf = (row: HTMLElement) => row.firstElementChild as HTMLElement;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /**
- * A list put in order by hand: each piece is dragged by its dots (a finger anywhere else still scrolls the
- * page), the others make room, and a dashed outline shows where it will land. The arrow keys do the same on
- * the dots. Every order in the app is set with this, so they all feel the same.
+ * A list put in order by hand: each piece is dragged by its dots, the others make room, and a dashed outline shows
+ * where it will land. A finger has to rest on them for a moment first: one that's only scrolling, even from there,
+ * scrolls. The arrow keys do the same on the dots. Every order in the app is set with this, so they all feel the same.
  *
  * While one is held nothing re-renders: every frame it's drawn under the pointer and the others are moved out of
  * its way with transforms, all from where the rows are laid out right then, so it follows a page that scrolls (it
@@ -69,6 +74,8 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
   const box = useRef<HTMLDivElement>(null);
   const slot = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | null>(null);
+  /** a finger resting on the dots, nothing picked up yet: how to forget it */
+  const resting = useRef<(() => void) | null>(null);
   const landed = useRef(false);
   const refocus = useRef<string | null>(null);
   const [held, setHeld] = useState<string | null>(null);
@@ -80,7 +87,13 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
     latest.current = { items, onChange, onLift };
   });
   // left the page with one held
-  useEffect(() => () => drag.current?.stop(), []);
+  useEffect(
+    () => () => {
+      resting.current?.();
+      drag.current?.stop();
+    },
+    [],
+  );
   // moving a row in the page can take the focus off it
   useLayoutEffect(() => {
     if (refocus.current) box.current?.querySelector<HTMLElement>(`[data-grip="${refocus.current}"]`)?.focus();
@@ -127,10 +140,14 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
   };
 
   const grab = (key: string, e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || drag.current) return;
-    // no text selected, and no page scrolled, under the finger that drags
+    if (e.button !== 0 || !e.isPrimary || drag.current) return;
+    // no text selected under what drags
     e.preventDefault();
-    const { clientX: x0, clientY: y0, pointerId } = e;
+    const { pointerId } = e;
+    const finger = e.pointerType !== "mouse";
+    // where it's picked up: for a finger, where it is by then
+    let { clientX: x0, clientY: y0 } = e;
+    let holding = 0;
     const root = document.documentElement;
     let frame = 0;
     let settling = 0;
@@ -142,6 +159,8 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
     const stop = () => {
       cancelAnimationFrame(frame);
       clearTimeout(settling);
+      clearTimeout(holding);
+      resting.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", drop);
       window.removeEventListener("pointercancel", cancel);
@@ -153,6 +172,7 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
       setHeld(null);
     };
     const lift = () => {
+      resting.current = null;
       const rows = latest.current.items.map((x) => rowOf(x.key));
       const from = latest.current.items.findIndex((x) => x.key === key);
       if (from < 0) return stop();
@@ -203,7 +223,13 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
     };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      if (!drag.current && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 3) lift();
+      if (!drag.current) {
+        const far = Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY);
+        if (finger) {
+          if (far > STRAY) return stop();
+          [x0, y0] = [ev.clientX, ev.clientY];
+        } else if (far > PULL) lift();
+      }
       if (drag.current) Object.assign(drag.current, { x: ev.clientX, y: ev.clientY });
     };
     const drop = (ev: PointerEvent) => {
@@ -221,6 +247,9 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
     window.addEventListener("pointerup", drop);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", escape, true);
+    if (!finger) return;
+    resting.current = stop;
+    holding = window.setTimeout(lift, HOLD);
   };
 
   const step = (key: string, by: -1 | 1) => {
@@ -242,8 +271,8 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
               <Row key={item.key} id={item.key} grid={grid} className={itemClassName}>
                 {children(
                   item,
-                  <button
-                    type="button"
+                  <Grip
+                    drag={drag}
                     data-grip={item.key}
                     aria-label={t("cfg.grip", { name: nameOf(item) })}
                     title={t("cfg.grip", { name: nameOf(item) })}
@@ -254,10 +283,12 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
                       e.preventDefault();
                       step(item.key, by);
                     }}
-                    className="relative z-10 grid h-11 w-8 shrink-0 cursor-grab touch-none select-none place-items-center rounded-lg text-ink-3/80 outline-none transition-colors [-webkit-touch-callout:none] hover:text-gold-bright focus-visible:ring-2 focus-visible:ring-gold/60 active:cursor-grabbing active:text-gold-bright"
+                    // what holding a finger opens on some phones
+                    onContextMenu={(e) => (resting.current || drag.current) && e.preventDefault()}
+                    className="relative z-10 grid h-11 w-8 shrink-0 cursor-grab touch-pan-y select-none place-items-center rounded-lg text-ink-3/80 outline-none transition-colors [-webkit-touch-callout:none] hover:text-gold-bright focus-visible:ring-2 focus-visible:ring-gold/60 active:cursor-grabbing active:text-gold-bright"
                   >
                     <GripVertical className="h-[18px] w-[18px]" aria-hidden />
-                  </button>,
+                  </Grip>,
                   held === item.key,
                 )}
               </Row>
@@ -271,6 +302,20 @@ export function DragList<T extends { key: string }>({ items, onChange, nameOf, g
       </span>
     </div>
   );
+}
+
+/** The dots. The page scrolls under a finger that starts there, until it holds a piece: Safari only listens to a "no" that was there before the touch, so it's set once, here */
+function Grip({ drag, ...props }: { drag: React.RefObject<Drag | null> } & React.ComponentProps<"button">) {
+  const dots = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = dots.current!;
+    const stay = (e: TouchEvent) => {
+      if (drag.current && e.cancelable) e.preventDefault();
+    };
+    el.addEventListener("touchmove", stay, { passive: false });
+    return () => el.removeEventListener("touchmove", stay);
+  }, [drag]);
+  return <button ref={dots} type="button" {...props} />;
 }
 
 /** A place in the list. What's drawn somewhere else while dragging is the piece inside, never the place. */

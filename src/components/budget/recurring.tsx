@@ -1,8 +1,9 @@
 "use client";
 
-import { Calculator, Plus, Repeat } from "lucide-react";
+import { Calculator, Plus, Repeat, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ask } from "@/lib/ask";
 import { priceRises, type PriceRise } from "@/lib/bills";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
@@ -10,7 +11,7 @@ import { dayTotals, monthDays, recurringGroups, type DayItem, type RecurringGrou
 import { commitments, commitmentsIn, type Commitments } from "@/lib/plans";
 import type { Category, Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, currentMonth, sum, todayISO } from "@/lib/utils";
+import { cn, currentMonth, round2, sum, todayISO } from "@/lib/utils";
 import { BillCheck, chargeAmount, PaidStamp, usePayBills, useSkippedBills } from "../dashboard/bills";
 import { CategoryIcon } from "../icons";
 import { usePlanDialog } from "../plans/plan-dialog";
@@ -115,26 +116,33 @@ function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dat
   const look = looks.get(sub.category);
   const color = look?.color ?? FALLBACK;
   return (
-    <li data-home={sub.id} className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light(onLight, sub.id)}>
+    <li data-home={sub.id} className="relative isolate flex min-h-14 items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light(onLight, sub.id)}>
       <span
         aria-hidden
         className="pointer-events-none absolute inset-0 rounded-2xl border border-line"
         style={{ background: stripes(color), borderBottom: `3px solid color-mix(in srgb, ${color} 60%, transparent)` }}
       />
-      <CategoryIcon icon={look?.icon ?? "Repeat"} color={color} size="sm" className="relative" />
+      <CategoryIcon icon={look?.icon ?? "Repeat"} color={color} size="sm" className="pointer-events-none relative" />
       <button
         type="button"
         onClick={() => open(sub)}
-        className="relative min-w-0 flex-1 text-left outline-none after:absolute after:-inset-y-3 after:-left-12 after:right-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-gold/60"
-      >
-        <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink">{sub.name}</span>
-        <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-gold-bright">
+        aria-label={`${sub.name}, ${t("budget.rec.wasDue", { date: f.dateShort(charge!.date) })}, ${chargeAmount(f, sub)}`}
+        className="absolute inset-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/60"
+      />
+      <span className="pointer-events-none relative min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span aria-hidden className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink">
+            {sub.name}
+          </span>
+          <WentUp rise={rise} />
+        </span>
+        <span aria-hidden className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-gold-bright">
           {t("budget.rec.wasDue", { date: f.dateShort(charge!.date) })}
           {/* small phones: the amount gives its room to the name */}
           <span className="tabular text-ink-2 min-[400px]:hidden"> · {chargeAmount(f, sub)}</span>
         </span>
-      </button>
-      <span className="tabular relative shrink-0 text-sm font-semibold text-ink max-[399px]:hidden">{chargeAmount(f, sub)}</span>
+      </span>
+      <span aria-hidden className="tabular pointer-events-none relative shrink-0 text-sm font-semibold text-ink max-[399px]:hidden">{chargeAmount(f, sub)}</span>
       <button
         type="button"
         onClick={() => {
@@ -147,16 +155,28 @@ function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dat
       >
         {t("budget.rec.log")}
       </button>
-      {rise && <WentUp rise={rise} />}
     </li>
   );
 }
 
-/** Under one that was paid for at a higher price than the one saved: takes the new one over */
-function WentUp({ rise: { sub, from, to } }: { rise: PriceRise }) {
+/** Beside the name of one that was paid for at a higher price than the one saved: by how much. Tapped, it asks whether to take the new one over. */
+function WentUp({ rise }: { rise?: PriceRise }) {
   const { t, f } = useI18n();
   const mutate = useMutate();
-  const update = () => {
+  if (!rise) return null;
+  const { sub, from, to, since, yearly } = rise;
+  const more = f.moneySigned(round2(to - from));
+  const update = async () => {
+    const yes = await ask({
+      icon: TrendingUp,
+      tone: "gold",
+      title: t("budget.rec.askPrice"),
+      detail: `${sub.name} · ${f.money(from)} → ${f.money(to)}`,
+      body: t("budget.rec.sincePrice", { date: f.dateShort(since), yearly: f.amount(yearly) }),
+      action: t("budget.rec.useNew"),
+      cancel: t("cfg.tr.notNow"),
+    });
+    if (!yes) return;
     mutate.mutate({ op: "upsertSubscription", sub: { ...sub, amount: to } });
     toast.success(t("budget.subs.saved"), {
       description: `${sub.name} · ${f.money(to)}`,
@@ -164,12 +184,18 @@ function WentUp({ rise: { sub, from, to } }: { rise: PriceRise }) {
     });
   };
   return (
-    <p className="relative flex basis-full flex-wrap items-center gap-x-2 pb-2 pl-10 text-[12.5px] leading-snug text-warn">
-      {t("budget.rec.wentUp", { from: f.money(from), to: f.money(to) })}
-      <button type="button" onClick={update} className="-my-1 rounded-lg py-1 font-medium text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
-        {t("budget.rec.useNew")}
-      </button>
-    </p>
+    <button
+      type="button"
+      onClick={update}
+      title={t("budget.rec.wentUp")}
+      aria-label={`${t("budget.rec.wentUp")}: ${sub.name}, ${more}`}
+      className="pointer-events-auto relative rounded-full outline-none transition-[filter,scale] after:absolute after:-inset-x-2 after:-inset-y-3 hover:brightness-125 active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60"
+    >
+      <Badge tone="warn" className="tabular">
+        <TrendingUp aria-hidden className="h-3 w-3" />
+        {more}
+      </Badge>
+    </button>
   );
 }
 
@@ -197,31 +223,40 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
   ].filter(Boolean);
   const off = sub.status === "paused" || sub.status === "cancelled";
   return (
-    <li data-home={sub.id} className="relative flex flex-wrap items-center gap-x-1 rounded-xl" {...light(onLight, sub.id)}>
+    <li data-home={sub.id} className="relative flex items-center gap-x-1 rounded-xl" {...light(onLight, sub.id)}>
       <PaidStamp charge={charge} />
-      <button
-        type="button"
-        onClick={() => open(sub)}
-        className={cn(
-          "-ml-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pl-2 pr-1 text-left outline-none transition-colors hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-gold/60",
-          lit === sub.id && "bg-white/[0.05]",
-          off && "opacity-60",
-        )}
-      >
-        <CategoryIcon icon={look?.icon ?? "Repeat"} color={look?.color ?? FALLBACK} size="sm" />
-        <span className="min-w-0 flex-1">
+      <div className="relative -ml-2 flex min-w-0 flex-1 items-center gap-3 py-2 pl-2 pr-1">
+        {/* all of it opens it, under what's written on it: the pill can be pressed too */}
+        <button
+          type="button"
+          onClick={() => open(sub)}
+          aria-label={[sub.name, sub.status !== "active" && t(`status.${sub.status}`), ...line, chargeAmount(f, sub, charge?.paid)].filter(Boolean).join(", ")}
+          className={cn("absolute inset-0 rounded-xl outline-none transition-colors hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-gold/60", lit === sub.id && "bg-white/[0.05]")}
+        />
+        <CategoryIcon icon={look?.icon ?? "Repeat"} color={look?.color ?? FALLBACK} size="sm" className={cn("pointer-events-none relative", off && "opacity-60")} />
+        <span className={cn("pointer-events-none relative min-w-0 flex-1", off && "opacity-60")}>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink">{sub.name}</span>
+            <span aria-hidden className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink">
+              {sub.name}
+            </span>
             {/* active is the norm; only the exceptions get a badge */}
-            {sub.status !== "active" && <Badge tone={sub.status === "trial" ? "warn" : "neutral"}>{t(`status.${sub.status}`)}</Badge>}
+            {sub.status !== "active" && (
+              <span aria-hidden className="inline-flex">
+                <Badge tone={sub.status === "trial" ? "warn" : "neutral"}>{t(`status.${sub.status}`)}</Badge>
+              </span>
+            )}
+            <WentUp rise={rise} />
           </span>
-          <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-3">{line.join(" · ")}</span>
+          <span aria-hidden className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-3">
+            {line.join(" · ")}
+          </span>
         </span>
-        <span className="tabular shrink-0 text-sm font-medium text-ink">{chargeAmount(f, sub, charge?.paid)}</span>
-      </button>
+        <span aria-hidden className={cn("tabular pointer-events-none relative shrink-0 text-sm font-medium text-ink", off && "opacity-60")}>
+          {chargeAmount(f, sub, charge?.paid)}
+        </span>
+      </div>
       {/* nothing to tick when it isn't charged this month (paused, yearly, no day…) */}
       {charge ? <BillCheck ds={ds} charge={charge} /> : <span aria-hidden className="w-8 shrink-0" />}
-      {rise && <WentUp rise={rise} />}
     </li>
   );
 }

@@ -31,7 +31,7 @@ import {
 } from "./finance";
 import { applyMutationToDataset } from "./data/reducer";
 import { localInsights } from "./insights";
-import { monthReview } from "./review";
+import { monthReview, planWith, verdictOf } from "./review";
 import type { Dataset, MoneyIn, Transaction } from "./types";
 
 function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" | "category">): Transaction {
@@ -542,68 +542,120 @@ describe("demo data", () => {
 });
 
 describe("month review", () => {
-  it("reviews a month against the plan", () => {
+  const limit = (category: string, amount: number, month = "default") => ({ month, category, amount });
+
+  it("adds up to the month: each category against its limit, what went over first", () => {
     const ds = dataset(
       [
         tx({ date: "2026-08-03", amount: 700, category: "Groceries" }),
-        tx({ date: "2026-08-05", amount: 100, category: "Leisure" }),
+        tx({ date: "2026-08-05", amount: 100, category: "Leisure", description: "Cinema" }),
         tx({ date: "2026-08-06", amount: 50, category: "Gifts" }),
         tx({ date: "2026-07-06", amount: 425, category: "Groceries" }),
       ],
-      { budgets: [{ month: "default", category: "Groceries", amount: 600 }, { month: "default", category: "Leisure", amount: 300 }] },
+      { budgets: [limit("Groceries", 600), limit("Leisure", 300)] },
     );
     const r = monthReview(ds, "2026-08", "2026-09-28");
-    expect(r).toMatchObject({ spent: 850, planned: 900, diff: 50, unplanned: 50, change: 1 });
-    expect(r.over).toEqual([{ name: "Groceries", spent: 700, budget: 600, amount: 100 }]);
-    expect(r.under).toEqual([{ name: "Leisure", spent: 100, budget: 300, amount: 200 }]);
+    expect(r).toMatchObject({ spent: 850, planned: 900, change: 1, verdict: { kind: "spent", amount: 850, better: 50 } });
+    expect(r.differences.rows.map((d) => [d.name, d.spent, d.limit, d.diff, d.usual])).toEqual([
+      ["Groceries", 700, 600, 100, 425],
+      // no limit: all of it is over
+      ["Gifts", 50, 0, 50, 0],
+      ["Leisure", 100, 300, -200, 0],
+    ]);
+    expect(r.differences.rows.reduce((n, d) => n + d.diff, 0)).toBe(r.spent - r.planned);
+    expect(r.differences.rows[2].biggest).toMatchObject([{ description: "Cinema" }]);
   });
 
-  it("suggests what to change from patterns across the last months", () => {
+  it("without a plan, compares with what's usual, and with nothing at all in a first month", () => {
+    const first = [tx({ date: "2026-07-03", amount: 100, category: "Leisure" })];
+    const ds = dataset([...first, tx({ date: "2026-08-03", amount: 160, category: "Leisure" })]);
+    const r = monthReview(ds, "2026-08", "2026-09-28");
+    expect(r.verdict).toEqual({ kind: "spent", amount: 160, better: null });
+    expect(r.differences.rows).toMatchObject([{ name: "Leisure", limit: 100, diff: 60 }]);
+    expect(r.next.changes).toEqual([]);
+    expect(monthReview(dataset(first), "2026-07", "2026-08-02").differences).toEqual({ rows: [], others: null });
+  });
+
+  it("lists the ones that matter and says the rest together, never just one of them", () => {
+    const names = ["Housing", "Utilities", "Groceries", "Eating out", "Transportation", "Health", "Personal care", "Gifts"];
+    const month = (n: number) =>
+      monthReview(
+        // the first six go over, by less and less; the others have some left
+        dataset(names.slice(0, n).map((category, i) => tx({ date: "2026-08-03", amount: i < 6 ? 200 - i * 10 : 50, category })), { budgets: names.slice(0, n).map((c) => limit(c, 100)) }),
+        "2026-08",
+        "2026-09-28",
+      ).differences;
+    const eight = month(8);
+    expect(eight.rows.map((d) => d.diff)).toEqual([100, 90, 80, 70, -50, -50]);
+    expect(eight.others).toEqual({ count: 2, diff: 110 });
+    const seven = month(7);
+    expect(seven.rows.map((d) => d.diff)).toEqual([100, 90, 80, 70, 60, 50, -50]);
+    expect(seven.others).toBeNull();
+  });
+
+  describe("limits for the next month", () => {
     const months = ["2026-06", "2026-07", "2026-08"];
+    const each = (category: string, amounts: number[]) => amounts.map((amount, i) => tx({ date: `${months[i]}-03`, amount, category }));
+    const budgets = [limit("Groceries", 600), limit("Leisure", 300), limit("Personal care", 200)];
     const ds = dataset(
       [
         // over the limit every month: the limit is unrealistic
-        ...[650, 680, 700].map((amount, i) => tx({ date: `${months[i]}-03`, amount, category: "Groceries" })),
-        // over once: a one-off
-        ...[100, 100].map((amount, i) => tx({ date: `${months[i]}-05`, amount, category: "Leisure" })),
-        tx({ date: "2026-08-05", amount: 330, category: "Leisure", description: "Concert" }),
-        tx({ date: "2026-08-06", amount: 70, category: "Leisure" }),
+        ...each("Groceries", [650, 680, 700]),
+        // over once: a one-off, its limit stays
+        ...each("Leisure", [100, 100, 400]),
         // barely touched
-        ...[40, 50, 60].map((amount, i) => tx({ date: `${months[i]}-07`, amount, category: "Personal care" })),
+        ...each("Personal care", [40, 50, 60]),
         // no limit
-        tx({ date: "2026-08-08", amount: 120, category: "Gifts" }),
+        ...each("Gifts", [30, 30, 120]),
       ],
-      {
-        budgets: [
-          { month: "default", category: "Groceries", amount: 600 },
-          { month: "default", category: "Leisure", amount: 300 },
-          { month: "default", category: "Personal care", amount: 200 },
-        ],
-      },
+      { budgets },
     );
-    const r = monthReview(ds, "2026-08", "2026-09-28");
-    const byKind = Object.fromEntries(r.suggestions.map((s) => [s.kind, s]));
-    expect(byKind.raiseLimit).toMatchObject({ category: "Groceries", months: 3, suggested: 680 });
-    expect(byKind.overspent).toMatchObject({ category: "Leisure", over: 100, biggest: { description: "Concert" } });
-    expect(byKind.lowerLimit).toMatchObject({ category: "Personal care", suggested: 60 });
-    expect(byKind.unplanned).toMatchObject({ categories: ["Gifts"], spent: 120 });
-    // problems first, then opportunities; with overspending there's no "well done"
-    expect(r.suggestions.map((s) => s.kind)).toEqual(["raiseLimit", "overspent", "lowerLimit", "unplanned"]);
-    expect(byKind.wellDone).toBeUndefined();
-    // Leisure jumped against the two months before
-    expect(r.movers.find((m) => m.name === "Leisure")).toMatchObject({ spent: 400, usual: 100, delta: 300 });
+
+    it("suggests them from patterns across the last months, the ones worth the most first", () => {
+      expect(monthReview(ds, "2026-08", "2026-09-28").next.changes.map((c) => [c.category, c.why, c.from, c.to, c.months])).toEqual([
+        ["Personal care", "barely", 200, 60, 0],
+        ["Groceries", "over", 600, 680, 3],
+        ["Gifts", "none", 0, 60, 0],
+      ]);
+    });
+
+    it("goes by the next month's own plan, and leaves old months alone", () => {
+      const planned = { ...ds, budgets: [...budgets, limit("Groceries", 700, "2026-09"), limit("Personal care", 60, "2026-09")] };
+      const next = monthReview(planned, "2026-08", "2026-09-02").next;
+      expect(next).toMatchObject({ month: "2026-09", open: true, isOverride: true });
+      expect(next.changes.map((c) => c.category)).toEqual(["Leisure", "Gifts"]);
+      expect(monthReview(ds, "2026-08", "2026-10-02").next).toMatchObject({ open: false, changes: [] });
+    });
+
+    it("saves the ones taken, for every month or only the next, and can put them back", () => {
+      const { changes } = monthReview(ds, "2026-08", "2026-09-28").next;
+      const taken = changes.filter((c) => c.category !== "Gifts");
+      const after = (only: boolean, from = ds) => {
+        const plan = planWith(from, "2026-09", taken, only);
+        const saved = applyMutationToDataset(from, { op: "saveBudget", month: plan.month, lines: plan.lines, income: null });
+        const undone = applyMutationToDataset(saved, { op: "saveBudget", month: plan.month, lines: plan.before, income: null });
+        expect(undone.budgets).toEqual(from.budgets);
+        return { target: plan.month, next: effectiveBudget(saved.budgets, "2026-09").lines, later: effectiveBudget(saved.budgets, "2026-10").lines };
+      };
+      const changed = { Groceries: 680, Leisure: 300, "Personal care": 60 };
+      const same = { Groceries: 600, Leisure: 300, "Personal care": 200 };
+      expect(after(false)).toEqual({ target: "default", next: changed, later: changed });
+      expect(after(true)).toEqual({ target: "2026-09", next: changed, later: same });
+      // a month with a plan of its own: that's the one that changes
+      const own = { ...ds, budgets: [...budgets, limit("Leisure", 50, "2026-09")] };
+      expect(after(false, own)).toEqual({ target: "2026-09", next: { Groceries: 680, Leisure: 50, "Personal care": 60 }, later: same });
+    });
   });
 
-  it("says well done on a calm month, and folds small categories into one row", () => {
-    const names = ["Housing", "Utilities", "Groceries", "Eating out", "Transportation", "Health", "Personal care", "Gifts"];
-    const ds = dataset(
-      names.map((category, i) => tx({ date: "2026-08-03", amount: 100 - i * 10, category })),
-      { budgets: [{ month: "default", category: "Housing", amount: 2000 }] },
-    );
-    const r = monthReview(ds, "2026-08", "2026-09-28");
-    expect(r.suggestions.at(-1)).toMatchObject({ kind: "wellDone", under: 1480 });
-    expect(r.categories).toHaveLength(7);
-    expect(r.categories[6]).toMatchObject({ rest: true, spent: 70 });
+  it("sums a month up in one amount", () => {
+    const at = (received: number, spent: number, planned: number, plannedSavings = 0) => verdictOf({ received, spent, planned, plannedSavings, saved: received - spent });
+    expect(at(5000, 4000, 4500, 500)).toEqual({ kind: "saved", amount: 1000, better: 500 });
+    expect(at(5000, 4800, 4500, 500)).toEqual({ kind: "saved", amount: 200, better: -300 });
+    expect(at(5000, 5300, 4500, 500)).toEqual({ kind: "short", amount: 300, better: -800 });
+    // spent more than came in, and still less than planned: that's good against the plan
+    expect(at(3900, 4254, 5038, -1138)).toEqual({ kind: "short", amount: 354, better: 784 });
+    expect(at(5000, 4000, 0)).toEqual({ kind: "saved", amount: 1000, better: null });
+    expect(at(0, 4000, 3500)).toEqual({ kind: "spent", amount: 4000, better: -500 });
   });
 });
 

@@ -66,13 +66,19 @@ function lifting(width: number, way: 1 | -1, between: (low: number, high: number
   };
 }
 
-/** The same for words, by the pairs their specks were put in (dust.ts): finer grains */
-export function sandOfPairs(pairs: Pair[], { width, way = 1, random = Math.random }: { width: number; way?: 1 | -1; random?: () => number }): Sand[] {
-  const grain = lifting(width, way, (low, high) => low + random() * (high - low));
+/** The same for a word `tall` px high, by the pairs its specks were put in (dust.ts): finer grains, blown only as far as it can still be told what it was */
+export function sandOfPairs(pairs: Pair[], { width, way = 1, tall = 40, apart = false, random = Math.random }: { width: number; way?: 1 | -1; tall?: number; /** what it becomes can be far from it, and further back: it's off in time to be there as that shows, over what's in between */ apart?: boolean; random?: () => number }): Sand[] {
+  const between = (low: number, high: number) => low + random() * (high - low);
+  const grain = lifting(width, way, between);
+  const blown = Math.min(1, Math.max(0.3, tall / 45));
   return pairs.map(({ from, to, loose }) => {
     const sand = grain(from, to, loose);
-    sand.size *= 0.8;
-    return sand;
+    const fine = { ...sand, size: sand.size * 0.8, dx: sand.dx * blown, dy: sand.dy * blown };
+    if (!apart) return fine;
+    const there = grain(to, to);
+    const start = Math.min(sand.start, there.start);
+    // (sagging on the way: at the top of a form there's nothing over it to fly through)
+    return { ...fine, start, end: Math.max(there.end, start + 0.2), dy: between(-1, 11) };
   });
 }
 

@@ -1,159 +1,156 @@
 /**
- * Month-end review: how a finished month went against the plan, how it compares with the usual,
- * and what to change. Pure (built on summarizeMonth) so it is unit-tested and identical in demo
- * and Google mode.
+ * Month-end review: how a finished month went, what made the difference with the plan, and what to change in the next
+ * one. Pure (built on summarizeMonth) so it is unit-tested and identical in demo and Google mode.
  */
-import { COMMITMENTS_STYLE, REST_COLOR } from "./defaults";
-import { monthlyCost, summarizeMonth, type CategorySpend, type MonthSummary } from "./finance";
+import { COMMITMENTS_STYLE } from "./defaults";
+import { effectiveBudget, monthlyCost, summarizeMonth, type MonthSummary } from "./finance";
 import { accountsReserve } from "./goals";
 import { planPaymentTest } from "./plans";
-import type { Dataset, Transaction } from "./types";
-import { addMonths, lastDayOf, round2, sum, todayISO } from "./utils";
+import type { BudgetLine, Dataset, Transaction } from "./types";
+import { addMonths, lastDayOf, monthOf, round2, sum, todayISO } from "./utils";
 
-export interface ReviewLine {
-  name: string;
-  spent: number;
-  budget: number;
-  /** over budget (positive) or left over (positive), depending on the list */
-  amount: number;
-}
-
-/** A category this month next to its limit (for the plan-vs-actual bars) */
-export interface CategoryRow {
+/** How far a category ended from its limit: `diff` over it (positive) or left over (negative) */
+export interface Difference {
   name: string;
   color: string;
   icon: string;
+  /** what counts against the limit: installments and loans have their own line */
   spent: number;
-  budget: number;
-  /** the folded "everything else" row */
-  rest?: boolean;
-  /** the Commitments line: installments and loans, against what they were due to take */
+  /** 0: it had none, and all of it is over */
+  limit: number;
+  diff: number;
+  /** its average of the months before; null without any */
+  usual: number | null;
+  /** its biggest expenses, the biggest first */
+  biggest: Transaction[];
+  /** installments and loans together, against what they were due to take */
   commitments?: boolean;
 }
 
-/** A category that moved against its usual level (average of the months before) */
-export interface Mover {
-  name: string;
+export interface Differences {
+  rows: Difference[];
+  /** the ones too small to list, together */
+  others: { count: number; diff: number } | null;
+}
+
+/** A limit worth changing in the next plan, and why: over it most months, hardly touched, or spending with none */
+export interface LimitChange {
+  category: string;
   color: string;
   icon: string;
-  spent: number;
-  usual: number;
-  delta: number;
+  from: number;
+  to: number;
+  average: number;
+  why: "over" | "barely" | "none";
+  /** how many of the last months it went over */
+  months: number;
 }
 
-/** Something to change, with how much it's worth (to rank them) */
-export type Suggestion = { impact: number } & (
-  /** over the limit most months: the limit is unrealistic */
-  | { kind: "raiseLimit"; category: string; limit: number; average: number; suggested: number; months: number }
-  /** far under the limit every month: money parked there could go to savings */
-  | { kind: "lowerLimit"; category: string; limit: number; average: number; suggested: number }
-  /** over this month only */
-  | { kind: "overspent"; category: string; over: number; biggest: Transaction | null }
-  /** real spending in categories with no limit to plan for it (biggest first) */
-  | { kind: "unplanned"; categories: string[]; spent: number }
-  /** subscriptions the user isn't sure are worth it */
-  | { kind: "subscriptions"; names: string[]; monthly: number }
-  | { kind: "superfluous"; amount: number; share: number; half: number }
-  /** nothing to fix */
-  | { kind: "wellDone"; under: number }
-);
+/** Something else worth doing, where it's done */
+export type ReviewNote =
+  /** saved more than planned: it can go to a goal */
+  | { kind: "goal" }
+  | { kind: "subscriptions"; names: string[]; monthly: number };
 
+/** This many categories are listed; the rest are said together */
+const LISTED = 6;
 const roundUp = (n: number, to = 10) => Math.ceil(n / to) * to;
-/** One figure of a category in a month: `own` is what counts against its limit (without installments and loans, which have their own line) */
-const figureIn = (s: MonthSummary, name: string, figure: "spent" | "own" | "budget") => s.byCategory.find((c) => c.name === name)?.[figure] ?? 0;
+/** What counts against a category's limit in a month, and that limit */
+const figureIn = (s: MonthSummary, name: string, figure: "own" | "budget") => s.byCategory.find((c) => c.name === name)?.[figure] ?? 0;
+const averageOf = (months: MonthSummary[], name: string) => (months.length ? round2(sum(months, (m) => figureIn(m, name, "own")) / months.length) : null);
 
-/** The Commitments line first (when there are any), then the top `n` categories by spending against their limits, the rest folded into one row */
-export function categoryRows(s: MonthSummary, n = 6): CategoryRow[] {
-  const { planned, paid } = s.commitments;
-  const commitments: CategoryRow[] = planned > 0 || paid > 0 ? [{ name: "", commitments: true, ...COMMITMENTS_STYLE, spent: paid, budget: planned }] : [];
-  const rows = s.byCategory
-    .filter((c) => c.own > 0 || c.budget > 0)
-    .sort((a, b) => b.own - a.own || b.budget - a.budget)
-    .map(({ name, color, icon, own, budget }) => ({ name, color, icon, spent: own, budget }));
-  if (rows.length <= n + 1) return [...commitments, ...rows];
-  const rest = rows.slice(n);
-  return [
-    ...commitments,
-    ...rows.slice(0, n),
-    { name: "", rest: true, color: REST_COLOR, icon: "Package", spent: round2(sum(rest, (r) => r.spent)), budget: round2(sum(rest, (r) => r.budget)) },
-  ];
+/**
+ * What made the month end where it did: each category against its limit, which add up to what the whole month was over
+ * the plan or under it. What went over first (the most first), then what was left over, up to `LISTED` in all. Without a
+ * plan there are no limits: against what's usual for each instead.
+ */
+export function differences(ds: Dataset, s: MonthSummary, prior: MonthSummary[]): Differences {
+  const planned = s.budgetTotal > 0;
+  if (!planned && !prior.length) return { rows: [], others: null };
+  const paysPlan = planPaymentTest(ds.plans);
+  const all: Difference[] = s.byCategory.map(({ name, color, icon, own, budget }) => {
+    const usual = averageOf(prior, name);
+    const limit = planned ? budget : (usual ?? 0);
+    const biggest = ds.transactions
+      .filter((t) => t.category === name && t.date.startsWith(s.month) && !paysPlan(t) && t.amount > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 3);
+    return { name, color, icon, spent: own, limit, diff: round2(own - limit), usual, biggest };
+  });
+  const { planned: due, paid } = s.commitments;
+  if (planned && Math.abs(paid - due) >= 1) all.push({ name: "", ...COMMITMENTS_STYLE, spent: paid, limit: due, diff: round2(paid - due), usual: null, biggest: [], commitments: true });
+
+  const moved = all.filter((d) => Math.abs(d.diff) >= 1);
+  const over = moved.filter((d) => d.diff > 0).sort((a, b) => b.diff - a.diff);
+  const under = moved.filter((d) => d.diff < 0).sort((a, b) => a.diff - b.diff);
+  // both sides of the story: what went over never leaves less than two places for what was left over
+  const first = over.slice(0, LISTED - Math.min(2, under.length));
+  const rows = [...first, ...under.slice(0, LISTED - first.length)];
+  const rest = moved.filter((d) => !rows.includes(d));
+  // a line of its own takes as much room as saying there's one more
+  if (rest.length === 1) return { rows: [...rows, ...rest].sort((a, b) => Number(b.diff > 0) - Number(a.diff > 0) || Math.abs(b.diff) - Math.abs(a.diff)), others: null };
+  return { rows, others: rest.length ? { count: rest.length, diff: round2(sum(rest, (d) => d.diff)) } : null };
 }
 
-/** Categories well above or below their average of the `prior` months (at least $25 and 20% apart) */
-export function movers(s: MonthSummary, prior: MonthSummary[], n = 4): Mover[] {
-  if (!prior.length) return [];
-  const names = new Set([...s.byCategory.map((c) => c.name), ...prior.flatMap((p) => p.byCategory.map((c) => c.name))]);
-  const cat = new Map([...prior, s].flatMap((x) => x.byCategory.map((c) => [c.name, c] as const)));
-  return [...names]
-    .map((name) => {
-      const usual = round2(sum(prior, (p) => figureIn(p, name, "spent")) / prior.length);
-      const spent = figureIn(s, name, "spent");
-      const c = cat.get(name)!;
-      return { name, color: c.color, icon: c.icon, spent, usual, delta: round2(spent - usual) };
+/**
+ * The limits worth changing in `month`'s plan, the ones worth the most first. `recent` is the month reviewed and the ones
+ * before it (newest first) that have spending: a limit is only off when it's off in most of them, not after one odd month.
+ */
+export function limitChanges(ds: Dataset, month: string, recent: MonthSummary[], n = 4): LimitChange[] {
+  const [s] = recent;
+  if (!s || s.budgetTotal <= 0) return [];
+  const now = effectiveBudget(ds.budgets, month).lines;
+  return s.byCategory
+    .flatMap((c): LimitChange[] => {
+      const from = now[c.name] ?? 0;
+      const average = averageOf(recent, c.name)!;
+      const change = (to: number, why: LimitChange["why"], months = 0): LimitChange[] => [{ category: c.name, color: c.color, icon: c.icon, from, to, average, why, months }];
+      if (from <= 0) return c.own >= 50 && average >= 20 ? change(roundUp(average), "none") : [];
+      const over = recent.filter((r) => figureIn(r, c.name, "own") > from).length;
+      const more = roundUp(average);
+      if (over >= 2 && c.own > from && more > from) return change(more, "over", over);
+      const less = Math.max(10, roundUp(average * 1.1));
+      if (recent.length >= 3 && from - less >= 20 && recent.every((r) => figureIn(r, c.name, "own") <= 0.6 * from)) return change(less, "barely");
+      return [];
     })
-    .filter((m) => Math.abs(m.delta) >= 25 && Math.abs(m.delta) >= 0.2 * Math.max(m.usual, m.spent))
-    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from))
     .slice(0, n);
 }
 
 /**
- * What to change, most valuable first. `recent` is this month and the ones before it (newest first)
- * that have spending — patterns across them say whether a limit is off or the month was a one-off.
+ * The plan of `month` with some of its limits changed: whose lines they are (its own, when it has a plan of its own or
+ * it's to be only its, else the one for every month), and the ones there were, to put them back.
  */
-export function suggestions(ds: Dataset, s: MonthSummary, recent: MonthSummary[], n = 4): Suggestion[] {
-  const all = [...s.byCategory.flatMap((c) => limitSuggestion(ds, s, c, recent) ?? []), ...spendingSuggestions(ds, s)];
-  // what went wrong first, then what could be better; the bigger amount first within each
-  const isProblem = (x: Suggestion) => x.kind === "raiseLimit" || x.kind === "overspent";
-  const ranked = all.sort((a, b) => Number(isProblem(b)) - Number(isProblem(a)) || b.impact - a.impact).slice(0, n);
-  // a good month says so (last), so the list never reads as only criticism
-  if (!ranked.some(isProblem) && s.budgetTotal > s.total && ranked.length < n) ranked.push({ kind: "wellDone", under: round2(s.budgetTotal - s.total), impact: 0 });
-  return ranked;
+export function planWith(ds: Dataset, month: string, changes: LimitChange[], only: boolean): { month: string; lines: BudgetLine[]; before: BudgetLine[] } {
+  const { lines, isOverride } = effectiveBudget(ds.budgets, month);
+  const target = only || isOverride ? month : "default";
+  const to = { ...lines, ...Object.fromEntries(changes.map((c) => [c.category, c.to])) };
+  return {
+    month: target,
+    lines: Object.entries(to).flatMap(([category, amount]) => (amount > 0 ? [{ month: target, category, amount }] : [])),
+    before: ds.budgets.filter((b) => b.month === target),
+  };
 }
 
-/** What to do about one category's limit: raise it, watch it or lower it. null when it's fine as it is (or there's none). */
-function limitSuggestion(ds: Dataset, s: MonthSummary, c: CategorySpend, recent: MonthSummary[]): Suggestion | null {
-  if (c.budget <= 0) return null;
-  const months = recent.map((r) => ({ own: figureIn(r, c.name, "own"), budget: figureIn(r, c.name, "budget") })).filter((r) => r.budget > 0);
-  const average = round2(sum(months, (r) => r.own) / Math.max(1, months.length));
-  const overMonths = months.filter((r) => r.own > r.budget).length;
-  const over = round2(c.own - c.budget);
-  if (c.own > c.budget && overMonths >= 2 && roundUp(average) > c.budget) {
-    return { kind: "raiseLimit", category: c.name, limit: c.budget, average, suggested: roundUp(average), months: overMonths, impact: over };
-  }
-  // a few dollars over isn't worth a suggestion
-  if (c.own - c.budget >= Math.max(20, 0.05 * c.budget)) {
-    const paysPlan = planPaymentTest(ds.plans);
-    const biggest = ds.transactions.filter((t) => t.category === c.name && t.date.startsWith(s.month) && !paysPlan(t)).sort((a, b) => b.amount - a.amount)[0] ?? null;
-    return { kind: "overspent", category: c.name, over, biggest, impact: over };
-  }
-  // a limit that's barely touched, three months running
-  if (c.own <= c.budget && months.length >= 3 && months.every((r) => r.own <= 0.6 * r.budget)) {
-    const suggested = Math.max(10, roundUp(average * 1.1));
-    if (c.budget - suggested >= 20) return { kind: "lowerLimit", category: c.name, limit: c.budget, average, suggested, impact: c.budget - suggested };
-  }
-  return null;
-}
-
-/** What to do about spending no limit says anything about */
-function spendingSuggestions(ds: Dataset, s: MonthSummary): Suggestion[] {
-  const out: Suggestion[] = [];
-  const unplanned = s.byCategory.filter((c) => c.budget <= 0 && c.own >= 50);
-  if (unplanned.length) {
-    const spent = round2(sum(unplanned, (c) => c.own));
-    out.push({ kind: "unplanned", categories: unplanned.map((c) => c.name), spent, impact: spent });
-  }
+function notesOf(ds: Dataset, beyond: number): ReviewNote[] {
+  const notes: ReviewNote[] = [];
+  if (beyond >= 20 && ds.goals.length) notes.push({ kind: "goal" });
   // recurring payments marked superfluous: the easiest money to free up
   const doubtful = ds.subscriptions.filter((x) => (x.status === "active" || x.status === "trial") && x.priority === "superfluous");
-  if (doubtful.length) {
-    const monthly = round2(sum(doubtful, monthlyCost));
-    out.push({ kind: "subscriptions", names: doubtful.map((x) => x.name), monthly, impact: monthly });
-  }
-  if (s.superfluousShare >= 0.15 && s.byPriority.superfluous >= 100) {
-    const amount = round2(s.byPriority.superfluous);
-    const half = round2(amount / 2);
-    out.push({ kind: "superfluous", amount, share: s.superfluousShare, half, impact: half });
-  }
-  return out;
+  if (doubtful.length) notes.push({ kind: "subscriptions", names: doubtful.map((x) => x.name), monthly: round2(sum(doubtful, monthlyCost)) });
+  return notes;
+}
+
+/** The one line a month comes down to: what was saved (or what was spent, when what came in isn't known) and how far that is from the plan */
+export function verdictOf({ received, saved, spent, planned, plannedSavings }: { received: number; saved: number; spent: number; planned: number; plannedSavings: number }) {
+  const known = received > 0;
+  const kind = !known ? ("spent" as const) : saved < 0 ? ("short" as const) : ("saved" as const);
+  return {
+    kind,
+    amount: known ? Math.abs(saved) : spent,
+    /** better than planned (positive) or worse, by what was saved, or by what was spent when nothing was; null without a plan */
+    better: planned > 0 ? round2(kind === "saved" ? saved - plannedSavings : planned - spent) : null,
+  };
 }
 
 /** Everything the month-end review says */
@@ -162,45 +159,41 @@ export function monthReview(ds: Dataset, month: string, today = todayISO()) {
   const prev = summarizeMonth(ds, addMonths(month, -1), today);
   // the three months before, with spending: "usual" levels and repeating patterns
   const prior = [1, 2, 3].map((i) => summarizeMonth(ds, addMonths(month, -i), today)).filter((x) => x.count > 0);
-  const budgeted = s.byCategory.filter((c) => c.budget > 0);
-  /** The three furthest from their limit, by `amount` (those where it's above 0) */
-  const furthest = (amount: (c: CategorySpend) => number) =>
-    budgeted
-      .filter((c) => amount(c) > 0)
-      .map((c): ReviewLine => ({ name: c.name, spent: c.own, budget: c.budget, amount: round2(amount(c)) }))
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 3);
   const start = accountsReserve(ds, lastDayOf(addMonths(month, -1)));
   const end = accountsReserve(ds, lastDayOf(month));
+  const next = addMonths(month, 1);
+  const plannedSavings = round2(s.income.net - s.budgetTotal);
+  const received = round2(s.received);
+  const verdict = verdictOf({ received, saved: s.saved, spent: s.total, planned: s.budgetTotal, plannedSavings });
+  // an old month: what it says to change has had its time
+  const ahead = next >= monthOf(today) ? summarizeMonth(ds, next, today) : null;
 
   return {
     month,
+    count: s.count,
     spent: s.total,
     planned: s.budgetTotal,
-    /** planned − spent: positive = under plan */
-    diff: round2(s.budgetTotal - s.total),
-    net: s.income.net,
+    received,
+    extra: s.extra,
     saved: s.saved,
-    plannedSavings: round2(s.income.net - s.budgetTotal),
+    verdict,
     prevTotal: prev.total,
     change: prev.total > 0 ? (s.total - prev.total) / prev.total : null,
-    /** up to 3 categories that went over, biggest overrun first */
-    over: furthest((c) => c.own - c.budget),
-    /** up to 3 categories with the most left over */
-    under: furthest((c) => c.budget - c.own),
-    /** spending in categories without a limit (installments and loans have their own line) */
-    unplanned: round2(sum(s.byCategory.filter((c) => c.budget <= 0), (c) => c.own)),
-    largest: s.largest,
     /** what there is to live on (see accountsReserve) at the end of the previous month vs. the end of this one, when balances exist for both */
     netWorth: start !== null && end !== null ? { start, end, change: round2(end - start) } : null,
-    count: s.count,
-    /** the full summary, for charts that take one (pace, priorities) */
-    summary: s,
-    categories: categoryRows(s),
-    movers: movers(s, prior),
-    /** the five biggest expenses */
-    top: s.top.slice(0, 5),
-    suggestions: suggestions(ds, s, [s, ...prior.slice(0, 2)]),
+    differences: differences(ds, s, prior),
+    byPriority: s.byPriority,
+    next: {
+      month: next,
+      /** it can still be planned */
+      open: ahead !== null,
+      planned: ahead?.budgetTotal ?? 0,
+      /** what the plan leaves to save; null without an income */
+      left: ahead && ahead.income.net > 0 && ahead.budgetTotal > 0 ? round2(ahead.income.net - ahead.budgetTotal) : null,
+      isOverride: ahead?.budgetIsOverride ?? false,
+      changes: ahead ? limitChanges(ds, next, [s, ...prior.slice(0, 2)]) : [],
+    },
+    notes: ahead ? notesOf(ds, verdict.kind === "saved" ? (verdict.better ?? 0) : 0) : [],
   };
 }
 

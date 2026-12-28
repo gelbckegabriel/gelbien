@@ -153,6 +153,7 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
     <div>
       <div
         ref={box}
+        data-picks
         role="radiogroup"
         aria-label={label}
         aria-invalid={invalid || undefined}
@@ -262,6 +263,7 @@ export function PickRow({ items, value, onPick, label, invalid, custom, moreLabe
     <div ref={box} className="relative">
       <div
         ref={row}
+        data-picks
         role="radiogroup"
         aria-label={label}
         onKeyDown={(e) => arrowKeys(e, shown, value, onPick)}

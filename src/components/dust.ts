@@ -1,4 +1,4 @@
-import type { Speck } from "@/lib/dust";
+import type { Place, Speck } from "@/lib/dust";
 
 /**
  * What's written on a side of a ticket, read off the page so that it can come apart (slide-over.ts): each text, icon
@@ -6,8 +6,6 @@ import type { Speck } from "@/lib/dust";
  * canvas's own dots. What's the same in the same place on both sides doesn't move.
  */
 
-/** Of the dots something is made of, how many become grains: little changing raises little dust */
-const SHARE = 0.4;
 /** A shape taller or wider than this isn't dust: a panel, a line across the ticket */
 const SMALL = 76;
 
@@ -30,6 +28,8 @@ export interface Mark {
   of: Element;
   ink?: string;
   dust: boolean;
+  /** where it is, from the corner of the view */
+  at: Place;
   /** it's on the copy behind the words already, which is what shows it */
   behind?: boolean;
   /** a whole chart, which is sand of its own (pour.ts) */
@@ -111,6 +111,7 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
       key: [what, near(x(box.left)), near(y(box.top)), near(box.right - box.left), near(box.bottom - box.top), alpha.toFixed(2)].join("|"),
       of,
       dust,
+      at: { left: x(box.left), top: y(box.top), right: x(box.right), bottom: y(box.bottom) },
       ...more,
       draw: (ctx) => {
         ctx.save();
@@ -184,7 +185,7 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
     }
     if (isLarge(r)) {
       // the ids of its colours are other ones each time it's put on the page
-      if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, draw: () => {} });
+      if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, at: { left: x(r.left), top: y(r.top), right: x(r.right), bottom: y(r.bottom) }, draw: () => {} });
       return;
     }
     const scale = r.width / (svg.clientWidth || r.width);
@@ -279,27 +280,6 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
   return marks;
 }
 
-/** Some of the dots `marks` are made of, any of them: at most `most`, and never more than a share of them */
-export function specksOf(marks: Mark[], width: number, height: number, most: number): Speck[] {
-  const ctx = canvasOf(width, height, 1).getContext("2d", { willReadFrequently: true })!;
-  for (const m of marks) m.draw(ctx);
-  const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
-  const lit: number[] = [];
-  for (let i = 0; i < data.length; i += 4) {
-    const a = data[i + 3];
-    // what's as dark as the paper wouldn't be seen
-    if (a > 60 && Math.max(data[i], data[i + 1], data[i + 2]) * a > 60 * 255) lit.push(i);
-  }
-  const row = ctx.canvas.width;
-  ctx.canvas.width = ctx.canvas.height = 0;
-  const n = Math.min(most, Math.ceil(lit.length * SHARE));
-  for (let i = 0; i < n; i++) {
-    const j = i + Math.floor(Math.random() * (lit.length - i));
-    [lit[i], lit[j]] = [lit[j], lit[i]];
-  }
-  return lit.slice(0, n).map((i) => ({ x: (i / 4) % row, y: Math.floor(i / 4 / row), r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 }));
-}
-
 /** What's the same in the same place before and after, and what isn't, each as it was and as it is. An element stays whole or not at all. */
 export function changesBetween(was: Mark[], now: Mark[]) {
   const whole = (marks: Mark[], same: Set<string>) => {
@@ -311,4 +291,75 @@ export function changesBetween(was: Mark[], now: Mark[]) {
   const seen = (marks: Mark[]) => marks.filter((m) => !m.behind);
   const changed = (marks: Mark[]) => marks.filter((m) => !keys.has(m.key));
   return { stay: { was: seen(whole(was, keys)), now: seen(stay) }, changed: { was: changed(was), now: changed(now) } };
+}
+
+/** Some marks that make one thing, and where that is */
+export interface Group {
+  at: Place;
+  marks: Mark[];
+}
+
+const around = (a: Place, b: Place): Place => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
+const together = (marks: Mark[]): Group => ({ at: marks.map((m) => m.at).reduce(around), marks });
+
+/** Whole words out of some marks: the ones on the same line, one right after the other, and what's drawn over something */
+export function wordsOf(marks: Mark[]): Group[] {
+  const words: Group[] = [];
+  for (const m of [...marks].sort((a, b) => a.at.left - b.at.left)) {
+    const { at } = m;
+    const i = words.findIndex(({ at: w }) => {
+      const over = Math.min(w.bottom, at.bottom) - Math.max(w.top, at.top);
+      const tall = Math.min(w.bottom - w.top, at.bottom - at.top);
+      // as close as a sign is to its amount: chips side by side are words of their own
+      return over > tall * 0.6 && at.left - w.right < tall * 0.16;
+    });
+    if (i < 0) words.push({ at, marks: [m] });
+    else words[i] = { at: around(words[i].at, at), marks: [...words[i].marks, m] };
+  }
+  return words;
+}
+
+/** One of the things to pick from at the top of a form (`data-picks`): its icon, and its name where there's room for one */
+export interface Choice {
+  icon?: Group;
+  name?: Group;
+  picked: boolean;
+}
+
+/** The ones there are among some marks, in their order. Read while they're on the page: which one is picked changes. */
+export function picksIn(marks: Mark[]): Choice[] {
+  const picks = new Map<Element, { icon: Mark[]; name: Mark[] }>();
+  for (const m of marks) {
+    const button = m.dust && m.of.closest("[data-picks]") && m.of.closest("button");
+    if (!button) continue;
+    const mine = picks.get(button) ?? { icon: [], name: [] };
+    picks.set(button, mine);
+    const written = [...m.of.childNodes].some((n) => n instanceof Text && n.data.trim());
+    mine[written ? "name" : "icon"].push(m);
+  }
+  const place = (button: Element) => [...button.parentElement!.children].indexOf(button);
+  return [...picks]
+    .sort(([a], [b]) => place(a) - place(b))
+    .map(([button, { icon, name }]) => ({ icon: icon.length ? together(icon) : undefined, name: name.length ? together(name) : undefined, picked: button.ariaChecked === "true" }));
+}
+
+/** The dots some groups are made of: all of them, or as large a part of each as makes `most` */
+export function specksOf(groups: Group[], width: number, height: number, most: number): Speck[][] {
+  if (!groups.length) return [];
+  const ctx = canvasOf(width, height, 1).getContext("2d", { willReadFrequently: true })!;
+  for (const g of groups) for (const m of g.marks) m.draw(ctx);
+  const { data, width: row, height: rows } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.canvas.width = ctx.canvas.height = 0;
+  const lit = groups.map(({ at }) => {
+    const dots: number[] = [];
+    for (let y = Math.max(0, Math.floor(at.top)); y < Math.min(rows, at.bottom); y++)
+      for (let x = Math.max(0, Math.floor(at.left)); x < Math.min(row, at.right); x++) {
+        const i = (y * row + x) * 4;
+        // what's as dark as the paper wouldn't be seen
+        if (data[i + 3] > 40 && Math.max(data[i], data[i + 1], data[i + 2]) * data[i + 3] > 50 * 255) dots.push(i);
+      }
+    return dots;
+  });
+  const share = most / lit.reduce((n, dots) => n + dots.length, 1);
+  return lit.map((dots) => (share < 1 ? dots.filter(() => Math.random() < share) : dots).map((i) => ({ x: (i / 4) % row, y: Math.floor(i / 4 / row), r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 })));
 }

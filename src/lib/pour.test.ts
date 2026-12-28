@@ -111,6 +111,14 @@ describe("seenAcross", () => {
 });
 
 describe("sandOfPairs", () => {
+  it("has what comes from further back there in time, wherever the change is by then", () => {
+    // the change goes from the left; what's formed on the left comes from the right
+    const [sand] = sandOfPairs([{ from: speck(180, 10), to: speck(20, 10) }], { width, apart: true, random: seeded() });
+    const [near] = sandOfPairs([{ from: speck(20, 10), to: speck(20, 10) }], { width, random: seeded() });
+    expect(sand.start).toBeCloseTo(near.start, 1);
+    expect(sand.end).toBeLessThan(0.6);
+  });
+
   it("lifts each word off as the change gets to it, and has it down by the end", () => {
     const at = (x: number) => sandOfPairs([{ from: speck(x, 10), to: speck(x, 40) }], { width, random: seeded() })[0];
     expect(at(10).start).toBeLessThan(at(190).start);

@@ -7,16 +7,15 @@ import { COMMITMENTS_STYLE } from "@/lib/defaults";
 import { monthCover, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { growX } from "@/lib/motion";
-import { PRIORITIES, type Dataset, type PaymentStyle } from "@/lib/types";
+import type { Dataset, PaymentStyle } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, round2, sum } from "@/lib/utils";
-import { ChartCard, DataTable, GOLD, PRIORITY_COLORS } from "../charts/kit";
+import { cn, round2 } from "@/lib/utils";
+import { ChartCard, DataTable, GOLD } from "../charts/kit";
 import { CoveredBadge, CoveredHatch } from "../covered-badge";
 import { CategoryIcon } from "../icons";
 import { PaymentIcon } from "../pickers";
 import { Card, CardHeader } from "../ui/card";
 import { Badge, Progress, STATUS_TONE } from "../ui/misc";
-import { Sweep } from "../ui/sweep";
 
 export function BudgetBars({ summary, extraNames, className }: { summary: MonthSummary; /** what the month's money in was */ extraNames: string[]; className?: string }) {
   const { t, f } = useI18n();
@@ -101,45 +100,6 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
                 <div className="mt-1.5 h-1.5 rounded-full bg-white/5" />
               )}
             </div>
-          </li>
-        ))}
-      </ul>
-    </ChartCard>
-  );
-}
-
-export function PrioritySplit({ summary, className }: { summary: MonthSummary; className?: string }) {
-  const { t, f } = useI18n();
-  const total = sum(PRIORITIES, (p) => Math.max(0, summary.byPriority[p]));
-  return (
-    <ChartCard viewKey="review.priority"
-      className={className}
-      title={t("dash.priority.title")}
-      subtitle={t("dash.priority.subtitle")}
-      table={<DataTable head={["", t("exp.col.amount"), "%"]} rows={PRIORITIES.map((p) => [t(`priority.${p}`), f.money(summary.byPriority[p]), f.pct(total ? summary.byPriority[p] / total : 0)])} />}
-    >
-      <div className="h-4 w-full overflow-hidden rounded-full">
-        <Sweep className="h-full rounded-full" contentClassName="flex gap-[2px]">
-          {PRIORITIES.map((p) => {
-            const share = total ? Math.max(0, summary.byPriority[p]) / total : 0;
-            return share > 0 ? (
-              <span
-                key={p}
-                className="h-full transition-[width] duration-500 ease-out"
-                style={{ background: PRIORITY_COLORS[p], width: `${share * 100}%` }}
-                title={`${t(`priority.${p}`)}: ${f.money(summary.byPriority[p])}`}
-              />
-            ) : null;
-          })}
-        </Sweep>
-      </div>
-      <ul className="mt-4 space-y-2">
-        {PRIORITIES.map((p) => (
-          <li key={p} className="flex items-center gap-2.5 text-[13px]">
-            <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: PRIORITY_COLORS[p] }} />
-            <span className="flex-1 text-ink-2">{t(`priority.${p}`)}</span>
-            <span className="tabular text-ink">{f.amount(summary.byPriority[p])}</span>
-            <span className="tabular w-10 text-right text-xs text-ink-3">{f.pct(total ? summary.byPriority[p] / total : 0)}</span>
           </li>
         ))}
       </ul>
