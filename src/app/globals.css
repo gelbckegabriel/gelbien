@@ -471,42 +471,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 @media (prefers-reduced-motion: no-preference) {
   :has(> .paid-stamp) { animation: stamped 170ms ease-out calc(160ms + var(--stamp-delay, 0s)); }
-  .month-stamped { animation: month-stamped 300ms cubic-bezier(0.3, 0, 0.2, 1); }
 }
 @keyframes stamped {
   35% { translate: 0 2.5px; }
-}
-@keyframes month-stamped {
-  from { scale: 1.9; opacity: 0; }
-  60% { scale: 0.88; opacity: 1; }
-}
-/*
- * One side of a ticket making way for the other on the same paper (slide-over.ts): the bare paper under both, its
- * foot slid up behind its top to be as long as it should, and the new colour running along its edge.
- */
-.paper {
-  position: absolute;
-  z-index: -1;
-  overflow: clip;
-  border-radius: 22px 22px 0 0;
-  pointer-events: none;
-}
-.paper-sheet {
-  background: var(--color-ticket);
-  border-radius: 0 0 22px 22px;
-}
-.paper-sheet--teeth {
-  border-radius: 0;
-  mask:
-    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 8px) no-repeat,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / 18px 9px repeat-x;
-}
-.paper-edge {
-  position: absolute;
-  height: 25px;
-  border-top: 3px solid;
-  border-radius: 22px 22px 0 0;
-  pointer-events: none;
 }
 /* a page making way for another (shell/page-turn.ts), held still over it, under the app's bars */
 .page-leaving {
@@ -519,29 +486,74 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   position: relative;
   top: auto;
 }
-/* between the paper and the words: what's the same on both sides; over them, the dust one turns into the other by */
-.paper-stands {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: -1;
-  pointer-events: none;
-}
-.dust-layer {
+/* One chart pouring into another (components/pour.ts), over the part of the ticket they're in: each is seen up to an edge that slides across */
+.pour-pane {
   position: absolute;
   left: 0;
   top: 0;
+  overflow: hidden;
+  visibility: visible;
   pointer-events: none;
+  will-change: transform;
 }
-.dust-layer--under,
-.ground-layer {
-  z-index: -1;
+.pour-back {
+  position: relative;
+  will-change: transform;
 }
-.ground-layer {
+.pour-sand {
   position: absolute;
   left: 0;
   top: 0;
-  width: 100%;
+  visibility: visible;
   pointer-events: none;
+}
+.pour-paper,
+.pour-cover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  visibility: visible;
+  pointer-events: none;
+}
+.pour-paper {
+  background: var(--color-ticket);
+}
+.pour-cover {
+  overflow: hidden;
+}
+.pour-past {
+  background: var(--color-bg);
+}
+/*
+ * A page or a form into what it says next (slide-over.ts), over it: copies of the old one and of the new one, each seen up
+ * to an edge that slides across, and added up, so that what's the same on both stays exactly as it was.
+ */
+.sweep {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sweep-sum {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+.sweep-pane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  mix-blend-mode: plus-lighter;
+  will-change: transform;
+}
+.sweep-back {
+  position: relative;
+  will-change: transform;
+}
+.sweep-sand {
+  position: absolute;
+  left: 0;
+  top: 0;
 }
 /* a page's cards and bars, without a word or an icon but the ones that stay (`data-same`) */
 .ground,
@@ -552,33 +564,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .ground :not([data-same])::placeholder {
   color: transparent !important;
 }
-.ground svg:not([data-drawing], [data-same]) {
+.ground svg:not([data-same]) {
   visibility: hidden;
+}
+.ground svg [data-same] {
+  visibility: visible;
 }
 .ground text {
   fill: transparent !important;
-}
-[data-on-paper] .tear-h {
-  mask: none;
-  background:
-    radial-gradient(circle 9px at 0 50%, var(--color-bg) 96%, #0000),
-    radial-gradient(circle 9px at 100% 50%, var(--color-bg) 96%, #0000),
-    linear-gradient(90deg, #ffffff2e 55%, transparent 0) 16px 50% / 9px 1.5px repeat-x,
-    var(--color-ticket);
-}
-[data-on-paper] .tear-v {
-  mask: none;
-  border-top-color: transparent;
-  background:
-    radial-gradient(circle 12px at 50% 0, var(--color-bg) 96%, #0000) border-box,
-    radial-gradient(circle 12px at 50% 100%, var(--color-bg) 96%, #0000) border-box,
-    linear-gradient(#ffffff2e 55%, transparent 0) 50% 0 / 1.5px 9px repeat-y,
-    var(--color-ticket);
-}
-/* its colour arrives along the edge instead */
-[data-on-paper="new"] .ticket-edge {
-  border-top-color: transparent;
-  transition: none;
 }
 /*
  * A deleted ticket going through the shredder (entry/shredder.ts moves it): over the slot the ticket, cut off at

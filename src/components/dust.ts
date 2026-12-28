@@ -1,4 +1,4 @@
-import { grainsBetween, placeGrain, type Grain, type Speck, type Spot } from "@/lib/dust";
+import type { Speck } from "@/lib/dust";
 
 /**
  * What's written on a side of a ticket, read off the page so that it can come apart (slide-over.ts): each text, icon
@@ -6,8 +6,6 @@ import { grainsBetween, placeGrain, type Grain, type Speck, type Spot } from "@/
  * canvas's own dots. What's the same in the same place on both sides doesn't move.
  */
 
-/** At most this many grains on a phone, and as many again on a ticket three times as wide */
-const GRAINS = 2600;
 /** Of the dots something is made of, how many become grains: little changing raises little dust */
 const SHARE = 0.4;
 /** A shape taller or wider than this isn't dust: a panel, a line across the ticket */
@@ -32,8 +30,10 @@ export interface Mark {
   of: Element;
   ink?: string;
   dust: boolean;
-  /** it's on the copy behind the words already: while it's the same on both sides, that's what shows it */
+  /** it's on the copy behind the words already, which is what shows it */
   behind?: boolean;
+  /** a whole chart, which is sand of its own (pour.ts) */
+  chart?: boolean;
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
@@ -47,9 +47,9 @@ const number = (el: Element, name: string) => Number(el.getAttribute(name)) || 0
 /** How round its corners are, never more than half of it */
 const cornersOf = (r: DOMRect, style: CSSStyleDeclaration) => Math.min(parseFloat(style.borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
 
-const SHAPES = "path, circle, ellipse, rect, line, polyline, polygon";
+export const SHAPES = "path, circle, ellipse, rect, line, polyline, polygon";
 /** One of an icon's shapes */
-function outline(el: Element): Path2D {
+export function outline(el: Element): Path2D {
   if (el.localName === "path") return new Path2D(el.getAttribute("d") ?? "");
   const path = new Path2D();
   const n = (name: string) => number(el, name);
@@ -67,7 +67,7 @@ function outline(el: Element): Path2D {
   return path;
 }
 
-const canvasOf = (width: number, height: number, scale: number) => {
+export const canvasOf = (width: number, height: number, scale: number) => {
   const canvas = document.createElement("canvas");
   Object.assign(canvas.style, { width: `${width}px`, height: `${height}px` });
   canvas.width = Math.ceil(width * scale);
@@ -79,11 +79,11 @@ const canvasOf = (width: number, height: number, scale: number) => {
 export const isLarge = (r: DOMRect) => r.width > SMALL || r.height > SMALL;
 
 /**
- * Everything seen of `side` inside `view` (on the screen), measured from its corner. What matches `but` is left out;
- * `wordsOnly` leaves out what's no dust either (panels, lines, charts), when there's a copy of it behind the words.
- * `between` is a page that goes under the app's bars, and where they leave it to be seen.
+ * What's written in `side` and seen inside `view` (on the screen), measured from its corner: words, icons and small
+ * shapes, and which charts there are. Panels and lines aren't dust: there's a copy of them behind the words. `between` is
+ * a page that goes under the app's bars, and where they leave it to be seen.
  */
-export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between }: { but?: string; wordsOnly?: boolean; between?: { page: Element; top: number; bottom: number } } = {}): Mark[] {
+export function marksOf(side: HTMLElement, view: Box, between?: { page: Element; top: number; bottom: number }): Mark[] {
   const marks: Mark[] = [];
   const range = document.createRange();
   const ruler = canvasOf(1, 1, 1).getContext("2d")!;
@@ -102,7 +102,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
   const y = (n: number) => n - view.top;
 
   const add = (of: Element, what: string, box: Box, clip: Clip, alpha: number, dust: boolean, draw: Mark["draw"], more?: Pick<Mark, "ink" | "behind">) => {
-    if ((wordsOnly && !dust) || empty(meet(box, clip))) return;
+    if (!dust || empty(meet(box, clip))) return;
     const cut = within(box, clip) ? null : clip;
     // only what reaches into the corners is cut by them
     const { round } = clip;
@@ -182,7 +182,11 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
       const style = getComputedStyle(text);
       for (const node of text.childNodes) if (node instanceof Text && node.data.trim()) readText(node, style, fontOf(style), clip, alpha * Number(style.opacity), style.fill);
     }
-    if (wordsOnly && isLarge(r)) return;
+    if (isLarge(r)) {
+      // the ids of its colours are other ones each time it's put on the page
+      if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, draw: () => {} });
+      return;
+    }
     const scale = r.width / (svg.clientWidth || r.width);
     const shapes = [...svg.querySelectorAll<SVGGeometryElement>(SHAPES)].flatMap((el) => {
       const s = getComputedStyle(el);
@@ -192,8 +196,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
       const [fill, stroke] = [paint(s.fill), paint(s.stroke)];
       return at && (fill || stroke) ? [{ path: outline(el), at, fill, stroke, width: parseFloat(s.strokeWidth) || 1, alpha: Number(s.opacity) }] : [];
     });
-    const small = !isLarge(r);
-    add(svg, `${svg.innerHTML}|${shapes.map((s) => `${s.fill}${s.stroke}`).join()}`, r, clip, alpha, small, (ctx) => {
+    add(svg, `${svg.innerHTML}|${shapes.map((s) => `${s.fill}${s.stroke}`).join()}`, r, clip, alpha, true, (ctx) => {
       ctx.translate(x(r.left), y(r.top));
       ctx.scale(scale, scale);
       ctx.lineCap = ctx.lineJoin = "round";
@@ -227,7 +230,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
         ctx.beginPath();
         ctx.roundRect(x(r.left), y(r.top), w, h, round);
         ctx.fill();
-      }, { behind: wordsOnly });
+      }, { behind: true });
     }
     const lines = SIDES.map((side) => ({ side, width: style[`border${side}Style`] === "none" ? 0 : parseFloat(style[`border${side}Width`]), color: style[`border${side}Color`] })).filter((l) => l.width > 0);
     if (!lines.length) return;
@@ -249,11 +252,10 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
         if (l.side === "Top" || l.side === "Bottom") ctx.fillRect(x(r.left), y(l.side === "Top" ? r.top : r.bottom - l.width), w, l.width);
         else ctx.fillRect(x(l.side === "Left" ? r.left : r.right - l.width), y(r.top), l.width, h);
       }
-    }, { behind: wordsOnly });
+    }, { behind: true });
   };
 
   const walk = (el: Element, seen: Clip, faded: number) => {
-    if (but && el.matches(but)) return;
     const over: Clip = el === between?.page ? { ...seen, top: Math.max(seen.top, between.top), bottom: Math.min(seen.bottom, between.bottom) } : seen;
     const style = getComputedStyle(el);
     const alpha = el === side ? 1 : faded * Number(style.opacity);
@@ -278,7 +280,7 @@ export function marksOf(side: HTMLElement, view: Box, { but, wordsOnly, between 
 }
 
 /** Some of the dots `marks` are made of, any of them: at most `most`, and never more than a share of them */
-function specksOf(marks: Mark[], width: number, height: number, most: number): { all: number; pick: (count: number) => Speck[] } {
+export function specksOf(marks: Mark[], width: number, height: number, most: number): Speck[] {
   const ctx = canvasOf(width, height, 1).getContext("2d", { willReadFrequently: true })!;
   for (const m of marks) m.draw(ctx);
   const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -290,65 +292,23 @@ function specksOf(marks: Mark[], width: number, height: number, most: number): {
   }
   const row = ctx.canvas.width;
   ctx.canvas.width = ctx.canvas.height = 0;
-  return {
-    all: Math.min(most, Math.ceil(lit.length * SHARE)),
-    pick: (count) => {
-      const n = Math.min(count, lit.length);
-      for (let i = 0; i < n; i++) {
-        const j = i + Math.floor(Math.random() * (lit.length - i));
-        [lit[i], lit[j]] = [lit[j], lit[i]];
-      }
-      return lit.slice(0, n).map((i) => ({ x: (i / 4) % row, y: Math.floor(i / 4 / row), r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 }));
-    },
-  };
+  const n = Math.min(most, Math.ceil(lit.length * SHARE));
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(Math.random() * (lit.length - i));
+    [lit[i], lit[j]] = [lit[j], lit[i]];
+  }
+  return lit.slice(0, n).map((i) => ({ x: (i / 4) % row, y: Math.floor(i / 4 / row), r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 }));
 }
 
-/**
- * What's the same before and after stays, and the rest is dust on its way from one to the other: a layer as large as the
- * view, for over them, drawn at each moment by `draw` (0–1). What stays is given to `keep`, as it was and as it is, or
- * without it drawn on a layer of its own (`still`), for under both sides.
- */
-export function dustBetween(was: Mark[], now: Mark[], width: number, height: number, keep?: { was?: (m: Mark) => void; now: (m: Mark) => void }) {
-  const scale = Math.min(2, window.devicePixelRatio || 1);
-  const dust = canvasOf(width, height, scale);
-  const before = new Set(was.map((m) => m.key));
-  // an element stays whole or not at all
+/** What's the same in the same place before and after, and what isn't, each as it was and as it is. An element stays whole or not at all. */
+export function changesBetween(was: Mark[], now: Mark[]) {
   const whole = (marks: Mark[], same: Set<string>) => {
     const others = new Set(marks.filter((m) => !m.behind && !same.has(m.key)).map((m) => m.of));
     return marks.filter((m) => same.has(m.key) && (m.behind || !others.has(m.of)));
   };
-  const stay = whole(now, before);
-  const stays = new Set(stay.map((m) => m.key));
-
-  let still: HTMLCanvasElement | null = null;
-  if (keep) {
-    for (const m of stay) if (!m.behind) keep.now(m);
-    if (keep.was) for (const m of whole(was, stays)) if (!m.behind) keep.was(m);
-  } else {
-    still = canvasOf(width, height, scale);
-    const under = still.getContext("2d")!;
-    under.scale(scale, scale);
-    for (const m of stay) m.draw(under);
-  }
-
-  const most = GRAINS * Math.min(2, Math.max(1, width / 500));
-  const from = specksOf(was.filter((m) => m.dust && !stays.has(m.key)), width, height, most);
-  const to = specksOf(now.filter((m) => m.dust && !stays.has(m.key)), width, height, most);
-  const grains: Grain[] = grainsBetween(from.pick(from.all), to.pick(to.all), width);
-
-  const ctx = dust.getContext("2d")!;
-  const spot: Spot = { x: 0, y: 0, way: 0, seen: 0 };
-  const mix = (a: number, b: number) => Math.round(a + (b - a) * spot.way);
-  const draw = (t: number) => {
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    for (const g of grains) {
-      placeGrain(g, t, spot);
-      if (spot.seen < 0.02) continue;
-      ctx.globalAlpha = spot.seen;
-      ctx.fillStyle = `rgb(${mix(g.from.r, g.to.r)},${mix(g.from.g, g.to.g)},${mix(g.from.b, g.to.b)})`;
-      ctx.fillRect(spot.x, spot.y, g.size, g.size);
-    }
-  };
-  return { still, dust, draw, grains: grains.length };
+  const stay = whole(now, new Set(was.map((m) => m.key)));
+  const keys = new Set(stay.map((m) => m.key));
+  const seen = (marks: Mark[]) => marks.filter((m) => !m.behind);
+  const changed = (marks: Mark[]) => marks.filter((m) => !keys.has(m.key));
+  return { stay: { was: seen(whole(was, keys)), now: seen(stay) }, changed: { was: changed(was), now: changed(now) } };
 }

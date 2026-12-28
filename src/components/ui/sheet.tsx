@@ -225,7 +225,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
                 {closeButton}
                 <Dialog.Title className={header ? "sr-only" : "min-w-0 flex-1 truncate pr-2 text-[17px] font-semibold tracking-tight text-ink"}>{title}</Dialog.Title>
                 {/* centred on the screen: as wide on its right as the back button on its left */}
-                {header && <div className="min-w-0 flex-1 pr-9">{header}</div>}
+                {header && <div className="min-w-0 flex-1 pr-10">{header}</div>}
                 {!description && <Dialog.Description className="sr-only">{title}</Dialog.Description>}
               </div>
               <div className={cn("relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5", header ? "pt-0" : "pt-4", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+1.25rem)]")}>

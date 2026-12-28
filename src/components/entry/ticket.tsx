@@ -104,13 +104,13 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
         <div className="bg-ticket pt-1">{parts}</div>
       </Collapse>
       <div className="-mt-px bg-ticket px-[18px] pb-2 text-left [&>:last-child]:border-b-transparent">{words}</div>
-      <Tear />
+      <Rule />
       {/* three even cells, ruled like the rest of a ticket */}
-      <div className={cn("-mt-px grid grid-cols-3 bg-ticket [&>*+*]:border-l [&>*+*]:border-white/[0.12]", factsClassName)}>{facts}</div>
+      <div className={cn("grid grid-cols-3 bg-ticket [&>*+*]:border-l [&>*+*]:border-white/[0.12]", factsClassName)}>{facts}</div>
       {ahead && (
         <>
-          <Tear />
-          <Part className="px-4 pb-3.5 pt-2.5">{ahead}</Part>
+          <Rule />
+          <Part className="mt-0 px-4 pb-3 pt-3.5">{ahead}</Part>
         </>
       )}
       <Tear />
@@ -150,7 +150,12 @@ export function Teeth() {
   return <div aria-hidden className="ticket-teeth -mt-px" />;
 }
 
-/** Where a ticket tears: a dashed line between two bites out of its sides */
+/** Phones: a line across the ticket between two parts of it */
+export function Rule() {
+  return <div aria-hidden data-rule className="-mt-px border-b border-white/[0.12] bg-ticket" />;
+}
+
+/** Where a ticket tears: a dashed line between two bites out of its sides. Once on each ticket, where its stub starts; what's left apart is ruled (`Rule`). */
 export function Tear() {
   return <div aria-hidden className="tear-h -mt-px" />;
 }
@@ -159,7 +164,7 @@ export function Tear() {
 export function SaveButton({ green, saving, disabled, onClick, className, children }: { green?: boolean; saving?: boolean; disabled?: boolean; onClick: () => void; className?: string; /** instead of "Save" */ children?: React.ReactNode }) {
   const { t } = useI18n();
   return (
-    <Button variant="primary" size="lg" data-stands onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
+    <Button variant="primary" size="lg" onClick={onClick} disabled={disabled} className={cn("relative overflow-hidden", green && "shadow-[0_8px_24px_-8px_#7ff5e066]", className)}>
       {green !== undefined && <span aria-hidden className={cn("mint-fill absolute inset-0 transition-opacity duration-500", !green && "opacity-0")} />}
       <span className="relative">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : (children ?? t("common.save"))}</span>
     </Button>

@@ -270,6 +270,9 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
           sliders: [],
         }
       : undefined;
+  // showing its details, whatever the reason (nothing to simulate yet): then it's on them, and doesn't turn over by
+  // itself as soon as there is something
+  if (turned && !simulation?.on) setTurned(false);
 
   const actions = { onSave: () => onSave(), onRemove: account ? remove : undefined, saving };
   return (

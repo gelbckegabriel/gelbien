@@ -2,11 +2,12 @@
 
 import { useI18n } from "@/lib/i18n";
 import { planSchedule, shiftDate } from "@/lib/plans";
-import type { Plan } from "@/lib/types";
+import type { Dataset, Plan } from "@/lib/types";
 import { cn, monthOf, parseAmount, round2 } from "@/lib/utils";
 import { Field, MoneyInput, Segmented } from "../ui/form";
 import { MoneyText } from "../ui/misc";
 import { CountStepper } from "./count-stepper";
+import { WithOthersLine } from "./with-others";
 
 /** "Pay in installments" in the expense form, as typed */
 export interface InstallmentsDraft {
@@ -54,10 +55,11 @@ export function installmentPlan(
 }
 
 /** How many, interest, which month the first falls in, and what each month gets */
-export function InstallmentsFields({ value, onChange, amount, date }: { value: InstallmentsDraft; onChange: (d: InstallmentsDraft) => void; amount: number; date: string }) {
+export function InstallmentsFields({ ds, value, onChange, amount, date }: { ds: Dataset; value: InstallmentsDraft; onChange: (d: InstallmentsDraft) => void; amount: number; date: string }) {
   const { t, f } = useI18n();
   const set = (patch: Partial<InstallmentsDraft>) => onChange({ ...value, ...patch });
-  const preview = amount > 0 ? planSchedule(installmentPlan(value, { amount, date, name: "", category: "", subcategory: "", merchant: "", payment: "" }, "preview")) : [];
+  const plan = installmentPlan(value, { amount, date, name: "", category: "", subcategory: "", merchant: "", payment: "" }, "preview");
+  const preview = amount > 0 ? planSchedule(plan) : [];
   const first = preview[0];
   const last = preview[preview.length - 1];
 
@@ -114,6 +116,7 @@ export function InstallmentsFields({ value, onChange, amount, date }: { value: I
             ))}
           </ul>
           {preview.length > 12 && <p className="mt-1 text-[11px] text-ink-3">… {f.monthLong(monthOf(last.date))}</p>}
+          <WithOthersLine ds={ds} plan={plan} />
           <p className="mt-2 text-xs text-ink-3">{t("plans.sum.installmentsNote")}</p>
         </div>
       )}

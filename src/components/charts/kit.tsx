@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { useView } from "@/lib/ui-store";
+import { useLetGo } from "@/lib/use-pointed";
 import { cn } from "@/lib/utils";
 import { Card, CardHeader } from "../ui/card";
 import { AnimatedNumber, fitFont } from "../ui/misc";
@@ -90,13 +91,20 @@ export function Legend({ items }: { items: { label: string; color: string; kind?
 }
 
 /**
+ * On every Recharts chart: it follows the mouse at once. By itself it waits for the next frame with each move, and one
+ * that was still waiting as the mouse left put the tooltip back, at that month, with nothing to take it away again.
+ */
+export const FOLLOWS = { throttledEvents: [] } as const;
+
+/**
  * Chart plot area that fills whatever height its card has, without ever making the card taller.
  * The chart is absolutely positioned, so only `min` counts toward layout — neighbouring cards in a
  * row decide the height and the chart stretches to match (no empty gaps between cards).
  */
 export function ChartArea({ min = "min-h-56", className, children }: { min?: string; className?: string; children: React.ReactNode }) {
+  const box = useLetGo<HTMLDivElement>();
   return (
-    <div className={cn("relative w-full flex-1", min, className)}>
+    <div ref={box} className={cn("relative w-full flex-1", min, className)}>
       <div className="absolute inset-0">{children}</div>
     </div>
   );

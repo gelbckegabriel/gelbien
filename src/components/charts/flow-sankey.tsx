@@ -3,7 +3,7 @@
 import { Layer, Rectangle, ResponsiveContainer, Sankey, Tooltip, type SankeyLinkProps, type SankeyNodeProps } from "recharts";
 import { moneyFlow, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { BAD, ChartArea, ChartCard, DataTable, EXTRA, GOLD, GOOD, INK, TooltipBox } from "./kit";
+import { BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, TooltipBox } from "./kit";
 
 interface FlowNode {
   name: string;
@@ -61,6 +61,7 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
       <ChartArea min="min-h-72">
         <ResponsiveContainer>
           <Sankey
+            {...FOLLOWS}
             data={{ nodes, links }}
             nodePadding={14}
             nodeWidth={10}

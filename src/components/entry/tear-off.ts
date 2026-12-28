@@ -10,12 +10,16 @@ export const isLanding = (id: string) => landing === id;
 /** In s, from when its row is there: when what's on it shows, as the ticket gets to it */
 export const LANDS = 0.62;
 
-/** Where its stub tears off, from the ticket's own corner: a dotted line that's in view, down its side or across it (the last one: the extras are under it) */
+/** Where its stub tears off, from the ticket's own corner: its dotted line, down its side or across it, or the last of its other lines while that one is out of view */
 function tearOf(ticket: HTMLElement, from: DOMRect, head: number, foot: number) {
   const down = ticket.querySelector(".tear-v")?.getBoundingClientRect();
   if (down) return { x: down.left + down.width / 2 - from.left, y: 0 };
-  const across = [...ticket.querySelectorAll(".tear-h")].map((el) => el.getBoundingClientRect()).map((r) => r.top + r.height / 2);
-  const y = across.findLast((y) => y > head + 80 && y < foot - 24);
+  const across = (lines: string) =>
+    [...ticket.querySelectorAll(lines)]
+      .map((el) => el.getBoundingClientRect())
+      .map((r) => r.top + r.height / 2)
+      .findLast((y) => y > head + 80 && y < foot - 24);
+  const y = across(".tear-h") ?? across("[data-rule]");
   return y === undefined ? null : { x: 0, y: y - from.top };
 }
 

@@ -43,7 +43,7 @@ export function MonthPicker({ away, className }: { away: boolean; className?: st
       if (scope !== "month") setScope("month");
       setMonthNow(m);
     };
-    const change = () => (jump ? closeThen(swap) : slideMonth(swap, m < month ? -1 : 1));
+    const change = () => (jump ? closeThen(swap, m < month ? -1 : 1) : slideMonth(swap, m < month ? -1 : 1));
     // A month-scoped draft (the budget editor) would be dropped by switching months.
     if (hasUnsaved(true)) askToLeave(change);
     else change();
@@ -56,9 +56,9 @@ export function MonthPicker({ away, className }: { away: boolean; className?: st
   };
   const now = currentMonth();
   // the calendar is seen closing first: drawing the page again takes a moment on a phone
-  const closeThen = (swap: () => void) => {
+  const closeThen = (swap: () => void, way: 1 | -1 = 1) => {
     setOpen(false);
-    void painted().then(() => gatherPage(swap));
+    void painted().then(() => gatherPage(swap, way));
   };
 
   return (

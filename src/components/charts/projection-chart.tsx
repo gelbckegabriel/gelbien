@@ -9,7 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { buttonClasses } from "../ui/button";
 import { AnimatedNumber, EmptyState } from "../ui/misc";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOOD, INK, TooltipBox } from "./kit";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOOD, INK, TooltipBox } from "./kit";
 
 export function ProjectionChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
@@ -51,7 +51,7 @@ export function ProjectionChart({ ds, month, className }: { ds: Dataset; month: 
       </div>
       <ChartArea min="min-h-40">
         <ResponsiveContainer>
-          <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <AreaChart {...FOLLOWS} data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="proj-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={color} stopOpacity={0.25} />

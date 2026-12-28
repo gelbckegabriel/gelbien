@@ -4,13 +4,15 @@ import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { foldCategories, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
+import { useLetGo } from "@/lib/use-pointed";
 import { cn, sum } from "@/lib/utils";
 import { AnimatedNumber } from "../ui/misc";
-import { ChartCard, DataTable, INK, TooltipBox } from "./kit";
+import { ChartCard, DataTable, FOLLOWS, INK, TooltipBox } from "./kit";
 
 export function CategoryDonut({ summary, className }: { summary: MonthSummary; className?: string }) {
   const { t, f } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
+  const ring = useLetGo<HTMLDivElement>();
   const data = foldCategories(summary.byCategory, 6).map((d) => ({ ...d, label: d.name === "__other__" ? t("common.rest") : d.name }));
   const total = sum(data, (b) => b.value);
   const focus = hover !== null ? data[hover] : null;
@@ -29,9 +31,9 @@ export function CategoryDonut({ summary, className }: { summary: MonthSummary; c
     >
       <div className="@container flex flex-1 flex-col justify-center">
       <div className="flex flex-col items-center gap-5 @md:flex-row">
-        <div className="relative h-52 w-52 shrink-0">
+        <div ref={ring} onMouseLeave={() => setHover(null)} className="relative h-52 w-52 shrink-0">
           <ResponsiveContainer>
-            <PieChart>
+            <PieChart {...FOLLOWS}>
               <Pie isAnimationActive={false}
                 data={data}
                 dataKey="value"

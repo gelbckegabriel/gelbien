@@ -6,6 +6,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { flushSync } from "react-dom";
 import { inkOn, withPicked } from "@/lib/entry";
 import { cn } from "@/lib/utils";
+import { isSliding } from "../slide-over";
 import { ICONS } from "../icons";
 import { Panel } from "./panel";
 
@@ -129,23 +130,24 @@ export function PickStrip({ items, value, onPick, label, invalid, ref }: PickerP
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  // brings what's picked to the middle: at once when it opens, gliding when it's picked some other way
-  // (tapped, the arrow keys, a receipt, a known merchant)
+  // brings what's picked to the middle: at once when it opens or another side of the coin does, gliding when it's picked
+  // some other way (tapped, the arrow keys, a receipt, a known merchant)
   const opened = useRef(false);
+  const listed = items.map((x) => x.value).join("|");
   useLayoutEffect(() => {
     const el = box.current!;
     if (at >= 0 && Math.round(el.scrollLeft / STEP) !== at) {
-      const glide = opened.current && !reduce;
+      const glide = opened.current && !reduce && !isSliding();
       heading.current = glide ? at : null;
       el.scrollTo({ left: at * STEP, behavior: glide ? "smooth" : "auto" });
     }
-    if (!opened.current) {
+    if (!opened.current || isSliding()) {
       opened.current = true;
       passed.current = at;
       paint();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another one is picked
-  }, [at]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another one is picked, or it lists others
+  }, [at, listed]);
 
   return (
     <div>
@@ -389,5 +391,5 @@ export function PickAll({ items, value, onPick, label, phone, align, custom, chi
 
 /** The little arrow the ticket hangs from */
 function Pointer({ className }: { className?: string }) {
-  return <span aria-hidden data-stands className={cn("block h-0 w-0 border-x-[10px] border-b-[10px] border-x-transparent border-b-[var(--entry-tint)] transition-colors duration-200", className)} />;
+  return <span aria-hidden className={cn("block h-0 w-0 border-x-[10px] border-b-[10px] border-x-transparent border-b-[var(--entry-tint)] transition-colors duration-200", className)} />;
 }

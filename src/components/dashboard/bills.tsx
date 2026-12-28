@@ -49,7 +49,7 @@ function stamp(charges: BillCharge[]) {
 }
 
 /** Whether this charge was logged a moment ago */
-export const useJustPaid = (charge: BillCharge | null | undefined) => {
+const useJustPaid = (charge: BillCharge | null | undefined) => {
   const key = charge ? chargeKey(charge) : "";
   return useStamped((s) => s.charges.some((c) => chargeKey(c) === key));
 };

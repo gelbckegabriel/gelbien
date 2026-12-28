@@ -27,7 +27,7 @@ export function useRise<T extends HTMLElement>() {
     const el = ref.current;
     if (risen.current || !cascade || !el) return;
     risen.current = true;
-    // the other side of a coin is simply there: the dust does the arriving
+    // the other side of a coin is simply there: the sand does the arriving
     if (isSliding() || isTurning()) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const late = performance.now() - cascade.started() > 400;

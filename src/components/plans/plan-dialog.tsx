@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CalendarRange, Landmark, Percent, Scale, StickyNote, Trash2, TrendingDown } from "lucide-react";
+import { CalendarDays, CalendarRange, Landmark, Percent, Route, Scale, StickyNote, Trash2, TrendingDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ask } from "@/lib/ask";
@@ -37,6 +37,7 @@ import { MoneyText } from "../ui/misc";
 import { Slider, sliderMax } from "../ui/slider";
 import { dropExtraPayments, extraPaymentExpense, hasAccounts, installmentChanges, withAccounts } from "./changes";
 import { InstallmentsView } from "./installments-view";
+import { useStops, useWithOthers } from "./with-others";
 import { CATEGORY_ICON, DOWN, NO_DOWN, PLAN_LOOK, TERMS, termText } from "./kinds";
 import { AlongTheLoan, InterestChart, OneTimeSlider, OwedChart, type PaidFrom } from "./loan-simulation";
 
@@ -154,6 +155,8 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   };
   const pickMode = (m: typeof mode) => {
     setMode(m);
+    // the other one from its details, whatever was being tried on this one
+    setTurned(false);
     setSubcategory("");
     setCategory(m === "loan" ? categoryFor(kind) : (shown.find((c) => c.name === category)?.name ?? shown[0]?.name ?? ""));
   };
@@ -237,7 +240,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
 
   // the details first, even to simulate: what's typed there is what the other side draws, so it's turned over from there
   const [turned, setTurned] = useState(false);
-  const [view, setView] = useView("plans.chart", "owed", ["owed", "split"] as const);
+  const [chart, setChart] = useView("plans.chart", "owed", ["owed", "split", "others"] as const);
   const [asTable, setAsTable] = useView("plans.chart.table", "chart", ["chart", "table"] as const);
 
   // a loan being tried is kept as it changes
@@ -355,6 +358,8 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
             />
           ),
           value: f.monthYear(firstMonth),
+          // three side by side: there's no room to choose there
+          plain: { label: t("plans.with.first"), value: f.monthYear(firstMonth) },
         },
         each: { label: t("plans.path.parts", { n: parts }), value: base[0] ? <MoneyText text={f.amount(base[0].amount)} /> : none },
         end: { label: t("plans.path.done"), value: last ? f.monthYear(monthOf(last.date)) : none },
@@ -490,31 +495,71 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const net = useMemo(() => summarizeMonth(ds, currentMonth()).income.net, [ds]);
   const regular = pay ? round2(pay.amount - more.extra) : 0;
 
+  // beside the ones already under way: nothing to say without any
+  const others = useStops(ds, plan?.id);
+  const together = useWithOthers({
+    ds,
+    others,
+    plan: next,
+    was: draft,
+    saved: !!plan,
+    look: { icon: (isInst ? currentCat?.icon : look.name) ?? "Package", color: tint ?? "#6b6a72", paid: standing.schedule.length ? standing.paid / standing.schedule.length : 0 },
+    owed: isInst ? undefined : standing.owed,
+    net,
+  });
+  const view = chart === "others" && !together ? "owed" : chart;
+
   const simulation = isInst
-    ? undefined
+    ? together && valid
+      ? {
+          on: turned,
+          onTurn: setTurned,
+          ready: true,
+          label: t("plans.with.title"),
+          icon: Route,
+          spark: together.spark,
+          hint: together.said,
+          lead: together.lead,
+          chart: together.chart(!wide),
+          under: together.names,
+          table: together.table,
+          asTable: asTable === "table",
+          onTable: (on: boolean) => setAsTable(on ? "table" : "chart"),
+          legend: [],
+          changed: false,
+          onReset: () => {},
+          sliders: [],
+          facts: together.facts,
+        }
+      : undefined
     : {
         on: turned && valid && !over,
         onTurn: setTurned,
         ready: valid && !over,
         spark: <CourseSpark now={courseNext} was={changed ? course : undefined} className="w-full" />,
+        lead: view === "others" ? together?.lead : undefined,
+        under: view === "others" ? together?.names : undefined,
         chart:
-          view === "owed" ? (
+          view === "others" && together ? (
+            together.chart(!wide)
+          ) : view === "owed" ? (
             <OwedChart plan={draft} start={start} course={course} next={changed ? courseNext : null} marks={marks} wasLabel={planLabel} lastPayment={last} />
           ) : (
             <InterestChart years={nextYears} was={years} />
           ),
-        table: <DataTable headClass="bg-ticket" head={[t("plans.split.year"), t("plans.split.principal"), t("plans.split.interest"), t("plans.split.owedEnd")]} rows={nextYears.map((y) => [y.year, f.money(y.principal), f.money(y.interest), f.money(y.balance)])} />,
+        table: view === "others" && together ? together.table : <DataTable headClass="bg-ticket" head={[t("plans.split.year"), t("plans.split.principal"), t("plans.split.interest"), t("plans.split.owedEnd")]} rows={nextYears.map((y) => [y.year, f.money(y.principal), f.money(y.interest), f.money(y.balance)])} />,
         asTable: asTable === "table",
         onTable: (on: boolean) => setAsTable(on ? "table" : "chart"),
         views: {
           value: view,
           onChange: (v: string) => {
-            setView(v as "owed" | "split");
+            setChart(v as typeof chart);
             setAsTable("chart");
           },
           options: [
             { value: "owed", label: t("plans.chart.owed") },
             { value: "split", label: t("plans.chart.split") },
+            ...(together ? [{ value: "others", label: t("plans.with.title") }] : []),
           ],
         },
         legend:
@@ -544,7 +589,9 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           setOneDate(null);
           setOneMode("shorten");
         },
-        sliders: [
+        // it's only to compare: what paying more does is on the other two, and still counts here
+        facts: view === "others" ? together?.facts : undefined,
+        sliders: view === "others" ? [] : [
           <div key="extra">
             <Slider label={t("plans.sim.extra")} value={more.extra} min={0} max={sliderMax(Math.max(regular, 500), 100)} step={10} onChange={setTryExtra} prefix={f.currencySymbol} />
             <p className="min-h-5 text-[12.5px] leading-5 text-ink-3">{pay && (net > 0 ? t("plans.sim.ofIncome", { amount: f.amount(pay.amount), pct: f.pct(pay.amount / net) }) : t("plans.sim.perMonth", { amount: f.amount(pay.amount) }))}</p>
@@ -566,8 +613,8 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           />,
         ],
         // the split's own line says where this year's payments go
-        caution: more.oneTime > 0 && (!wide || view === "owed") ? t("plans.sim.limits") : undefined,
-        row: plan && (
+        caution: more.oneTime > 0 && view !== "others" && (!wide || view === "owed") ? t("plans.sim.limits") : undefined,
+        row: plan && view !== "others" && (
           <AlongTheLoan
             plan={draft}
             currency={currency}
@@ -582,6 +629,9 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           />
         ),
       };
+  // showing its details, whatever the reason (nothing to simulate yet): then it's on them, and doesn't turn over by
+  // itself as soon as there is something
+  if (turned && !simulation?.on) setTurned(false);
 
   const actions = { onSave: () => onSave(), onRemove: plan ? remove : undefined, saving };
   return (

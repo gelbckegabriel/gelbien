@@ -4,7 +4,7 @@ import { animate } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { BudgetStatus } from "@/lib/finance";
 import { clamp, cn, sum } from "@/lib/utils";
-import { isSliding } from "../slide-over";
+import { counting, isSliding } from "../slide-over";
 import { Sweep } from "./sweep";
 
 /** Counts up/down to `value` whenever it changes. */
@@ -62,18 +62,36 @@ export function AnimatedNumber({
   const from = useRef(shown);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    // the sand gathers into the number itself: it's there at once, to be copied
+    if (isSliding(box.current)) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
     // counting up to a whole amount, every step is whole too — no cents flickering in and out
     const whole = Math.round(value * 100) % 100 === 0;
+    const mine = {
+      of: box.current,
+      finish: () => {
+        controls.stop();
+        from.current = value;
+        setShown(value);
+      },
+    };
+    counting.add(mine);
     const controls = animate(from.current, value, {
-      // (the dust gathers into the number itself)
-      duration: isSliding(box.current) ? 0 : 0.9,
+      duration: 0.9,
       ease: [0.16, 1, 0.3, 1],
       onUpdate: (v) => {
         from.current = v;
         setShown(whole ? Math.round(v) : v);
       },
+      onComplete: () => counting.delete(mine),
     });
-    return () => controls.stop();
+    return () => {
+      counting.delete(mine);
+      controls.stop();
+    };
   }, [value]);
   // digits of equal width, so the number doesn't jiggle or re-flow every frame while it counts
   return (

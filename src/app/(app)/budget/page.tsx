@@ -105,7 +105,7 @@ function Budget() {
       {/* what the coin changes. It outlives the editor, which a save remounts as it changes. */}
       <div className="relative isolate">
         <div data-sides data-by-month>
-          <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={(to) => slideOver(() => turn(to))} bar={bar} />
+          <BudgetEditor key={version} ds={ds} month={month} side={side} onSide={(to) => slideOver(() => turn(to), to === "plan" ? 1 : -1)} bar={bar} />
         </div>
       </div>
       <div ref={setBar} />

@@ -173,7 +173,7 @@ const homeOf = (txs: Transaction[]) => (txs.length > 1 ? txs[0].group : txs[0].i
 const CLOSED = { opacity: 0, height: 0 };
 const OPEN = { opacity: 1, height: "auto" };
 const PADS = { paddingTop: 0, paddingBottom: 0 };
-// read as they start closing: with the dust, or another month, they're simply gone
+// read as they start closing: with the sand, or another month, they're simply gone
 const GOING: Variants = {
   rowGone: () => ({ ...CLOSED, transition: isSliding() ? { duration: 0 } : FOLD_AWAY }),
   dayGone: () => ({ ...CLOSED, ...PADS, transition: isSliding() ? { duration: 0 } : { ...FOLD_AWAY, paddingTop: FOLD_PACE, paddingBottom: FOLD_PACE } }),

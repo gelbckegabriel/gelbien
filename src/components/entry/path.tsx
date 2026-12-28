@@ -64,7 +64,7 @@ export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
 }
 
 /** Across the top of a phone's ticket, on its simulate side */
-export function PathAcross({ path }: { path: PlanPath }) {
+export function PathAcross({ path, still }: { path: PlanPath; /** nothing there moves it */ still?: boolean }) {
   const Icon = path.icon;
   const at = (p: PathPoint) => p.plain ?? p;
   const col = (p: PathPoint, className: string, value: string) => (
@@ -91,7 +91,7 @@ export function PathAcross({ path }: { path: PlanPath }) {
         </span>
       </div>
       {/* a line kept for it, so nothing moves as a slider does */}
-      <p className={cn("mt-1.5 min-h-[18px] text-center text-[12.5px] leading-[18px]", noteTone(path.note?.tone))}>{path.note?.text}</p>
+      {(path.note || !still) && <p className={cn("mt-1.5 min-h-[18px] text-center text-[12.5px] leading-[18px]", noteTone(path.note?.tone))}>{path.note?.text}</p>}
     </div>
   );
 }

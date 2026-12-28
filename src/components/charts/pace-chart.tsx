@@ -6,7 +6,7 @@ import type { Dataset } from "@/lib/types";
 import { paceSeries, type MonthForecast } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { addMonths, cn, pad } from "@/lib/utils";
-import { axisProps, ChartArea, ChartCard, DataTable, GOLD, INK, Legend, TooltipBox, type TooltipRow } from "./kit";
+import { axisProps, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, INK, Legend, TooltipBox, type TooltipRow } from "./kit";
 
 const LAST = "#5b5953";
 
@@ -88,7 +88,7 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
       )}
       <ChartArea min="min-h-60">
         <ResponsiveContainer>
-          <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <AreaChart {...FOLLOWS} data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="pace-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={GOLD} stopOpacity={0.28} />
@@ -120,7 +120,7 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
                 ) : null
               }
             />
-            <Line type="monotone" dataKey="last" stroke={LAST} strokeWidth={1.5} dot={false} activeDot={false} isAnimationActive animationDuration={900} />
+            <Line type="monotone" dataKey="last" stroke={LAST} strokeWidth={1.5} dot={false} activeDot={false} isAnimationActive={false} animationDuration={900} />
             {hasPace && <Line isAnimationActive={false} type="linear" dataKey="pace" stroke={INK.secondary} strokeWidth={1.5} strokeOpacity={0.7} dot={false} activeDot={false} animationDuration={900} />}
             {fc && <Area type="monotone" dataKey="band" stroke="none" fill={GOLD} fillOpacity={0.1} activeDot={false} isAnimationActive={false} />}
             <Area isAnimationActive={false}

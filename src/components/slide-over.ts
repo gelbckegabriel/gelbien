@@ -1,41 +1,45 @@
 import { MotionGlobalConfig } from "motion/react";
 import { flushSync } from "react-dom";
 import { copyOf } from "@/lib/copy-of";
-import { behindAt, DUST, wordsAt } from "@/lib/dust";
+import { pairsBetween } from "@/lib/dust";
 import { painted } from "@/lib/motion";
-import { dustBetween, isLarge, marksOf, type Mark } from "./dust";
+import { POUR, reachedAt, sandBetween, sandOfPairs, seenAcross, type Seen } from "@/lib/pour";
+import { canvasOf, changesBetween, marksOf, specksOf, type Mark } from "./dust";
+import { drawer, footOf, GRAINS, inkOf, START } from "./pour";
 
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-/** A ticket's paper, in ms: how long its foot takes to where the other side ends, and the colour along its edge */
-const PAPER = { foot: 260, edge: 320, even: "cubic-bezier(0.4, 0, 0.2, 1)" };
+/** At most this many grains of words on a phone, and twice as many on a computer; about a third of them fly at once */
+const WORDS = 7000;
+/** What a page or a form may draw past its own sides, in px */
+const BLEED = 24;
 
 let finish: (() => void) | null = null;
 let drawing = false;
-/** what the dust is on, meanwhile */
+/** what the change is on, meanwhile */
 let changing: HTMLElement | null = null;
 /**
  * One side (or month) is making way for the other right now: what's drawn is simply there, no entrance of its own
- * (useRise). With `el`, only if it's part of what the dust is on: the rest of the page goes on as it does.
+ * (useRise). With `el`, only if it's part of what the change is on: the rest of the page goes on as it does.
  */
 export const isSliding = (el?: Element | null) => (el ? !!changing?.contains(el) : finish !== null || drawing);
 
-const seen = (el: HTMLElement) => el.getClientRects().length > 0;
-
-interface Place {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
+/** Something else that changes `el` begins (pour.ts): what was under way is done now, and `end` is called once it's over, by itself or because something else begins */
+export function takeOver(el: HTMLElement, end: () => void) {
+  finish?.();
+  const over = () => {
+    if (finish !== over) return;
+    finish = null;
+    changing = null;
+    end();
+  };
+  finish = over;
+  changing = el;
+  return { over, isOver: () => finish !== over };
 }
 
-/** Where the ticket in `side` is, in the box that `side` is placed in */
-function placeOf(side: HTMLElement, ticket: HTMLElement, scrolled: number): Place {
-  const a = side.getBoundingClientRect();
-  const b = ticket.getBoundingClientRect();
-  return { left: side.offsetLeft + b.left - a.left, top: side.offsetTop - scrolled + b.top - a.top, width: ticket.offsetWidth, height: ticket.offsetHeight };
-}
+const seen = (el: Element) => el.getClientRects().length > 0;
 
-const box = (className: string, style: Partial<CSSStyleDeclaration>, ...children: Node[]) => {
+export const box = (className: string, style: Partial<CSSStyleDeclaration>, ...children: Node[]) => {
   const el = document.createElement("div");
   el.className = className;
   el.ariaHidden = "true";
@@ -43,60 +47,13 @@ const box = (className: string, style: Partial<CSSStyleDeclaration>, ...children
   el.append(...children);
   return el;
 };
-const px = (n: number) => `${n}px`;
+export const px = (n: number) => `${n}px`;
 
-/** Lays the ticket's bare paper under both sides, and moves its foot from where one ends to where the other does. */
-function paperUnder(side: HTMLElement, was: Place, teeth: boolean) {
-  const sheet = box(teeth ? "paper-sheet paper-sheet--teeth" : "paper-sheet", { height: px(was.height) });
-  const paper = box("paper", { left: px(was.left), top: px(was.top), width: px(was.width), height: px(was.height) }, sheet);
-  side.before(paper);
-  return {
-    paper,
-    /** as tall as the taller one, slid up behind its own top to be as long as it should: nothing is laid out again */
-    move: (now: Place) => {
-      const tall = Math.max(was.height, now.height);
-      Object.assign(paper.style, { top: px(now.top), height: px(tall) });
-      sheet.style.height = px(tall);
-      const timing = { duration: PAPER.foot, easing: EASE, fill: "both" } as const;
-      return [
-        paper.animate([{ transform: `translateY(${was.top - now.top}px)` }, { transform: "translateY(0px)" }], timing),
-        sheet.animate([{ transform: `translateY(${was.height - tall}px)` }, { transform: `translateY(${now.height - tall}px)` }], timing),
-      ];
-    },
-  };
-}
-
-const tintOf = (el: Element) => getComputedStyle(el).getPropertyValue("--entry-tint");
-
-/** The other side's colour running over the one there was along the top of the ticket, both ways from what's picked over it */
-function edgeOver(side: HTMLElement, ticket: HTMLElement, at: Place, before: string) {
-  const picked = side.querySelector('[role="radio"][aria-checked="true"]')?.getBoundingClientRect();
-  const left = ticket.getBoundingClientRect().left;
-  const from = picked ? Math.max(0, Math.min(at.width, picked.left + picked.width / 2 - left)) : at.width / 2;
-  const tint = tintOf(ticket);
-  // a ticket on its side has a bite out of its top, where the stub tears off
-  const bite = ticket.querySelector<HTMLElement>(".tear-v")?.getBoundingClientRect();
-  const line = (color: string) => {
-    const edge = box("paper-edge", { left: px(at.left), top: px(at.top), width: px(at.width), borderColor: color });
-    if (bite) edge.style.maskImage = `radial-gradient(circle 12px at ${bite.left + bite.width / 2 - left}px 0, #0000 96%, #000)`;
-    return edge;
-  };
-  const [old, edge] = [line(before), line(tint)];
-  return {
-    edges: [old, edge],
-    run: () =>
-      // the same colour on both sides is simply there
-      tint === before
-        ? []
-        : [
-            old.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: PAPER.edge, fill: "both" }),
-            edge.animate([{ clipPath: `inset(0 ${at.width - from}px 0 ${from}px)` }, { clipPath: "inset(0 0px 0 0px)" }], { duration: PAPER.edge, easing: PAPER.even, fill: "both" }),
-          ],
-  };
-}
+/** The numbers that are counting up or down right now: a change under way is made of what they come to */
+export const counting = new Set<{ of: Element | null; finish: () => void }>();
 
 /** Past the entrances it would have when it opens, and the colours that would fade over by themselves */
-function settled(el: HTMLElement) {
+export function settled(el: HTMLElement) {
   for (const a of el.getAnimations({ subtree: true })) if (a instanceof CSSTransition || (a instanceof CSSAnimation && a.animationName.startsWith("rise-in"))) a.finish();
 }
 
@@ -128,71 +85,105 @@ export function trim(from: HTMLElement, copy: HTMLElement, bottom: number) {
   if (cut) Object.assign(copy.style, { height: px(from.offsetHeight), alignContent: "start" });
 }
 
-/** Lays a copy of a side where it's seen now, for once the side has gone back to its top. `scrolled` is how far it was. */
-function layOver(el: HTMLElement, scrolled: number, { copy, settle }: ReturnType<typeof copyOf>, lay: (copy: HTMLElement) => void) {
-  Object.assign(copy.style, { position: "absolute", left: px(el.offsetLeft), top: px(el.offsetTop - scrolled), width: px(el.offsetWidth), margin: "0" });
-  lay(copy);
-  settle();
+const eased = (n: number) => {
+  const at = Math.min(1, Math.max(0, n));
+  return at * at * (3 - 2 * at);
+};
+
+interface Copy {
+  copy: HTMLElement;
+  settle: () => void;
+  /** where it was on the screen */
+  at: { left: number; top: number; width: number; height: number };
+  /** what sticks as the page scrolls, or floats over it, and where that was */
+  pinned: { twin: HTMLElement; left: number; top: number; width: number; height: number; fixed: boolean }[];
 }
 
-/** What's behind the words of a page: its cards, bars, lines and charts */
-function groundOf(el: HTMLElement, view: View, scrolled: number) {
-  const ground = copyOf(el);
-  ground.copy.classList.add("ground");
-  const drawings = ground.copy.querySelectorAll("svg");
-  el.querySelectorAll("svg").forEach((svg, i) => isLarge(svg.getBoundingClientRect()) && (drawings[i].dataset.drawing = ""));
-  const copies = ground.copy.querySelectorAll<HTMLElement | SVGElement>("*");
-  const twins = new Map([...el.querySelectorAll("*")].map((x, i) => [x, copies[i]]));
-  /** a text or an icon that's the same before and after is on it too, as it is */
+/** `el` as it's seen now, down to `bottom`. `mark` is given the copy while it still has all that `el` has, in the same order. */
+function shotOf(el: HTMLElement, bottom: number, mark?: (copy: HTMLElement) => void): Copy {
+  const { copy, settle } = copyOf(el);
+  mark?.(copy);
+  const { left, top } = el.getBoundingClientRect();
+  const floating = '[class*="sticky"], [class*="fixed"]';
+  const twins = copy.querySelectorAll<HTMLElement>(floating);
+  const pinned = [...el.querySelectorAll<HTMLElement>(floating)].flatMap((x, i) => {
+    const { position } = getComputedStyle(x);
+    if (!/sticky|fixed/.test(position) || !seen(x)) return [];
+    const r = x.getBoundingClientRect();
+    return [{ twin: twins[i], left: r.left, top: r.top, width: x.offsetWidth, height: x.offsetHeight, fixed: position === "fixed" }];
+  });
+  trim(el, copy, bottom);
+  return { copy, settle, at: { left, top, width: el.offsetWidth, height: el.offsetHeight }, pinned };
+}
+
+/** What's behind the words: cards, bars and lines, and the words, icons and charts that stay, once they're given to `keep` */
+function groundOf(el: HTMLElement, bottom: number) {
+  let twins = new Map<Element, HTMLElement | SVGElement>();
+  const shot = shotOf(el, bottom, (copy) => {
+    copy.classList.add("ground");
+    const copies = copy.querySelectorAll<HTMLElement | SVGElement>("*");
+    twins = new Map([...el.querySelectorAll("*")].map((x, i) => [x, copies[i]]));
+  });
   const keep = ({ of, ink = "" }: Mark) => {
     const twin = twins.get(of);
     if (!twin) return;
     twin.dataset.same = "";
-    twin.style.setProperty(/^(text|tspan)$/.test(of.localName) ? "fill" : "color", ink, "important");
+    if (ink) twin.style.setProperty(/^(text|tspan)$/.test(of.localName) ? "fill" : "color", ink, "important");
   };
-  trim(el, ground.copy, view.bottom);
-  return { el: ground.copy, keep, layIn: (layer: HTMLElement) => layOver(el, scrolled, ground, (copy) => layer.append(copy)) };
-}
-
-/** What a ticket can have in the same place on both sides, and is no dust: where it tears, its save button, the pointer to what's picked */
-const STANDS = ".tear-h, .tear-v, [data-stands]";
-
-/** Copies of what stands on a side, each laid where it is in `view` */
-function standing(side: HTMLElement, view: View) {
-  return [...side.querySelectorAll<HTMLElement>(STANDS)].filter(seen).map((el) => {
-    const r = el.getBoundingClientRect();
-    const { copy } = copyOf(el);
-    Object.assign(copy.style, { position: "absolute", left: px(r.left - view.left), top: px(r.top - view.top), width: px(r.width), height: px(r.height), margin: "0", boxShadow: "none" });
-    copy.style.setProperty("--entry-tint", tintOf(el));
-    return { copy, at: [r.left - view.left, r.top - view.top, r.width, r.height] };
-  });
+  return { ...shot, keep };
 }
 
 /**
- * A ticket's paper stays through it all: its foot goes to where the other side ends, the new colour runs along its
- * edge from what's picked over it, and what stands in the same place on both sides is laid on it. `turned`, called
- * once the other side is drawn, gives what's to be put `under` the words and `over` them, and what moves.
+ * Where a page or a form changes, over it: as wide as it is and as much of it as is seen. `corner` is what it's placed
+ * from. What's laid in it stays where it was on the screen.
  */
-function paperOf(el: HTMLElement, copy: HTMLElement, ticket: HTMLElement, was: Place, before: { tint: string; stands: ReturnType<typeof standing> }) {
-  const { paper, move } = paperUnder(el, was, !!ticket.querySelector(".ticket-teeth"));
-  // on the paper, a bite is drawn rather than cut out: there's something behind it now
-  el.dataset.onPaper = "new";
-  copy.dataset.onPaper = "old";
+function stageOver(el: HTMLElement, at: { left: number; top: number; width: number; height: number }) {
+  const scroller = el.closest(".overflow-y-auto");
+  const corner = el.offsetParent?.getBoundingClientRect() ?? { left: -window.scrollX, top: -window.scrollY };
+  // placed in what scrolls, it's scrolled along
+  const down = scroller && el.offsetParent === scroller ? scroller.scrollTop : 0;
+  const stage = box("sweep", { left: px(at.left - corner.left), top: px(at.top - corner.top + down), width: px(at.width), height: px(at.height) });
+  el.after(stage);
+  return stage;
+}
+
+/** Lays a copy where it was on the screen, in a box whose corner is at `at` */
+function lay({ copy, at }: Copy, into: HTMLElement, corner: { left: number; top: number }) {
+  Object.assign(copy.style, { position: "absolute", left: px(at.left - corner.left), top: px(at.top - corner.top), width: px(at.width), height: px(at.height), margin: "0", opacity: "" });
+  into.append(copy);
+}
+
+/** Once they're laid: scrolled as they were, and what stuck or floated, which goes by another box now, put back where it was */
+function settle(shots: Copy[]) {
+  for (const s of shots) s.settle();
+  const all = shots.flatMap((s) => s.pinned).filter((p) => p.twin.isConnected);
+  for (const { twin, fixed, width, height } of all) Object.assign(twin.style, { position: fixed ? "absolute" : "relative", inset: fixed ? "0 auto auto 0" : "0", ...(fixed && { width: px(width), height: px(height) }) });
+  const off = all.map(({ twin, left, top }) => {
+    const r = twin.getBoundingClientRect();
+    return [left - r.left, top - r.top];
+  });
+  all.forEach(({ twin, fixed }, i) => Object.assign(twin.style, { left: px(off[i][0]), top: px(off[i][1]), ...(!fixed && { right: "auto", bottom: "auto" }) }));
+}
+
+/** A copy seen across the change as `seenAcross` says: a box with soft sides that slides, and what's in it slides back by as much */
+function paneOf(shot: Copy, which: Seen, both: boolean, stage: { left: number; top: number; width: number; height: number }, way: 1 | -1) {
+  const { width, height } = stage;
+  const stops = seenAcross(which, both).map(([at, seen]) => [Math.round(at * width), seen]);
+  // seen all the way to its side: as far as there can be something to see
+  if (which === "old") stops.push([width, 1]);
+  if (which === "new") stops.unshift([stops[0][0] - width, 1]);
+  const [first, last] = [stops[0][0], stops.at(-1)![0]];
+  const back = box("sweep-back", { width: px(width), height: px(height) });
+  lay(shot, back, stage);
+  const mask = `linear-gradient(${way > 0 ? 90 : 270}deg, ${stops.map(([at, seen]) => `rgb(0 0 0 / ${seen}) ${at - first}px`).join(", ")})`;
+  const el = box("sweep-pane", { width: px(last - first), height: px(height), maskImage: mask }, back);
   return {
-    paper,
-    turned: (written: HTMLElement, view: View) => {
-      const stands = box("paper-stands", {});
-      stands.dataset.onPaper = "old";
-      const playing: Animation[] = [];
-      for (const { copy: now, at } of standing(el, view)) {
-        const old = before.stands.find((x) => x.at.every((n, i) => Math.abs(n - at[i]) < 1));
-        if (!old) continue;
-        stands.append(old.copy, now);
-        playing.push(now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUST.time / 2, fill: "both" }));
-      }
-      const now = placeOf(el, written, 0);
-      const { edges, run } = edgeOver(el, written, now, before.tint);
-      return { under: stands, over: edges, playing: [...playing, ...move(now), ...run()] };
+    el,
+    /** `reached`: how far across the change has got, in whole px */
+    move: (reached: number) => {
+      const x = way > 0 ? reached + first : width - reached - last;
+      el.style.transform = `translateX(${x}px)`;
+      back.style.transform = `translateX(${-x}px)`;
     },
   };
 }
@@ -214,91 +205,112 @@ function betweenBars(screen: HTMLElement, view: View) {
   };
 }
 
+interface Chart {
+  svg: SVGSVGElement;
+  box: DOMRect;
+  ink: ReturnType<typeof inkOf>;
+}
+
+/** The charts among some marks: where they are, and what they're made of from the corner of `view`. What's as dark as a card (the outline of a dot) is no sand. */
+const chartsIn = (marks: Mark[], view: View): Chart[] =>
+  marks
+    .filter((m) => m.chart)
+    .map((m) => {
+      const svg = m.of as SVGSVGElement;
+      return { svg, box: svg.getBoundingClientRect(), ink: inkOf([svg], view, view.width, view.height).filter((s) => Math.max(s.r, s.g, s.b) > 60) };
+    });
+
+/** Which chart each one becomes: itself, or the one that's in its place now. One that has neither is on its own. */
+function sameCharts(gone: Chart[], come: Chart[]): [Chart | undefined, Chart | undefined][] {
+  const left = [...come];
+  const over = (a: DOMRect, b: DOMRect) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > Math.min(a.width, b.width) / 2;
+  const pairs = gone.map((was): [Chart, Chart | undefined] => {
+    const i = left.findIndex((c) => c.svg === was.svg);
+    const at = i >= 0 ? i : left.findIndex((c) => !gone.some((g) => g.svg === c.svg) && over(c.box, was.box));
+    return [was, at >= 0 ? left.splice(at, 1)[0] : undefined];
+  });
+  return [...pairs, ...left.map((is): [undefined, Chart] => [undefined, is])];
+}
+
 /** With reduced motion, or nothing on the page to change, it just swaps */
 const still = (el: HTMLElement | null | undefined): el is null | undefined => !el || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * From one side of a coin to the other: `swap` draws the other side, which starts at its top, while what was written
- * comes apart into dust that gathers into what the other side says (`gather`).
+ * From one side of a coin to the other: `swap` draws the other side, which starts at its top, as the change goes across
+ * it (`gather`) towards that side: `way`, 1 to the right, -1 back.
  *
  * It changes what's marked `data-sides`: a form's contents (Sheet), else the page's. `CoinSwitch` does this by itself
  * when it's tapped, `from` there; call it for anything else that changes the side (a button, a save).
  */
-export function slideOver(swap: () => void, from?: Element | null) {
+export function slideOver(swap: () => void, way: 1 | -1, from?: Element | null) {
   // tapped again before it was over: that one is done now
   finish?.();
   const el = from?.closest('[role="dialog"]')?.querySelector<HTMLElement>("[data-sides]") ?? [...document.querySelectorAll<HTMLElement>("main [data-sides]")].find(seen);
   if (still(el)) return swap();
-  gather(el, swap, "side");
+  // (pourChart may have kept it long)
+  el.style.minHeight = "";
+  gather(el, swap, "side", way);
 }
 
 /**
- * The whole screen in another language: the same dust, on everything marked `data-screen`, which stays where it was
- * scrolled to. Done once the new words are there: anything that draws the page again waits for that.
+ * The whole screen in another language, everything marked `data-screen`, which stays where it was scrolled to. Done once
+ * the new words are there: anything that draws the page again waits for that.
  */
 export async function reword(swap: () => void) {
   finish?.();
   const el = document.querySelector<HTMLElement>("[data-screen]");
   if (still(el)) return swap();
-  await new Promise<void>((done) => gather(el, swap, "words", done));
+  await new Promise<void>((done) => gather(el, swap, "words", 1, done));
 }
 
 /**
- * The page about something else at once: a month picked from the calendar, other filters. The same dust on all of the
- * page, or only on one part of it, which stays where it was scrolled to. For one jump, not for what's tapped several
- * times in a row (`slideMonth`).
+ * The page about something else at once: a month picked from the calendar (`way`: 1 a later one, -1 an earlier one),
+ * other filters. On all of the page, or only on one part of it, which stays where it was scrolled to. For one jump, not
+ * for what's tapped several times in a row (`slideMonth`).
  */
-export function gatherPage(swap: () => void, part = "main") {
+export function gatherPage(swap: () => void, way: 1 | -1 = 1, part = "main") {
   finish?.();
   const el = document.querySelector<HTMLElement>(part);
   if (still(el)) return swap();
-  gather(el, swap, "values");
+  gather(el, swap, "values", way);
 }
 
 /** The other side of a coin, the same page in other words, or the same page with other values */
 type Change = "side" | "words" | "values";
 
 /**
- * What's written in `el` comes apart into dust that gathers into what it says once `swap` has drawn it again (dust.ts).
- * What's the same before and after doesn't move. Behind the words, a ticket (every form with a coin) keeps its paper
- * (`paperOf`); a page's cards, bars and charts come one's over the other's (`groundOf`), or, when only the words are
- * others, are simply there.
+ * What `el` says turns into what it says once `swap` has drawn it again, like a loan's chart into another (pour.ts): the
+ * change goes across it (`way`: 1 from the left, -1 from the right), with the old one crisp ahead of it and the new one
+ * behind it. In between, the words that change are grains on their way from one to the other (dust.ts), and so are the
+ * charts; what they're on turns from the old into the new, and what's the same before and after isn't seen to change at all.
  */
-function gather(el: HTMLElement, swap: () => void, change: Change, done?: () => void) {
+function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, done?: () => void) {
   const side = change === "side";
-  const same = change === "words";
+  const words = change === "words";
   const scroller = el.closest(".overflow-y-auto") ?? document.scrollingElement!;
-  const scrolled = scroller.scrollTop;
-  const ticket = !side ? null : el.querySelector<HTMLElement>("[data-ticket]");
+  flushSync(() => {
+    for (const n of counting) if (el.contains(n.of)) n.finish();
+  });
   let view = viewOf(el);
-  const reading = ticket ? { but: STANDS } : { wordsOnly: true, between: same ? betweenBars(el, view) : undefined };
+  const teeth = () => (side ? el.querySelector<HTMLElement>(".ticket-teeth")?.getBoundingClientRect() : undefined);
   // all that's measured first, then what's laid on the page
-  const before = marksOf(el, view, reading);
-  const was = ticket && { place: placeOf(el, ticket, scrolled), tint: tintOf(ticket), stands: standing(el, view) };
-  const ground = ticket || same ? null : groundOf(el, view, scrolled);
-  const leaving = copyOf(el);
-  if (!ticket) trim(el, leaving.copy, view.bottom);
-  const { copy } = leaving;
-  // how far up it goes from where it is now
-  const up = side ? scrolled : 0;
-  layOver(el, up, leaving, (x) => el.after(x));
-  // a page's cards, with what's the same on them: one layer, all of it seen or fading at once
-  const back = ticket ? null : box("ground-layer", { opacity: "0" });
-  if (back) el.before(back);
-  if (back) ground?.layIn(back);
-  const paper = ticket && was && paperOf(el, copy, ticket, was.place, was);
+  const before = marksOf(el, view, words ? betweenBars(el, view) : undefined);
+  const wasFoot = teeth();
+  const wasCharts = chartsIn(before, view);
+  const old = shotOf(el, view.bottom);
+  // its cards are the same in other words: the new ones are enough
+  const behind = words ? null : groundOf(el, view.bottom);
+  const cover = stageOver(el, view);
+  lay(old, cover, view);
+  settle([old]);
   // (not `visibility`: a field in it would lose the focus)
   el.style.opacity = "0";
   if (side) scroller.scrollTop = 0;
 
-  const extra: Element[] = [copy];
-  if (back) extra.push(back);
-  // the page's title is back over what was scrolled past it
-  if (ground && side) for (const x of [copy, ground.el]) x.style.clipPath = `inset(${up}px -40px 0)`;
-  if (paper) extra.push(paper.paper);
-  const playing: Animation[] = [];
   let frame = 0;
   let limit = 0;
+  const layers: HTMLElement[] = [cover];
+  const canvases: HTMLCanvasElement[] = [];
   const end = () => {
     if (finish !== end) return;
     finish = null;
@@ -306,99 +318,101 @@ function gather(el: HTMLElement, swap: () => void, change: Change, done?: () => 
     MotionGlobalConfig.skipAnimations = false;
     cancelAnimationFrame(frame);
     window.clearTimeout(limit);
-    for (const a of playing) a.cancel();
-    for (const x of extra) {
-      x.remove();
-      // an iPhone only has so much memory for these, and is slow to take it back
-      if (x instanceof HTMLCanvasElement) x.width = x.height = 0;
-    }
-    Object.assign(el.style, { opacity: "", mixBlendMode: "" });
-    delete el.dataset.onPaper;
-    // its own edge takes over from the one that ran along it, without fading in
+    for (const x of layers) x.remove();
+    // an iPhone only has so much memory for these, and is slow to take it back
+    for (const x of canvases) x.width = x.height = 0;
+    el.style.opacity = "";
     settled(el);
     done?.();
   };
   finish = end;
   changing = el;
-  // a page that stops being drawn halfway (another tab, a phone out of breath) isn't left like that
-  limit = window.setTimeout(end, DUST.time * 3);
-  // rows that come and go, numbers that count and charts that grow are where they'll end up: the dust does the moving.
+  // a page that stops being drawn halfway (another tab, a phone out of breath) isn't left like that. Each half has its
+  // own time: drawing the other side can take most of a second on a slow phone.
+  const within = () => {
+    window.clearTimeout(limit);
+    limit = window.setTimeout(end, POUR.time * 4);
+  };
+  within();
+  // rows that come and go, numbers that count and charts that grow are where they'll end up: the sand does the moving.
   // They take a frame or two to get there, under the copy of what was there. (A part of a page sees to it by itself,
   // with `isSliding`: the rest goes on moving as it does.)
-  MotionGlobalConfig.skipAnimations = change === "values" && el.localName === "main";
+  MotionGlobalConfig.skipAnimations = side || el.localName === "main";
   flushSync(swap);
-  if (change === "values") void painted().then(() => finish === end && arrive());
-  else arrive();
+  void painted().then(() => finish === end && arrive());
 
   function arrive() {
     MotionGlobalConfig.skipAnimations = false;
     settled(el);
-    const written = el.querySelector<HTMLElement>("[data-ticket]");
-    if (paper && !written) return end();
-
-    if (!side) {
-      // It may be shorter now, or longer above what's in view: where the page is scrolled to without the copies on it,
-      // so that it doesn't jump there once they're gone. They're moved along, to stay where they were seen.
-      const copies = back ? [copy, back] : [copy];
-      for (const x of copies) x.style.display = "none";
-      const at = scroller.scrollTop;
-      for (const x of copies) x.style.display = "";
-      for (const x of ground ? [copy, ground.el] : [copy]) x.style.top = px(el.offsetTop + at - scrolled);
-    }
     view = viewOf(el);
-    const newGround = back && groundOf(el, view, 0);
-    const { still: unmoved, dust, draw } = dustBetween(before, marksOf(el, view, reading), view.width, view.height, newGround ? { was: ground?.keep, now: newGround.keep } : undefined);
-    const corner = el.offsetParent?.getBoundingClientRect() ?? view;
-    for (const layer of unmoved ? [unmoved, dust] : [dust]) {
-      layer.className = layer === unmoved ? "dust-layer dust-layer--under" : "dust-layer";
-      layer.ariaHidden = "true";
-      Object.assign(layer.style, { left: px(view.left - corner.left), top: px(view.top - corner.top) });
-    }
-    extra.push(dust);
-    if (back && newGround) {
-      newGround.layIn(back);
-      // (see behindAt)
-      for (const x of [el, copy, back, newGround.el, ...(ground ? [ground.el] : [])]) x.style.mixBlendMode = "plus-lighter";
-    }
-    if (unmoved) {
-      extra.push(unmoved);
-      el.before(unmoved);
-    }
-    copy.after(dust);
-    if (paper && written) {
-      const { under, over, playing: moves } = paper.turned(written, view);
-      el.before(under);
-      copy.after(...over);
-      extra.push(under, ...over);
-      playing.push(...moves);
-    }
+    const now = shotOf(el, view.bottom);
+    const ground = groundOf(el, view.bottom);
+    const after = marksOf(el, view, words ? betweenBars(el, view) : undefined);
+    const { stay, changed } = changesBetween(before, after);
+    stay.now.forEach(ground.keep);
+    if (behind) stay.was.forEach(behind.keep);
 
-    // By its own clock, which a busy moment holds back rather than runs through: the start is always seen. The
-    // browser's own animations wait for it.
-    for (const a of playing) a.pause();
-    let t = 0;
+    // from its own top, or the screen's: what was scrolled past the top of a page goes under its title
+    const top = side ? Math.max(view.top, now.at.top) : view.top;
+    // with what bleeds out of it on either side (a strip of icons that goes on past the edge of the screen)
+    const left = Math.max(view.left, now.at.left - BLEED);
+    const place = { left, top, width: Math.min(view.right, now.at.left + now.at.width + BLEED) - left, height: view.bottom - top };
+    if (place.height < 1) return end();
+    const { width, height } = place;
+    const stage = stageOver(el, place);
+    layers.push(stage);
+    const sum = box("sweep-sum", {});
+    const both = !!behind;
+    const panes = [...(behind ? [paneOf(behind, "behind-old", both, place, way)] : []), paneOf(ground, "behind-new", both, place, way), paneOf(old, "old", both, place, way), paneOf(now, "new", both, place, way)];
+    sum.append(...panes.map((p) => p.el));
+
+    // the grains: the words' and the small shapes', and each chart's into the one that takes its place
+    const scale = Math.min(2, window.devicePixelRatio || 1);
+    const [dx, dy] = [place.left - view.left, place.top - view.top];
+    const most = WORDS * Math.min(2, Math.max(1, width / 500));
+    const from = (specks: ReturnType<typeof specksOf>) => specks.map((s) => ({ ...s, x: s.x - dx, y: s.y - dy })).filter((s) => s.y >= 0 && s.x >= 0 && s.x <= width);
+    const dusty = (marks: Mark[]) => from(specksOf(marks.filter((m) => m.dust), view.width, view.height, most));
+    const grains = sandOfPairs(pairsBetween(dusty(changed.was), dusty(changed.now), width), { width, way });
+    const [gone, come] = [wasCharts.filter((c) => changed.was.some((m) => m.of === c.svg)), chartsIn(changed.now, view)];
+    for (const [was, is] of sameCharts(gone, come)) {
+      const [a, b] = [from(was?.ink ?? []), from(is?.ink ?? [])];
+      const across = Math.max(was?.box.width ?? 0, is?.box.width ?? 0);
+      grains.push(...sandBetween(a, b, { width, way, count: Math.round(GRAINS * Math.min(1.5, across / 400)) }));
+    }
+    const sand = canvasOf(width, height, scale);
+    sand.className = "sweep-sand";
+    canvases.push(sand);
+    const draw = drawer(sand, grains, scale);
+
+    // a ticket's foot, where a till receipt was cut (phones)
+    const nowFoot = teeth();
+    const foot = wasFoot && nowFoot && Math.abs(nowFoot.top - wasFoot.top) >= 1 ? footOf(wasFoot.top + 1 - top, nowFoot.top + 1 - top) : null;
+    // shorter, it only comes up as what was there is on its way; longer, there's paper for what comes from the start
+    const shorter = !!foot && nowFoot!.top < wasFoot!.top;
+    if (foot) for (const x of [foot.paper, foot.cover]) Object.assign(x.style, { left: px(nowFoot!.left - place.left), right: "auto", width: px(nowFoot!.width) });
+    stage.append(...(foot ? [foot.paper] : []), sum, sand, ...(foot ? [foot.cover] : []));
+    settle([old, now, ground, ...(behind ? [behind] : [])]);
+    cover.remove();
+
+    // By its own clock, which a busy moment holds back rather than runs through: the start is always seen
+    let t = START;
     let last = 0;
     const show = () => {
-      const words = wordsAt(t);
-      copy.style.opacity = String(words.leaving);
-      el.style.opacity = String(words.arriving);
-      if (back && newGround) {
-        const { seen, turned } = behindAt(t);
-        back.style.opacity = String(seen);
-        if (ground) ground.el.style.opacity = String(1 - turned);
-        newGround.el.style.opacity = String(ground ? turned : 1);
-      }
+      const reached = Math.round(reachedAt(t) * width);
+      for (const p of panes) p.move(reached);
+      if (shorter) foot?.to(eased((t - 0.25) / 0.65));
+      else foot?.move(t);
       draw(t);
     };
     const tick = (time: number) => {
-      if (last && !t) for (const a of playing) a.play();
-      if (last) t += Math.min(time - last, 34) / DUST.time;
+      if (last) t += Math.min(time - last, 34) / POUR.time;
       last = time;
       if (t >= 1 || !el.isConnected) return end();
       show();
       frame = requestAnimationFrame(tick);
     };
     show();
+    within();
     frame = requestAnimationFrame(tick);
   }
 }

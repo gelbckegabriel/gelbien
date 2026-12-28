@@ -1,5 +1,5 @@
 /** The geometry of the plan charts (what's owed, what's saved): round steps for the axis, month labels, lines that stop where they finish. Pure. */
-import { addMonths } from "./utils";
+import { addMonths, round2 } from "./utils";
 
 /** The round step (1, 2, 2.5, 5, 10 × a power of ten) that splits `max` into at most `lines` parts */
 export function niceStep(max: number, lines: number): number {
@@ -71,4 +71,10 @@ export function thin<T>(points: T[], most = 160): T[] {
   if (points.length <= most) return points;
   const step = (points.length - 1) / (most - 1);
   return Array.from({ length: most }, (_, i) => points[Math.round(i * step)]);
+}
+
+/** What's left before each payment and after the last: the total going down a step at a time, to exactly nothing */
+export function stepsDown(amounts: number[]): number[] {
+  let left = round2(amounts.reduce((a, b) => a + b, 0));
+  return [left, ...amounts.map((a) => (left = round2(left - a)))];
 }

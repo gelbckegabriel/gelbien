@@ -14,7 +14,7 @@ import { inOrder } from "@/lib/reorder";
 import { useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
 import { cn, currentMonth, monthOf, monthsBetween, round2, sum, todayISO } from "@/lib/utils";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
 import { DayGrid } from "../entry/cells";
 import { Panel } from "../entry/panel";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
@@ -134,7 +134,7 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
       ) : (
         <ChartArea min="min-h-60">
           <ResponsiveContainer onResize={(w) => setChartWidth(w)}>
-            <AreaChart data={series} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
+            <AreaChart {...FOLLOWS} data={series} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="nw-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={GOLD} stopOpacity={0.28} />

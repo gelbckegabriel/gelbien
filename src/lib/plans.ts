@@ -439,11 +439,11 @@ export function linkedPaymentChanges(
 
 type PlanData = Pick<Dataset, "transactions"> & Partial<Pick<Dataset, "settings">>;
 
-/** What falls in `month` by a plan's own dates: its installments, or the loan's payment */
-function dueIn(p: Plan, month: string, ds: PlanData): number {
-  const payments: { date: string; amount: number }[] = p.kind === "installments" ? installmentsOf(p, ds.transactions) : planSchedule(p, ds.settings?.currency);
-  return sum(payments.filter((x) => monthOf(x.date) === month), (x) => x.amount);
-}
+/** A plan's payments by its own dates: its installments as logged, or the loan's schedule */
+export const paymentsOf = (p: Plan, ds: PlanData): { date: string; amount: number }[] => (p.kind === "installments" ? installmentsOf(p, ds.transactions) : planSchedule(p, ds.settings?.currency));
+
+/** What falls in `month` by a plan's own dates */
+const dueIn = (p: Plan, month: string, ds: PlanData): number => sum(paymentsOf(p, ds).filter((x) => monthOf(x.date) === month), (x) => x.amount);
 
 /** What a plan takes out of `month`: its installment(s) that month, or the loan's payment */
 export function planAmountIn(p: Plan, month: string, ds: PlanData): number {

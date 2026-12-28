@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { Suspense, useDeferredValue, useMemo, useState } from "react";
+import { Suspense, useDeferredValue, useMemo, useRef, useState } from "react";
 import { Agenda, dayId } from "@/components/expenses/agenda";
 import { DayStrip, YearStrip } from "@/components/expenses/day-strip";
 import { ExportButton } from "@/components/expenses/export";
@@ -14,7 +14,6 @@ import { useDataset } from "@/lib/data/hooks";
 import { countPicked, dailyTotals, expenseList, isYear, listedMoneyIn, monthlyTotals, NOTHING_PICKED, scopeOf, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
-import { painted } from "@/lib/motion";
 import { useExpenseScope, useUi, useView } from "@/lib/ui-store";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
@@ -34,6 +33,8 @@ export default function ExpensesPage() {
 
 /** The part of the page with what's listed: the filters beside it aren't in it */
 const LISTED = "[data-listed]";
+/** Phones: how long the filters take to be out of the way, in ms. The list changes once it can be seen to. */
+const PANEL_LEAVES = 170;
 
 function Expenses() {
   const ds = useDataset().data as Dataset;
@@ -51,6 +52,7 @@ function Expenses() {
   const [limit, setLimit] = useState(PAGE);
   // Phones: what the list keeps showing behind the filters while they're open. It changes once, as they close.
   const [behind, setBehind] = useState<{ picked: Picked; sort: typeof sort } | null>(null);
+  const leaving = useRef(0);
   const q = useDeferredValue(normalize(query));
   const filtered = countPicked(picked) > 0 || query !== "";
   // computers have the room for the filters beside the list
@@ -61,7 +63,7 @@ function Expenses() {
     gatherPage(() => {
       change();
       window.scrollTo(0, 0);
-    }, LISTED);
+    }, 1, LISTED);
   const refilter = (change: () => void) => (behind ? change() : show(change));
   const clearFilters = () =>
     refilter(() => {
@@ -152,9 +154,10 @@ function Expenses() {
     paymentStyles: ds.settings.paymentStyles,
   };
   const onFilters = (open: boolean) => {
+    window.clearTimeout(leaving.current);
     if (open) return setBehind({ picked, sort });
     // (the panel is seen on its way out first)
-    if (behind && (behind.picked !== picked || behind.sort !== sort)) void painted().then(() => show(() => setBehind(null)));
+    if (behind && (behind.picked !== picked || behind.sort !== sort)) leaving.current = window.setTimeout(() => show(() => setBehind(null)), PANEL_LEAVES);
     else setBehind(null);
   };
   // a month with nothing in it has nothing to filter

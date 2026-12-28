@@ -75,7 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <Intro />
         <Providers>
-          {/* what the dust adds up in (slide-over.ts): nothing behind it but the page's own background */}
+          {/* what a change adds up in (slide-over.ts): nothing behind it but the page's own background */}
           <div className="isolate">{children}</div>
         </Providers>
       </body>

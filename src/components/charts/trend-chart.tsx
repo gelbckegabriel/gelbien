@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { round2 } from "@/lib/utils";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, GOLD, GOOD, INK, Legend, TooltipBox } from "./kit";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, Legend, TooltipBox } from "./kit";
 
 export function TrendChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
@@ -50,6 +50,7 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
       <ChartArea min="min-h-56">
         <ResponsiveContainer>
           <ComposedChart
+            {...FOLLOWS}
             data={data}
             margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
             barGap={2}

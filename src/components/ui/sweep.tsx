@@ -27,7 +27,7 @@ export function Sweep({
 }) {
   const reduce = useReducedMotion();
   const slide = (from: string) => ({
-    // (the other side of a coin is simply there: the dust does the arriving)
+    // (the other side of a coin is simply there: the sand does the arriving)
     initial: reduce || isSliding() ? (false as const) : { transform: `translateX(${from})` },
     animate: { transform: "translateX(0%)" },
     transition: { ...SWEEP, delay },

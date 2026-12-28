@@ -1,25 +1,26 @@
 "use client";
 
-import { ArrowRight, Calculator, Check, Plus, Repeat } from "lucide-react";
+import { Calculator, Plus, Repeat } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { chargeKey, priceRises, type PriceRise } from "@/lib/bills";
+import { priceRises, type PriceRise } from "@/lib/bills";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
-import { commitmentMonths, dayTotals, monthDays, recurringGroups, type CommitmentMonth, type DayItem, type RecurringGroup, type RecurringRow } from "@/lib/month-days";
-import { commitments, commitmentsIn, planAmountIn, type Commitments } from "@/lib/plans";
+import { dayTotals, monthDays, recurringGroups, type DayItem, type RecurringGroup, type RecurringRow } from "@/lib/month-days";
+import { commitments, commitmentsIn, type Commitments } from "@/lib/plans";
 import type { Category, Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, sum, todayISO } from "@/lib/utils";
-import { BillCheck, chargeAmount, PaidStamp, useJustPaid, usePayBills, useSkippedBills, useUnpayBill } from "../dashboard/bills";
+import { cn, currentMonth, sum, todayISO } from "@/lib/utils";
+import { BillCheck, chargeAmount, PaidStamp, usePayBills, useSkippedBills } from "../dashboard/bills";
 import { CategoryIcon } from "../icons";
 import { usePlanDialog } from "../plans/plan-dialog";
-import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
 import { Card, Section } from "../ui/card";
 import { Badge } from "../ui/misc";
+import { CommitmentRoad } from "./commitment-road";
 import { Days } from "./days";
-import { Ink, stripes } from "./ink";
+import { stripes } from "./ink";
+import { light } from "./light";
 
 type Looks = ReadonlyMap<string, Category>;
 interface Lit {
@@ -73,7 +74,7 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
             ))}
           </div>
         )}
-        <CommitmentsPart ds={ds} c={c} looks={looks} items={items} lit={lit} onLight={onLight} />
+        <CommitmentsPart ds={ds} c={c} items={items} lit={lit} onLight={onLight} />
       </Card>
     </Section>
   );
@@ -106,11 +107,6 @@ function Group({ ds, group: g, rises, looks, lit, onLight }: { ds: Dataset; grou
   );
 }
 
-const light = ({ onLight }: Pick<Lit, "onLight">, id: string) => ({
-  onPointerEnter: (e: React.PointerEvent) => e.pointerType === "mouse" && onLight(id),
-  onPointerLeave: (e: React.PointerEvent) => e.pointerType === "mouse" && onLight(null),
-});
-
 /** Its day passed and nothing was logged: maybe forgotten, so it stands out, with a button that says what it does */
 function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dataset; row: RecurringRow; rise?: PriceRise; looks: Looks; onLight: Lit["onLight"] }) {
   const { t, f } = useI18n();
@@ -119,7 +115,7 @@ function Forgotten({ ds, row: { sub, charge }, rise, looks, onLight }: { ds: Dat
   const look = looks.get(sub.category);
   const color = look?.color ?? FALLBACK;
   return (
-    <li data-home={sub.id} className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light({ onLight }, sub.id)}>
+    <li data-home={sub.id} className="relative isolate flex min-h-14 flex-wrap items-center gap-x-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2.5" {...light(onLight, sub.id)}>
       <span
         aria-hidden
         className="pointer-events-none absolute inset-0 rounded-2xl border border-line"
@@ -201,7 +197,7 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
   ].filter(Boolean);
   const off = sub.status === "paused" || sub.status === "cancelled";
   return (
-    <li data-home={sub.id} className="relative flex flex-wrap items-center gap-x-1 rounded-xl" {...light({ onLight }, sub.id)}>
+    <li data-home={sub.id} className="relative flex flex-wrap items-center gap-x-1 rounded-xl" {...light(onLight, sub.id)}>
       <PaidStamp charge={charge} />
       <button
         type="button"
@@ -231,215 +227,53 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
 }
 
 /**
- * Installments and loans, each with its months: a loan's are logged here (what's owed only goes down once a
- * payment is marked paid); installments were all logged when the purchase was added. Then what's still owed,
- * and the money that frees up when each one ends.
+ * Installments and loans: what they take together each month, going down a step as each one ends, and each of them on the
+ * road under it. What's owed on a loan only goes down once its payment is logged, so that's done here too; installments
+ * were all logged when the purchase was added.
  */
-function CommitmentsPart({ ds, c, looks, items, lit, onLight }: { ds: Dataset; c: Commitments; looks: Looks; items: DayItem[] } & Lit) {
+function CommitmentsPart({ ds, c, items, lit, onLight }: { ds: Dataset; c: Commitments; items: DayItem[] } & Lit) {
   const { t, f } = useI18n();
-  const month = currentMonth();
   const { edit, dialog } = usePlanDialog(ds);
   const toLog = sum(items.filter((x) => x.kind === "loan" && x.state === "late"), (x) => x.amount);
   // paid on top of a loan's payment, from this month's money
-  const extra = useMemo(() => commitmentsIn(ds, month).extra, [ds, month]);
+  const extra = useMemo(() => commitmentsIn(ds, currentMonth()).extra, [ds]);
+  const said = [
+    c.owed > 0 && (
+      <span key="owed">
+        <span className="tabular font-medium text-ink">{f.amount(c.owed)}</span> {t("budget.com.owed")}
+      </span>
+    ),
+    toLog > 0 && (
+      <span key="log" className="text-gold-bright">
+        {t("budget.com.toLog", { amount: f.amount(toLog) })}
+      </span>
+    ),
+    extra > 0 && (
+      <span key="extra" className="text-good">
+        {t("budget.plan.extraPaid", { amount: f.amount(extra) })}
+      </span>
+    ),
+  ].filter(Boolean);
   return (
     // not "commitments": the dashboard, kept alive behind this page, has a card by that id
     <section id="plans" className="mt-5 scroll-mt-20 border-t border-line pt-4">
       <div className="mb-3 flex items-center gap-x-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
           <h3 className="text-[14.5px] font-semibold text-ink">{t("plans.c.title")}</h3>
-          {c.lines.length > 0 && (
-            <p className={cn("text-[12.5px]", toLog > 0 ? "text-gold-bright" : "text-ink-3")}>
-              {toLog > 0 ? t("budget.com.toLog", { amount: f.amount(toLog) }) : t("budget.com.month", { amount: f.amount(c.thisMonth) })}
-              {extra > 0 && <span className="text-good"> · {t("budget.plan.extraPaid", { amount: f.amount(extra) })}</span>}
-            </p>
-          )}
+          {c.lines.length > 0 && said.length > 0 && <p className="flex flex-wrap gap-x-3 whitespace-nowrap text-[12.5px] text-ink-3">{said}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {/* try one before taking it on */}
-          <Button size="sm" variant="ghost" onClick={() => edit(null, true)}>
-            <Calculator className="h-4 w-4" /> {t("plans.simulate")}
+          <Button size="sm" variant="ghost" onClick={() => edit(null, true)} aria-label={t("plans.simulate")}>
+            <Calculator className="h-4 w-4" /> <span className="max-[359px]:hidden">{t("plans.simulate")}</span>
           </Button>
           <Button size="sm" variant="outline" onClick={() => edit(null)} aria-label={t("plans.c.new")}>
             <Plus className="h-4 w-4" /> {t("budget.com.new")}
           </Button>
         </div>
       </div>
-      {c.lines.length === 0 ? (
-        <p className="text-sm text-ink-3">{t("plans.c.empty")}</p>
-      ) : (
-        <>
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-            {c.lines.map((line) => (
-              <Commitment
-                key={line.plan.id}
-                ds={ds}
-                line={line}
-                look={looks.get(line.plan.category)}
-                next={planAmountIn(line.plan, addMonths(month, 1), ds)}
-                lit={lit}
-                onLight={onLight}
-                onOpen={() => edit(line.plan)}
-              />
-            ))}
-          </ul>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line/70 pt-3 text-[12.5px] text-ink-3">
-            <p>
-              {c.owed > 0 && <span className="text-ink-2">{t("budget.com.owed", { amount: f.amount(c.owed) })}</span>}
-              {c.owed > 0 && c.frees.length > 0 && " · "}
-              {c.frees.length > 0 && `${t("plans.c.frees")} `}
-              {c.frees.slice(0, 3).map((x, i) => (
-                <span key={x.plan.id}>
-                  {i > 0 && ", "}
-                  <span className="tabular text-good">{t("plans.c.freesAmount", { amount: f.amount(x.amount) })}</span> {t("plans.c.freesWhen", { month: f.monthYear(x.month) })}
-                </span>
-              ))}
-            </p>
-            {c.frees.length > 0 && (
-              <GuardedLink href="/goals" className="inline-flex items-center gap-1 text-gold hover:underline">
-                {t("plans.c.toGoal")} <ArrowRight className="h-3.5 w-3.5" />
-              </GuardedLink>
-            )}
-          </div>
-        </>
-      )}
+      {c.lines.length === 0 ? <p className="text-sm text-ink-3">{t("plans.c.empty")}</p> : <CommitmentRoad ds={ds} c={c} lit={lit} onLight={onLight} onOpen={edit} />}
       {dialog}
     </section>
-  );
-}
-
-function Commitment({
-  ds,
-  line: { plan, standing, monthly },
-  look,
-  next,
-  lit,
-  onLight,
-  onOpen,
-}: { ds: Dataset; line: Commitments["lines"][number]; look?: Category; /** what it takes next month */ next: number; onOpen: () => void } & Lit) {
-  const { t, f } = useI18n();
-  const pay = usePayBills(ds);
-  const unpay = useUnpayBill(ds);
-  const color = look?.color ?? "#6b6a72";
-  const count = standing.schedule.length;
-  const months = commitmentMonths(plan, standing, ds);
-  const current = currentMonth();
-  const now = months.find((m) => m.month === current);
-  const skipped = useSkippedBills();
-  // the earliest one nobody logged (and that wasn't skipped): that's the one to do first
-  const missed = months.find((m) => m.state === "missed" && m.charge && !skipped.has(chargeKey(m.charge)));
-  const loan = plan.kind !== "installments";
-  // an extra every month starting next month, or a payment changing then
-  const changes = next > 0 && Math.abs(next - monthly) >= 1;
-  const press = (m: CommitmentMonth) => {
-    if (!m.charge) return;
-    if (m.charge.paid) unpay(m.charge);
-    else pay([m.charge], todayISO());
-  };
-  const said = !loan
-    ? t("budget.com.itself")
-    : missed
-      ? t("budget.rec.wasDue", { date: f.dateShort(missed.charge!.date) })
-      : now?.charge?.paid
-        ? t("budget.rec.paidOn", { date: f.dateShort(now.charge.paid.date) })
-        : now?.state === "due" && now.charge
-          ? t("budget.com.due", { date: f.dateShort(now.charge.date) })
-          : null;
-
-  return (
-    <li data-home={plan.id} className={cn("flex flex-col overflow-hidden rounded-[17px] border border-line transition-colors", lit === plan.id && "border-line-strong")} {...light({ onLight }, plan.id)}>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="group relative isolate flex min-h-[58px] shrink-0 items-center gap-3 overflow-hidden border-b border-line py-2 pl-3 pr-3.5 text-left outline-none transition-colors hover:bg-white/[0.04] focus-visible:bg-white/[0.06]"
-      >
-        <Ink color={color} limit={count} spent={standing.paid} />
-        <CategoryIcon icon={look?.icon ?? "Package"} color={color} size="sm" className="relative" />
-        <span className="relative min-w-0 flex-1">
-          <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-snug text-ink group-hover:text-gold-bright">{plan.name}</span>
-          <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-2">
-            {standing.paid === 0 && standing.start > current ? t("plans.c.starts", { month: f.monthShort(standing.start) }) : t("budget.com.paidOf", { paid: standing.paid, count })}
-          </span>
-        </span>
-        <span className="relative shrink-0 text-right">
-          <span className="tabular block text-sm font-semibold leading-snug text-ink">{f.money(monthly)}</span>
-          <span className="block text-xs leading-snug text-ink-3">{t("plans.c.until", { date: f.monthYear(standing.end) })}</span>
-        </span>
-      </button>
-      <ol className="grid grid-cols-6 px-2 pb-1 pt-3">
-        {months.map((m) => (
-          <Month key={m.month} m={m} color={color} current={m.month === current} loan={loan} onPress={() => press(m)} />
-        ))}
-      </ol>
-      <div className="mt-auto flex min-h-[46px] flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3.5 pb-2 pt-0.5 text-[12.5px]">
-        <p className={cn("min-w-0", missed ? "text-gold-bright" : "text-ink-3")}>
-          {said}
-          {changes && <span className="block text-ink-2">{t("plans.c.changes", { amount: f.amount(next), month: f.monthName(addMonths(current, 1)) })}</span>}
-        </p>
-        {missed && (
-          <Button size="sm" variant="primary" onClick={() => press(missed)}>
-            {t("budget.com.logMonth", { month: f.monthName(missed.month) })}
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-/** A month of a commitment: filled once it's paid, ringed in gold when it was missed. A loan's can be pressed. */
-function Month({ m, color, current, loan, onPress }: { m: CommitmentMonth; color: string; current: boolean; loan: boolean; onPress: () => void }) {
-  const { t, f } = useI18n();
-  const name = f.monthShort(m.month);
-  const justPaid = useJustPaid(m.charge);
-  if (m.state === "none")
-    return (
-      <li aria-hidden className="grid justify-items-center gap-1 text-[11.5px] text-ink-3/50">
-        <span className="grid h-[26px] w-[26px] place-items-center">
-          <span className="h-1 w-1 rounded-full bg-white/15" />
-        </span>
-        {name}
-      </li>
-    );
-  const made = m.state === "made";
-  const open = m.state === "missed" || m.state === "due";
-  // one made before Gelbien knew of the loan has no expense to take back
-  const pressable = loan && !!m.charge && (made ? !!m.charge.paid : open);
-  const label = t(made ? "budget.com.made" : m.state === "missed" ? "budget.com.missed" : "budget.com.ahead", { month: f.monthName(m.month) });
-  const face = (
-    <span
-      className={cn(
-        "grid h-[26px] w-[26px] place-items-center rounded-full",
-        !made && (m.state === "missed" ? "shadow-[inset_0_0_0_1.5px_var(--color-gold)] text-gold-bright" : "shadow-[inset_0_0_0_1.5px_#ffffff2b] text-ink-3"),
-        current && "outline-[1.5px] outline-offset-2 outline-ink/80",
-        pressable && "transition-[scale] duration-200 group-hover/month:scale-110 group-active/month:scale-95",
-        // too small for the stamp: it's pressed in
-        justPaid && "month-stamped",
-      )}
-      style={made ? { background: `color-mix(in srgb, ${color} 30%, var(--color-surface))`, color: `color-mix(in srgb, ${color} 70%, #fff)` } : undefined}
-    >
-      {(made || open) && <Check className="h-[13px] w-[13px]" />}
-    </span>
-  );
-  const className = cn("grid w-full justify-items-center gap-1 text-[11.5px]", current ? "text-ink" : "text-ink-3");
-  return (
-    <li>
-      {pressable ? (
-        <button
-          type="button"
-          onClick={onPress}
-          aria-label={label}
-          title={label}
-          className={cn(className, "group/month cursor-pointer rounded-lg py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-gold/60")}
-        >
-          {face}
-          {name}
-        </button>
-      ) : (
-        <span title={label} className={cn(className, "py-0.5")}>
-          {face}
-          <span>{name}</span>
-        </span>
-      )}
-    </li>
   );
 }

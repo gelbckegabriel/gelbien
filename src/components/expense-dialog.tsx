@@ -705,7 +705,7 @@ function ExpenseForm({
                   <Textarea value={form.notes} aria-label={t("form.notes")} placeholder={t("form.notesPh")} onChange={(e) => set({ notes: e.target.value })} maxLength={1000} />
                 </Detail>
                 <Detail wide={wide} show={canInstall && installments.on} title={t("plans.inst.toggle")}>
-                  <InstallmentsFields value={installments} onChange={setInstallments} amount={parseAmount(form.amount)} date={date} />
+                  <InstallmentsFields ds={ds} value={installments} onChange={setInstallments} amount={parseAmount(form.amount)} date={date} />
                 </Detail>
                 <Detail wide={wide} show={form.recurring || !!linkedPlan} title={t("form.recurring")}>
                   {linkedPlan ? (

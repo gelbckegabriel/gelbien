@@ -7,7 +7,6 @@ import { forwardRef, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { holdInPlace } from "@/lib/motion";
 import { cn, currentMonth } from "@/lib/utils";
-import { Collapse } from "./collapse";
 import { MonthGrid } from "./month-grid";
 
 // 16px text: iOS Safari zooms the page into any focused field smaller than that.
@@ -114,20 +113,21 @@ export function Segmented<T extends string>({
 }
 
 /** The switch itself: a track and its knob */
-function SwitchTrack({ checked }: { checked: boolean }) {
+function SwitchTrack({ checked, small }: { checked: boolean; small?: boolean }) {
   return (
-    <span className={cn("relative h-6 w-11 shrink-0 rounded-full border transition-colors", checked ? "border-gold/50 bg-gold/80" : "border-line-strong bg-surface-3")}>
+    <span className={cn("relative shrink-0 rounded-full border transition-colors", small ? "h-[18px] w-[31px]" : "h-6 w-11", checked ? "border-gold/50 bg-gold/80" : "border-line-strong bg-surface-3")}>
       <motion.span
         layout
-        className={cn("absolute top-0.5 h-[18px] w-[18px] rounded-full shadow", checked ? "bg-[#1b1406]" : "bg-ink-2")}
-        style={{ left: checked ? 22 : 2 }}
+        className={cn("absolute top-0.5 rounded-full shadow", small ? "h-3 w-3" : "h-[18px] w-[18px]", checked ? "bg-[#1b1406]" : "bg-ink-2")}
+        style={{ left: !checked ? 2 : small ? 15 : 22 }}
         transition={{ type: "spring", stiffness: 600, damping: 35 }}
       />
     </span>
   );
 }
 
-export function Switch({ checked, onChange, label, id }: { checked: boolean; onChange: (v: boolean) => void; label?: React.ReactNode; id?: string }) {
+/** `small`: beside something, its label first */
+export function Switch({ checked, onChange, label, id, small, title }: { checked: boolean; onChange: (v: boolean) => void; label?: React.ReactNode; id?: string; small?: boolean; title?: string }) {
   return (
     <button
       id={id}
@@ -138,10 +138,12 @@ export function Switch({ checked, onChange, label, id }: { checked: boolean; onC
         holdInPlace(e.currentTarget);
         onChange(!checked);
       }}
-      className="group inline-flex items-center gap-3 text-sm text-ink-2"
+      title={title}
+      className={cn("group inline-flex items-center text-ink-2", small ? "relative gap-2 rounded-md text-[13px] outline-none after:absolute after:-inset-x-2 after:-inset-y-3 focus-visible:ring-2 focus-visible:ring-gold/60" : "gap-3 text-sm")}
     >
-      <SwitchTrack checked={checked} />
+      {!small && <SwitchTrack checked={checked} />}
       {label && <span className="group-hover:text-ink">{label}</span>}
+      {small && <SwitchTrack checked={checked} small />}
     </button>
   );
 }
@@ -182,59 +184,6 @@ export function ChoiceCards<T extends string>({
           </button>
         );
       })}
-    </div>
-  );
-}
-
-/**
- * A setting as a card: an icon, what it does in a line, and the switch — the whole card toggles it.
- * `children` show under it while it's on (what turning it on will do, say).
- */
-export function ToggleCard({
-  checked,
-  onChange,
-  icon,
-  title,
-  description,
-  children,
-  className,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  icon?: React.ReactNode;
-  title: React.ReactNode;
-  description?: React.ReactNode;
-  children?: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn("rounded-2xl border transition-colors", checked ? "border-gold/30 bg-gold-soft/40" : "border-line bg-surface-2/40", className)}>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={(e) => {
-          holdInPlace(e.currentTarget);
-          onChange(!checked);
-        }}
-        className="flex w-full items-center gap-3 p-3.5 text-left"
-      >
-        {icon && (
-          <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors [&>svg]:h-4 [&>svg]:w-4", checked ? "bg-gold/15 text-gold" : "bg-white/5 text-ink-3")}>
-            {icon}
-          </span>
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-ink">{title}</span>
-          {description && <span className="mt-0.5 block text-xs leading-relaxed text-ink-3">{description}</span>}
-        </span>
-        <SwitchTrack checked={checked} />
-      </button>
-      {children && (
-        <Collapse show={checked}>
-          <div className="px-3.5 pb-3.5">{children}</div>
-        </Collapse>
-      )}
     </div>
   );
 }

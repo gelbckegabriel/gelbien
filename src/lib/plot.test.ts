@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coursePoints, monthTicks, niceStep, niceTicks, thin } from "./plot";
+import { coursePoints, monthTicks, niceStep, niceTicks, stepsDown, thin } from "./plot";
 
 describe("niceStep", () => {
   it("is round and leaves at most that many parts", () => {
@@ -55,5 +55,14 @@ describe("thin", () => {
     expect(t).toHaveLength(100);
     expect([t[0], t.at(-1)]).toEqual([0, 599]);
     expect(thin([1, 2], 100)).toEqual([1, 2]);
+  });
+});
+
+describe("stepsDown", () => {
+  it("goes from the total to nothing, to the cent", () => {
+    expect(stepsDown([99.92, 99.92, 99.88])).toEqual([299.72, 199.8, 99.88, 0]);
+    // cents that don't add up in floating point
+    expect(stepsDown(Array(12).fill(0.1)).at(-1)).toBe(0);
+    expect(stepsDown([])).toEqual([0]);
   });
 });
