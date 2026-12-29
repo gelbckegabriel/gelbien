@@ -119,7 +119,7 @@ describe("paid bills", () => {
   it("doesn't take from the last one a subcategory or a payment method that's gone, or another category's", () => {
     const gym = sub({ id: "g", name: "Gym", category: "Health", payment: "" });
     const last = (category: string) => ({ transactions: [tx({ billId: "g", category, subcategory: "Fitness", payment: "Old card" })], settings: defaultSettings("en") });
-    const health = (subcategories: string[]) => ({ categories: [{ name: "Health", color: "", icon: "", order: 0, subcategories, archived: false }] });
+    const health = (subcategories: string[]) => ({ categories: [{ name: "Health", color: "", icon: "", order: 0, subcategories, archived: false, formerly: [], subsFormerly: {} }] });
     const logged = (from: Parameters<typeof billTransaction>[1]) => billTransaction({ sub: gym, date: "2026-10-01" }, from);
     expect(logged({ ...last("Health"), ...health(["Fitness"]) }).subcategory).toBe("Fitness");
     expect(logged({ ...last("Health"), ...health(["Dentist"]) }).subcategory).toBe("");

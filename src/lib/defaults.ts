@@ -322,6 +322,8 @@ export function defaultCategories(locale: Locale): Category[] {
     order,
     subcategories: tpl.subs.map((s) => s[i]),
     archived: false,
+    formerly: [],
+    subsFormerly: {},
   }));
 }
 
@@ -460,13 +462,20 @@ export function withPriorities(subs: LegacySubscription[], transactions: Pick<Tr
   });
 }
 
+/** The biggest receipt Drive gets: Vercel takes 4.5 MB a request. (Photos are made smaller first; a PDF goes as it is.) */
+export const MOST_RECEIPT_BYTES = 4 * 1024 * 1024;
+
+/** What amounts are in until another is picked */
+export const CURRENCY = "CAD";
+
 export function defaultSettings(locale: Locale): Settings {
   return {
-    currency: "CAD",
+    currency: CURRENCY,
     locale,
     reserve: 0,
     paymentMethods: PAYMENT_TEMPLATES.map((p) => p.names[IDX[locale]]),
     paymentStyles: {},
+    formerPayments: {},
     warnAt: 0.85,
     checkInDay: 1,
     tourSeen: 0,

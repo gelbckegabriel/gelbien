@@ -1451,6 +1451,7 @@ const pt: Messages = {
   "err.kept": "Suas edições continuam aqui para você tentar de novo.",
   "err.review": "Revisar",
   "err.receipt": "Não foi possível enviar o recibo, então o gasto foi salvo sem ele.",
+  "err.receipt.tooBig": "Ele tem mais de 4 MB, o máximo que o Gelbien consegue enviar ao seu Drive. Você pode colocá-lo lá por conta própria.",
   "err.why.network": "Não foi possível conectar ao servidor — verifique sua internet.",
   "err.why.storage": "Seu armazenamento do Google está cheio, então o Google não deixa o Gelbien salvar alterações na sua planilha. Libere espaço em one.google.com/storage e tente de novo.",
   "err.why.rateLimit": "O Google está recebendo pedidos demais do Gelbien agora. Isso se resolve em até um minuto.",

@@ -47,7 +47,7 @@ function savedFor(ds: Dataset, month: string) {
 function plannedCategories(ds: Dataset, month: string): Category[] {
   const named = new Set([...Object.keys(effectiveBudget(ds.budgets, month).lines), ...Object.keys(monthLimits(ds, month).given)]);
   const gone = [...named].filter((name) => !ds.categories.some((c) => c.name === name));
-  return [...ds.categories, ...gone.map((name, i) => ({ name, color: OTHER_COLOR, icon: "Package", order: ds.categories.length + i, subcategories: [], archived: true }))];
+  return [...ds.categories, ...gone.map((name, i) => ({ name, color: OTHER_COLOR, icon: "Package", order: ds.categories.length + i, subcategories: [], archived: true, formerly: [], subsFormerly: {} }))];
 }
 
 function draftFor(ds: Dataset, month: string): Draft {

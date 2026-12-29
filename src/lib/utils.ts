@@ -82,8 +82,9 @@ export function lastDayOf(month: string): string {
   return `${month}-${pad(daysInMonth(month))}`;
 }
 
+/** A day there is: Date.parse would take 30 February for 2 March */
 export function isValidISODate(s: string): boolean {
-  return ISO_DATE.test(s) && !Number.isNaN(Date.parse(s));
+  return ISO_DATE.test(s) && dateFromText(s) === s;
 }
 
 /**
@@ -161,6 +162,9 @@ export function addTo<K>(totals: Map<K, number>, key: K, n: number): void {
 export function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
+
+/** A currency's code ("cad" → "CAD"); "" for anything else, "R$" included. Formatting an amount with one that isn't throws. */
+export const currencyCode = (v: unknown): string => (typeof v === "string" && /^[a-z]{3}$/i.test(v.trim()) ? v.trim().toUpperCase() : "");
 
 // ---------- text and order ----------
 

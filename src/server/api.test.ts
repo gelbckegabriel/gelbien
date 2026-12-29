@@ -175,6 +175,43 @@ describe("years of expenses", () => {
     expect(((await (await read()).json()) as Dataset).transactions).toHaveLength(6_000);
   });
 
+  it("get the rows they need: a tab is only as long as it is, and nothing can be written past its end", async () => {
+    await signIn();
+    const tab = () => [...google.books.values()][0].get("Transactions")!;
+    expect(tab().rowCount).toBe(1000);
+    expect((await send(many)).status).toBe(200);
+    expect(tab().rowCount).toBe(6_001);
+    // again, over the same rows: no more of them
+    expect((await send(many)).status).toBe(200);
+    expect(tab().rowCount).toBe(6_001);
+
+    // the empty rows of another one were deleted by hand
+    const goals = [...google.books.values()][0].get("Goals")!;
+    goals.rowCount = goals.rows.length;
+    const more = { ...data, goals: [...data.goals, { ...data.goals[0], id: "one_more" }] };
+    expect((await send({ op: "replaceAll", data: more })).status).toBe(200);
+    expect(((await (await read()).json()) as Dataset).goals).toHaveLength(more.goals.length);
+  });
+
+  it("go into a new spreadsheet too, when the old one is gone", async () => {
+    await signIn();
+    google.trashEverything();
+    const res = await recoverSheet(new Request(`${ORIGIN}/api/sheet`, { method: "POST", headers: { "x-gelbien": "1", "x-gelbien-user": "u1" }, body: JSON.stringify({ do: "new", locale: "en", data: many.data }) }));
+    expect(res.status).toBe(200);
+    expect(((await (await read()).json()) as Dataset).transactions).toHaveLength(6_000);
+  });
+
+  it("stay as they were when Google fails on the way", async () => {
+    await signIn();
+    await send({ op: "replaceAll", data });
+    const before = JSON.stringify([...google.books.values()][0].get("Transactions")!.rows);
+    google.answerWith((method, url) => (method === "POST" && url.includes("values:batchUpdate") ? answer({ error: { message: "down" } }, 503) : null));
+    expect((await send(many)).status).toBe(502);
+    google.answerWith(null);
+    expect(JSON.stringify([...google.books.values()][0].get("Transactions")!.rows)).toBe(before);
+    expect((await send(many)).status).toBe(200);
+  });
+
   it("a small one goes as it is, and one that unzips into too much is turned away", async () => {
     expect((await jsonRequest({ op: "deleteGoal", id: "g" })).body).toBe('{"op":"deleteGoal","id":"g"}');
     expect(await gunzip(gzip("x".repeat(5_000)), 4_000)).toBeNull();
@@ -225,6 +262,250 @@ describe("renames that meet", () => {
       expect(used(now, of)).toMatchObject(expected);
       expect(used(applyMutationToDataset(now, m), of)).toEqual(used(now, of));
     }
+  });
+});
+
+describe("a device that hasn't heard of a rename", () => {
+  /** What it still has on its screen */
+  const old = everything();
+  const { meta, ...data } = old;
+  void meta;
+  const content = ({ meta, ...rest }: Dataset) => (void meta, rest);
+  const now = async () => (await (await read()).json()) as Dataset;
+  const known = (ds: Dataset) => ds.categories.map(({ name, subcategories }) => ({ name, subcategories }));
+  const byId = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id)!;
+
+  const was = old.categories.find((c) => c.name === "Groceries")!;
+  const [sub] = was.subcategories;
+  const [card] = old.settings.paymentMethods;
+  const tx = { ...old.transactions[0], id: "late", createdAt: "2026-12-21T20:00:00.000Z", category: was.name, subcategory: sub, payment: card, group: "", billId: "" };
+
+  /** Sends it, and checks that the sheet says what the app would, also when it's sent again */
+  const change = async (m: Mutation): Promise<Dataset> => {
+    const before = await now();
+    expect((await send(m)).status).toBe(200);
+    const after = await now();
+    expect(content(after)).toEqual(content(applyMutationToDataset(before, m)));
+    expect((await send(m)).status).toBe(200);
+    expect(content(await now())).toEqual(content(after));
+    return after;
+  };
+  const rename = (ds: Dataset, from: string, to: string, subs: Record<string, string> = {}): Mutation => ({
+    op: "saveCategories",
+    categories: ds.categories.map((c) => (c.name === from ? { ...c, name: to, subcategories: c.subcategories.map((s) => subs[s] ?? s) } : c)),
+    renames: from === to ? [] : [{ from, to }],
+    subRenames: Object.entries(subs).map(([s, name]) => ({ category: from, from: s, to: name })),
+    known: known(ds),
+  });
+  const renamePayment = (ds: Dataset, from: string, to: string): Mutation => ({
+    op: "saveSettings",
+    settings: { ...ds.settings, paymentMethods: ds.settings.paymentMethods.map((p) => (p === from ? to : p)) },
+    paymentRenames: [{ from, to }],
+  });
+
+  beforeEach(async () => {
+    await signIn();
+    await send({ op: "replaceAll", data });
+    await change(rename(await now(), was.name, "Food", { [sub]: "Shop" }));
+    await change(renamePayment(await now(), card, "Mastercard"));
+  });
+
+  it("whatever it saves goes under the new names", async () => {
+    let ds = await change({ op: "addTransaction", tx });
+    expect(byId(ds.transactions, "late")).toMatchObject({ category: "Food", subcategory: "Shop", payment: "Mastercard" });
+    ds = await change({ op: "updateTransaction", tx: { ...tx, amount: 3 } });
+    expect(byId(ds.transactions, "late")).toMatchObject({ category: "Food", amount: 3 });
+    ds = await change({ op: "upsertSubscription", sub: { ...old.subscriptions[0], id: "sub_late", category: was.name, subcategory: sub, payment: card } });
+    expect(byId(ds.subscriptions, "sub_late")).toMatchObject({ category: "Food", subcategory: "Shop", payment: "Mastercard" });
+    ds = await change({ op: "upsertPlan", plan: { ...old.plans[0], id: "plan_late", category: was.name, subcategory: sub, payment: card } });
+    expect(byId(ds.plans, "plan_late")).toMatchObject({ category: "Food", subcategory: "Shop", payment: "Mastercard" });
+    ds = await change({ op: "upsertMoneyIn", entry: { ...old.moneyIn[0], id: "in_late", createdAt: "2026-12-21T20:00:00.000Z", amount: 50, goes: [{ category: was.name, amount: 50 }] } });
+    expect(byId(ds.moneyIn, "in_late").goes).toEqual([{ category: "Food", amount: 50 }]);
+    ds = await change({ op: "saveBudget", month: "2027-01", lines: [{ month: "2027-01", category: was.name, amount: 640 }], income: null });
+    expect(ds.budgets.filter((b) => b.month === "2027-01")).toEqual([{ month: "2027-01", category: "Food", amount: 640 }]);
+    expect(JSON.stringify(ds.transactions)).not.toContain(`"category":"${was.name}"`);
+  });
+
+  it("also after a second rename, and one back to the first name", async () => {
+    await change(rename(await now(), "Food", "Meals", { Shop: "Store" }));
+    expect(byId((await change({ op: "addTransaction", tx })).transactions, "late")).toMatchObject({ category: "Meals", subcategory: "Store" });
+    await change(rename(await now(), "Meals", was.name, { Store: sub }));
+    const ds = await change({ op: "addTransaction", tx: { ...tx, id: "late2", createdAt: "2026-12-21T20:01:00.000Z", category: "Food", subcategory: "Shop" } });
+    expect(byId(ds.transactions, "late2")).toMatchObject({ category: was.name, subcategory: sub });
+    expect(byId(ds.transactions, "late")).toMatchObject({ category: was.name, subcategory: sub });
+  });
+
+  it("changing something in its own list of categories doesn't bring the old names back, or drop what was added", async () => {
+    let ds = await now();
+    const pets = { ...was, name: "Pets", subcategories: ["Vet"], order: 99, formerly: [], subsFormerly: {} };
+    await change({ op: "saveCategories", categories: [...ds.categories.map((c) => (c.name === "Food" ? { ...c, subcategories: [...c.subcategories, "Market"] } : c)), pets], renames: [], known: known(ds) });
+
+    const color = "#123456";
+    ds = await change({ op: "saveCategories", categories: old.categories.map((c) => (c.name === was.name ? { ...c, color } : c)), renames: [], known: known(old) });
+    const food = ds.categories.find((c) => c.name === "Food")!;
+    expect(food).toMatchObject({ color, formerly: [was.name], subsFormerly: { [sub]: "Shop" } });
+    expect(food.subcategories).toEqual(["Shop", ...was.subcategories.slice(1), "Market"]);
+    expect(ds.categories.map((c) => c.name)).toEqual([...old.categories.map((c) => (c.name === was.name ? "Food" : c.name)), "Pets"]);
+    expect(ds.transactions.filter((t) => t.category === "Food")).toHaveLength(old.transactions.filter((t) => t.category === was.name).length);
+  });
+
+  it("two names swapped, or one passed on, end up the same when they're sent twice", async () => {
+    let ds = await now();
+    const [a, b] = [ds.categories[0], ds.categories[1]].map((c) => c.name);
+    const count = (from: Dataset, name: string) => from.transactions.filter((t) => t.category === name).length;
+    const to = (names: Record<string, string>): Mutation => ({
+      op: "saveCategories",
+      categories: ds.categories.map((c) => ({ ...c, name: names[c.name] ?? c.name })),
+      renames: Object.entries(names).map(([from, name]) => ({ from, to: name })),
+      known: known(ds),
+    });
+    const before = [count(ds, a), count(ds, b)];
+    ds = await change(to({ [a]: b, [b]: a }));
+    expect([count(ds, b), count(ds, a)]).toEqual(before);
+    ds = await change(to({ [a]: "Third", [b]: a }));
+    expect([count(ds, a), count(ds, "Third")]).toEqual(before);
+  });
+
+  it("a rename of its own wins, and two renamed to the same name are one", async () => {
+    let ds = await change(rename(old, was.name, "Supermarket"));
+    expect(ds.categories.find((c) => c.name === "Supermarket")).toMatchObject({ formerly: [was.name, "Food"] });
+    expect(ds.categories.some((c) => ["Food", was.name].includes(c.name))).toBe(false);
+    const other = old.categories.find((c) => c.name !== was.name && old.transactions.some((t) => t.category === c.name))!;
+    ds = await change(rename(old, other.name, "Supermarket"));
+    expect(ds.categories.filter((c) => c.name === "Supermarket")).toHaveLength(1);
+    expect(ds.transactions.filter((t) => t.category === "Supermarket")).toHaveLength(old.transactions.filter((t) => [was.name, other.name].includes(t.category)).length);
+  });
+
+  it("a new category with the old name doesn't take the expenses that came in with it", async () => {
+    await change({ op: "addTransaction", tx });
+    let ds = await now();
+    const again = { ...was, subcategories: [sub], order: 99, formerly: [], subsFormerly: {} };
+    ds = await change({ op: "saveCategories", categories: [...ds.categories, again], renames: [], known: known(ds) });
+    expect(byId(ds.transactions, "late")).toMatchObject({ category: "Food", subcategory: "Shop" });
+    // from now on the name is the new one's
+    ds = await change({ op: "addTransaction", tx: { ...tx, id: "newer", createdAt: "2026-12-21T20:01:00.000Z" } });
+    expect(byId(ds.transactions, "newer")).toMatchObject({ category: was.name, subcategory: sub });
+  });
+
+  it("another setting changed there doesn't bring the old payment method back, and one added again on purpose stays", async () => {
+    await change({ op: "addTransaction", tx });
+    let ds = await change({ op: "saveSettings", settings: { ...old.settings, warnAt: 0.6 } });
+    expect(ds.settings).toMatchObject({ warnAt: 0.6, formerPayments: { [card]: "Mastercard" } });
+    expect(ds.settings.paymentMethods).toEqual(["Mastercard", ...old.settings.paymentMethods.slice(1)]);
+
+    ds = await change({ op: "saveSettings", settings: { ...ds.settings, paymentMethods: [...ds.settings.paymentMethods, card] } });
+    expect(ds.settings.paymentMethods).toEqual(["Mastercard", ...old.settings.paymentMethods.slice(1), card]);
+    expect(ds.settings.formerPayments).toEqual({});
+    expect(byId(ds.transactions, "late").payment).toBe("Mastercard");
+  });
+
+  it("what waited since before the app knew any of this still goes in", async () => {
+    const { formerPayments, ...settings } = old.settings;
+    void formerPayments;
+    const before = await now();
+    const m = { op: "saveSettings", settings: { ...settings, checkInDay: 9 } } as Mutation;
+    expect(applyMutationToDataset(before, m).settings).toMatchObject({ checkInDay: 9, paymentMethods: before.settings.paymentMethods });
+    expect((await send(m)).status).toBe(200);
+    expect((await now()).settings).toEqual(applyMutationToDataset(before, m).settings);
+  });
+});
+
+describe("a sheet with things typed in it", () => {
+  it("a month's limits typed there are replaced when that month's are saved, not added to", async () => {
+    await signIn();
+    const tab = [...google.books.values()][0].get("Budgets")!;
+    // "2027-01": Google keeps it as a day
+    tab.rows.push([46388, "Groceries", 500]);
+    const limits = async () => ((await (await read()).json()) as Dataset).budgets.filter((b) => b.month === "2027-01");
+    expect(await limits()).toEqual([{ month: "2027-01", category: "Groceries", amount: 500 }]);
+    const lines = [{ month: "2027-01", category: "Groceries", amount: 640 }];
+    expect((await send({ op: "saveBudget", month: "2027-01", lines, income: null })).status).toBe(200);
+    expect(await limits()).toEqual(lines);
+  });
+
+  it("an expense with a long text, or a sheet with an odd currency, can still be changed", async () => {
+    await signIn();
+    const ds = everything();
+    await send({ op: "replaceAll", data: ds });
+    const book = [...google.books.values()][0];
+    const row = book.get("Transactions")!.rows.find((r) => r[0] === ds.transactions[0].id)!;
+    row[4] = "said at length ".repeat(100);
+    book.get("Settings")!.rows.find((r) => r[0] === "currency")![1] = "R$";
+    const now = (await (await read()).json()) as Dataset;
+    expect(now.settings.currency).toBe("CAD");
+    const tx = now.transactions.find((t) => t.id === ds.transactions[0].id)!;
+    expect((await send({ op: "updateTransaction", tx: { ...tx, amount: 7 } })).status).toBe(200);
+    expect((await send({ op: "saveSettings", settings: { ...now.settings, warnAt: 0.7 } })).status).toBe(200);
+  });
+});
+
+describe("several changes at once", () => {
+  const some = everything().transactions.slice(0, 30).map((t, i) => ({ ...t, id: `r${i}`, description: `row ${i}`, group: "", billId: "" }));
+  const edit = (i: number): Mutation => ({ op: "updateTransaction", tx: { ...some[i], description: `changed ${i}` } });
+  const now = async () => new Map(((await (await read()).json()) as Dataset).transactions.map((t) => [t.id, t.description]));
+  /** Requests to Google that write, which it counts by the minute */
+  let writes = 0;
+
+  beforeEach(async () => {
+    await signIn();
+    await send({ op: "replaceAll", data: { ...everything(), transactions: some } });
+    writes = 0;
+    const real = google.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") !== "GET") writes++;
+      return real(url, init);
+    });
+  });
+
+  it("go in order, for hardly more writes than there are of them", async () => {
+    const res = await send({ changes: [...Array.from({ length: 20 }, (_, i) => edit(i)), { op: "deleteTransaction", id: "r3" }, { op: "addTransaction", tx: { ...some[0], id: "new", description: "new" } }] });
+    expect(await res.json()).toMatchObject({ ok: true, done: 22 });
+    expect(writes).toBe(24);
+    const rows = await now();
+    expect(rows.size).toBe(30);
+    expect([rows.get("r0"), rows.get("r19"), rows.get("r20"), rows.get("r3"), rows.get("new")]).toEqual(["changed 0", "changed 19", "row 20", undefined, "new"]);
+    expect([...google.named.values()].flat()).toEqual([]);
+  });
+
+  it("say how many are in when one fails, or isn't a change at all", async () => {
+    let puts = 0;
+    google.answerWith((method) => (method === "PUT" && ++puts > 2 ? answer({ error: { message: "slow down" } }, 429) : null));
+    const busy = await send({ changes: [0, 1, 2, 3].map(edit) });
+    expect([busy.status, await busy.json()]).toMatchObject([429, { code: "rateLimit", done: 2 }]);
+    google.answerWith(null);
+    const bad = await send({ changes: [edit(2), { op: "nothing" }, edit(3)] });
+    expect([bad.status, await bad.json()]).toMatchObject([400, { code: "invalid", done: 1 }]);
+    const rows = await now();
+    expect([0, 1, 2, 3].map((i) => rows.get(`r${i}`))).toEqual(["changed 0", "changed 1", "changed 2", "row 3"]);
+  });
+
+  it("goes on from where it was when the login had to be renewed on the way", async () => {
+    let puts = 0;
+    google.answerWith((method) => (method === "PUT" && ++puts === 3 ? answer({ error: { message: "expired" } }, 401) : null));
+    expect(await (await send({ changes: [0, 1, 2, 3].map(edit) })).json()).toMatchObject({ ok: true, done: 4 });
+    expect(puts).toBe(5);
+    expect([...(await now()).values()].filter((d) => d.startsWith("changed"))).toHaveLength(4);
+  });
+
+  it("leaves the last ones for another time when Google is slow", async () => {
+    const clock = vi.spyOn(Date, "now");
+    const real = google.fetch;
+    let ahead = 0;
+    const started = performance.timeOrigin + performance.now();
+    clock.mockImplementation(() => Math.round(started) + ahead);
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") ahead += 4_000;
+      return real(url, init);
+    });
+    expect(await (await send({ changes: [0, 1, 2, 3, 4].map(edit) })).json()).toMatchObject({ ok: true, done: 3 });
+    clock.mockRestore();
+    expect((await now()).get("r3")).toBe("row 3");
+  });
+
+  it("a page left open from another account is told so, and shown nothing", async () => {
+    const as = (user: string) => readData(new Request(`${ORIGIN}/api/data?locale=en`, { headers: { "x-gelbien": "1", "x-gelbien-user": user } }));
+    expect(await status(await as("someone-else"))).toEqual([409, "user"]);
+    expect((await as("u1")).status).toBe(200);
   });
 });
 

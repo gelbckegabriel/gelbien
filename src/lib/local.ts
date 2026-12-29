@@ -19,6 +19,14 @@ export function readLocalJson<T>(key: string): T | null {
   }
 }
 
+export function removeLocal(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* nothing was kept either */
+  }
+}
+
 /** Text is saved as it is, anything else as JSON */
 export function writeLocal(key: string, value: unknown): void {
   try {

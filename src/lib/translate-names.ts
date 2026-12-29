@@ -158,7 +158,7 @@ export function categoryRenames(rows: NameRow[], current: Category[]): Extract<M
   const subRenames = current.flatMap((c) => c.subcategories.map((s) => ({ category: c.name, from: s, to: nameOf(c.name, s) }))).filter((r) => r.from !== r.to);
   if (!renames.length && !subRenames.length) return null;
   const categories = current.map((c) => ({ ...c, name: nameOf(c.name), subcategories: c.subcategories.map((s) => nameOf(c.name, s)) }));
-  return { op: "saveCategories", categories, renames, subRenames };
+  return { op: "saveCategories", categories, renames, subRenames, known: current.map(({ name, subcategories }) => ({ name, subcategories })) };
 }
 
 /** The same for the payment methods, in the settings as they are now */

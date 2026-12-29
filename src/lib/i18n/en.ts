@@ -1449,6 +1449,7 @@ const en = {
   "err.kept": "Your edits are still here so you can try again.",
   "err.review": "Review",
   "err.receipt": "The receipt couldn't be uploaded, so the expense was saved without it.",
+  "err.receipt.tooBig": "It's over 4 MB, the most Gelbien can send to your Drive. You can add it there yourself.",
   "err.why.network": "Couldn't reach the server — check your internet connection.",
   "err.why.storage": "Your Google storage is full, so Google won't let Gelbien save changes to your spreadsheet. Free up space at one.google.com/storage, then try again.",
   "err.why.rateLimit": "Google is getting too many requests from Gelbien right now. It clears up within a minute.",

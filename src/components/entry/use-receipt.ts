@@ -6,6 +6,7 @@ import { parseReceipt, type ReceiptResult } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
 import { aiErrorReason } from "@/lib/ai/errors";
 import { errorReason } from "@/lib/data/errors";
+import { MOST_RECEIPT_BYTES } from "@/lib/defaults";
 import { useMode } from "@/lib/data/hooks";
 import { uploadReceiptFile } from "@/lib/data/sources";
 import { prepareReceipt, type PreparedReceipt } from "@/lib/files";
@@ -113,6 +114,10 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
       if (!receipt) return null;
       writeLocal(KEEP_KEY, keep ? "1" : "0");
       if (!canKeep || !keep) return null;
+      if (receipt.blob.size > MOST_RECEIPT_BYTES) {
+        toast.error(t("err.receipt"), { description: t("err.receipt.tooBig") });
+        return null;
+      }
       const id = "receipt-upload";
       toast.loading(t("form.receipt.uploading"), { id });
       try {

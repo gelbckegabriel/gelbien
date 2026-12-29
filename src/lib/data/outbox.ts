@@ -1,7 +1,7 @@
 /**
  * Changes on their way to the sheet. Each one is written down in this browser before it's sent and crossed
  * out once the server has confirmed it, so nothing typed without a signal is lost: not when the app is
- * closed, not when the login has expired. They go one at a time, in the order they were made.
+ * closed, not when the login has expired. They go in the order they were made, the ones that waited several at a time.
  *
  * What was refused (as opposed to not reaching anyone) goes back to the form that sent it, as long as it's
  * still there to take it (see useMutate). Everything here works on plain data, so it's unit-tested.
@@ -30,7 +30,8 @@ export interface Sent {
 
 interface Deps {
   storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
-  send: (m: Mutation, user: string) => Promise<{ syncedAt: string }>;
+  /** these, in order. `done`: how many of them are in; an ApiError says it too */
+  send: (ms: Mutation[], user: string) => Promise<{ syncedAt: string; done: number }>;
   /** runs one at a time across this browser's tabs: they share the list */
   alone: <T>(fn: () => Promise<T>) => Promise<T>;
   /** how many are waiting after a try that failed (0: none), and why it did, when that's news */
@@ -48,6 +49,26 @@ export function canWait(err: unknown): boolean {
 
 /** It isn't a change the server could ever take. Anything else can still be put right (room made in Drive, a tab's name put back), so it's worth keeping. */
 const neverAccepted = (err: unknown): boolean => err instanceof ApiError && (err.code === "invalid" || err.status === 413);
+
+/** The most to send at once: each is a write of the sixty Google gives a person each minute, and Vercel takes 4.5 MB */
+const MOST = 25;
+const MOST_CHARS = 200_000;
+
+/** Renames can't be made twice (see renames.ts): one goes alone, so that sending it again never comes after what followed it */
+const isRename = (m: Mutation): boolean =>
+  (m.op === "saveCategories" && (m.renames.length > 0 || !!m.subRenames?.length)) || (m.op === "saveSettings" && !!m.paymentRenames?.length);
+
+/** The next ones to send, from the oldest */
+function nextOf(list: Held[]): Mutation[] {
+  const out: Mutation[] = [];
+  let chars = 0;
+  for (const m of list.flatMap((h) => h.ms)) {
+    chars += JSON.stringify(m).length;
+    if (out.length && (out.length === MOST || chars > MOST_CHARS || isRename(m) || isRename(out[0]))) break;
+    out.push(m);
+  }
+  return out;
+}
 
 export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }: Deps) {
   /** forms in this tab still waiting to hear about theirs */
@@ -91,22 +112,43 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
     for (const id of [...waiting.keys()]) settle(id)?.resolve({ kept: true });
   };
 
-  /** Sends the oldest change (or the next part of it). */
+  /** Takes the first `done` changes sent off the list, and tells the forms of the ones that are all in */
+  function crossOut(list: Held[], done: number, res: Sent) {
+    let left = done;
+    const rest = new Map<string, Mutation[]>();
+    for (const h of list) {
+      if (!left) break;
+      const n = Math.min(left, h.ms.length);
+      rest.set(h.id, h.ms.slice(n));
+      left -= n;
+    }
+    confirmed += done;
+    write(
+      read().flatMap((h) => {
+        const ms = rest.get(h.id) ?? h.ms;
+        return ms.length ? [{ ...h, ms }] : [];
+      }),
+    );
+    for (const [id, ms] of rest) if (!ms.length) settle(id)?.resolve(res);
+  }
+
+  /** Sends the oldest changes, as many as go together. */
   async function step(user: string): Promise<"more" | "done" | "stopped"> {
     const list = pending(user);
     // sent from another tab
     for (const id of [...waiting.keys()]) if (!list.some((h) => h.id === id)) settle(id)?.resolve({});
-    const head = list[0];
-    if (!head) return "done";
+    if (!list.length) return "done";
     try {
-      const res = await send(head.ms[0], user);
-      confirmed++;
-      const rest = head.ms.slice(1);
-      write(read().flatMap((h) => (h.id !== head.id ? [h] : rest.length ? [{ ...h, ms: rest }] : [])));
-      if (!rest.length) settle(head.id)?.resolve(res);
+      const { done, ...res } = await send(nextOf(list), user);
+      crossOut(list, done, res);
       if (late) onHeld(pending(user).length);
       return "more";
     } catch (err) {
+      if (err instanceof ApiError && err.done) crossOut(list, err.done, {});
+      // the one that didn't go
+      const left = pending(user);
+      const head = left[0];
+      if (!head) return "more";
       const form = waiting.get(head.id);
       const refused = form ? !canWait(err) : neverAccepted(err);
       if (refused) {
@@ -122,7 +164,7 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
         return "more";
       }
       late = Math.max(late, list.length);
-      onHeld(list.length, err);
+      onHeld(left.length, err);
       tellAllKept();
       return "stopped";
     }
@@ -169,7 +211,7 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
       // after everything made before it, or not at all
       if (pending(user).length) throw new TypeError("offline");
       let res: Sent = {};
-      for (const m of ms) res = await send(m, user);
+      for (const m of ms) res = { syncedAt: (await send([m], user)).syncedAt };
       confirmed++;
       return res;
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultCategories, defaultSettings } from "./defaults";
 import {
   colLetter,
+  columnOf,
   wholeTab,
   datasetFromRanges,
   datasetToRanges,
@@ -12,9 +13,16 @@ import {
   subscriptionToRow,
   TAB_KEYS,
   TABS,
+  type Cell,
+  type TabKey,
 } from "./sheet-schema";
+import { buildDemoDataset } from "./demo";
+import { goalPlanFor } from "./goals";
+import { makeFormatters } from "./i18n";
+import { planStanding } from "./plans";
 import type { Dataset } from "./types";
-import { amountText, dateFromText, localDay, parseAmount, parseRate } from "./utils";
+import { amountText, dateFromText, isValidISODate, localDay, parseAmount, parseRate } from "./utils";
+import { datasetSchema } from "./validation";
 
 describe("sheet schema", () => {
   it("builds A1 ranges", () => {
@@ -169,5 +177,61 @@ describe("sheet schema", () => {
     const evening = new Date(2026, 11, 29, 21, 30);
     expect(localDay(evening.toISOString())).toBe("2026-12-29");
     expect([localDay("2026-12-29"), localDay("")]).toEqual(["2026-12-29", ""]);
+  });
+});
+
+describe("a sheet changed by hand", () => {
+  const demo = buildDemoDataset("en", "2026-12-21");
+  const rows = datasetToRanges({ ...demo, transactions: demo.transactions.slice(0, 20), balances: demo.balances.slice(0, 20) });
+  /** The sheet with this in one cell, read */
+  const withCell = (tab: TabKey, n: number, column: number, typed: Cell) => datasetFromRanges({ ...rows, [tab]: rows[tab].map((row, i) => (i === n ? row.map((cell, j) => (j === column ? typed : cell)) : row)) }, "en");
+  const setting = (key: string, typed: Cell) => withCell("settings", rows.settings.findIndex(([k]) => k === key), 1, typed).settings;
+
+  it("whatever is typed in a cell can be shown, and saved again: a backup, an import and any change to it would be refused", () => {
+    const typed: Cell[] = ["", " ", 0, -1, 0.5, 150, 46357, 46357.5, 5e8, "abc", "31/12/2026", "2026-12", "Dec 2026", "12/2026", true, "TRUE", "1.500,50", "R$ 20", "C$", "Real", "cad", "-", "word ".repeat(700).trim(), "a|b", "2026-13-01", "2206-01-01", "50%", "{}", "[1,2]", '{"a":1}', "null"];
+    // names have less room than texts, and nobody writes a page in one
+    const isText = new Set(["description", "notes", "note", "receipt"]);
+    const wrong: string[] = [];
+    for (const tab of TAB_KEYS)
+      for (const [column, header] of TABS[tab].headers.entries())
+        for (const n of tab === "settings" ? rows.settings.keys() : [Math.min(1, rows[tab].length - 1)])
+          for (const cell of typed) {
+            if (typeof cell === "string" && cell.length > 400 && !isText.has(header)) continue;
+            const ds = withCell(tab, n, column, cell);
+            const saved = datasetSchema.safeParse(JSON.parse(JSON.stringify(ds)));
+            const where = `${tab}.${tab === "settings" ? rows.settings[n][0] : header} = ${JSON.stringify(cell).slice(0, 20)}`;
+            if (!saved.success) wrong.push(`${where}: ${saved.error.issues[0].path.join(".")}`);
+            const shown = [makeFormatters("en", ds.settings.currency).money(1), ...ds.goals.map((g) => goalPlanFor(ds, g, "2026-12-21").progress), ...ds.plans.map((p) => planStanding(p, ds, "2026-12-21").owed)];
+            if (shown.some((x) => typeof x === "number" && !Number.isFinite(x))) wrong.push(`${where}: not a number`);
+          }
+    expect(wrong).toEqual([]);
+  });
+
+  it("a currency that isn't one is the app's own, never one nothing can be written in", () => {
+    expect([setting("currency", " brl ").currency, setting("currency", "R$").currency, setting("currency", "Real").currency]).toEqual(["BRL", "CAD", "CAD"]);
+    // one this browser remembers from before that
+    expect(makeFormatters("en", "R$").money(2)).toBe("$2.00");
+  });
+
+  it("a plan's month typed there, which Google makes a day of, is that month", () => {
+    const month = (typed: Cell) => withCell("budgets", 0, 0, typed).budgets[0].month;
+    expect([46357, "2026-12-01", "2026-12", "2026-12+", "Default"].map(month)).toEqual(["2026-12", "2026-12", "2026-12", "2026-12+", "default"]);
+    expect(withCell("income", 0, 0, 46357).incomes[0].month).toBe("2026-12");
+    // one that can't be made out isn't for any month
+    expect(withCell("budgets", 0, 0, "soon").budgets).toHaveLength(rows.budgets.length - 1);
+  });
+
+  it("a plan can't have more payments than anyone lives to make", () => {
+    const n = demo.plans.findIndex((p) => p.kind === "installments");
+    const [plan] = withCell("plans", n, columnOf("plans", "payments"), 1e12).plans.slice(n);
+    expect(plan.count).toBe(1200);
+    expect(planStanding({ ...plan, count: 1e12 }, demo).schedule).toHaveLength(1200);
+  });
+});
+
+describe("days", () => {
+  it("are ones there are", () => {
+    expect(["2026-02-28", "2028-02-29", "2026-12-31"].every(isValidISODate)).toBe(true);
+    expect(["2026-02-30", "2026-02-29", "2026-13-01", "2026-1-1", "", "soon"].some(isValidISODate)).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import "server-only";
-import { hasCategories, hasPayments } from "@/lib/data/renames";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { limitsNow, namesNow, paymentNow, savedCategories, savedSettings } from "@/lib/data/renames";
 import { defaultCategories, defaultSettings } from "@/lib/defaults";
 import { cellToGoes, goesToCell } from "@/lib/money-goes";
 import { limitsToKeep, replaces } from "@/lib/plan-months";
@@ -7,7 +8,7 @@ import { inOrder } from "@/lib/reorder";
 import { headerProblem, tabProblem, type LayoutProblem } from "@/lib/sheet-layout";
 import {
   accountToRow, balanceToRow, budgetToRow, categoriesToRows, colLetter, columnOf, datasetFromRanges, datasetToRanges, goalToRow, incomeToRow, markOf, moneyInToRow, planToRow,
-  rowsToCategories, rowsToSettings, rowsWithoutDate, rowToBalance, rowToSubscription, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab,
+  planMonth, rowsToCategories, rowsToSettings, rowsWithoutDate, rowToBalance, rowToSubscription, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab,
   type Cell, type Row, type TabKey,
 } from "@/lib/sheet-schema";
 import type { BalanceSnapshot, Dataset, Locale, Mutation, Transaction } from "@/lib/types";
@@ -98,11 +99,51 @@ const removeLines = (sheetId: number, dimension: "ROWS" | "COLUMNS", start: numb
   deleteDimension: { range: { sheetId, dimension, startIndex: start, endIndex: end } },
 });
 
-async function writeValues(token: string, id: string, data: { range: string; values: Row[] }[]) {
+/** Values to write, from the first cell of `range` */
+interface Written {
+  range: string;
+  values: Row[];
+}
+
+/** The rows a new tab comes with */
+const NEW_TAB_ROWS = 1000;
+/** Past this many characters it's years of expenses: Google may take a while over it, up to three minutes by its own limit */
+const LONG = 1_000_000;
+const LONG_MS = 150_000;
+
+/** The number of the last row it reaches */
+const lastRowOf = ({ range, values }: Written) => Number(/!\D+(\d+)/.exec(range)![1]) + values.length - 1;
+
+/** Adds rows to the tabs these don't fit in. (Only what's appended makes its own room.) */
+async function makeRoom(token: string, id: string, data: Written[]) {
+  const { sheets } = await gfetch<{ sheets: { properties: { sheetId: number; title: string; gridProperties?: { rowCount?: number } } }[] }>(
+    token,
+    `${SHEETS}/${id}?fields=sheets.properties(sheetId,title,gridProperties.rowCount)`,
+  );
+  const missing = sheets.flatMap(({ properties: { sheetId, title, gridProperties } }) => {
+    const last = Math.max(0, ...data.filter((d) => d.range.startsWith(`${title}!`)).map(lastRowOf));
+    const length = last - (gridProperties?.rowCount ?? NEW_TAB_ROWS);
+    return length > 0 ? [{ appendDimension: { sheetId, dimension: "ROWS", length } }] : [];
+  });
+  if (missing.length) await changeSheet(token, id, missing);
+}
+
+/** In one request, however long: either all of it is there, or nothing changed. */
+async function writeValues(token: string, id: string, data: Written[]) {
   const nonEmpty = data.filter((d) => d.values.length);
   if (!nonEmpty.length) return;
   // RAW keeps "=..." descriptions as text (no formula injection) and ISO dates as text.
-  await post(token, `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: "RAW", data: nonEmpty });
+  const body = JSON.stringify({ valueInputOption: "RAW", data: nonEmpty });
+  const send = () => gfetch(token, `${SHEETS}/${id}/values:batchUpdate`, { method: "POST", body, ...(body.length > LONG && { signal: AbortSignal.timeout(LONG_MS) }) });
+  if (nonEmpty.some((d) => lastRowOf(d) > NEW_TAB_ROWS)) await makeRoom(token, id, nonEmpty);
+  try {
+    await send();
+  } catch (err) {
+    // a tab whose empty rows were deleted by hand has less room than a new one
+    if (!(err instanceof GoogleApiError) || err.status !== 400 || !/grid limits/i.test(err.message)) throw err;
+    await makeRoom(token, id, nonEmpty);
+    await send();
+  }
 }
 
 /** The cells of several ranges, in their order. `options`: how values are given back */
@@ -143,6 +184,14 @@ const withCells = <K extends TabKey>(tab: K, rows: Row[], change: Partial<Record
   const byColumn = new Map(Object.entries(change).map(([header, to]) => [columnOf(tab, header as (typeof TABS)[K]["headers"][number]), to as (cell: Cell, row: Row) => Cell]));
   return rows.map((row) => row.map((cell, i) => byColumn.get(i)?.(cell, row) ?? cell));
 };
+
+/** One column of a tab with its cells changed: only it is written, so years of expenses still go in one request. None when that changes nothing. */
+function changedColumn<K extends TabKey>(tab: K, rows: Row[], header: (typeof TABS)[K]["headers"][number], to: (cell: Cell, row: Row) => Cell): Written[] {
+  const column = columnOf(tab, header);
+  const cells = rows.map((row) => to(row[column], row));
+  if (cells.every((cell, i) => cell === rows[i][column])) return [];
+  return [{ range: tabRange(tab, `${colLetter(column + 1)}${FIRST_ROW}`), values: cells.map((cell) => [cell ?? ""]) }];
+}
 
 /** The number Google knows a tab by, for the requests that don't take its name */
 async function sheetIdOf(token: string, id: string, tab: TabKey): Promise<number> {
@@ -313,9 +362,13 @@ const firstTab = new Map<string, number>();
 
 /**
  * Runs `work`, which writes over rows by their number or takes some out, while no other server changes the spreadsheet.
- * What only adds rows at the end can do without: nothing moves them. Never one inside another: it would wait for itself.
+ * What only adds rows at the end can do without: nothing moves them. One inside another is part of it: it would wait for
+ * itself. `long`: for a write that can take Google a few minutes.
  */
-const onItsOwn = <T>(token: string, id: string, work: () => Promise<T>) => whileMarked(token, id, firstTab.get(id), work);
+const onItsOwn = <T>(token: string, id: string, work: () => Promise<T>, long = false): Promise<T> =>
+  alone.getStore() === id ? work() : whileMarked(token, id, firstTab.get(id), () => alone.run(id, work), long);
+/** The spreadsheet that what's running has to itself */
+const alone = new AsyncLocalStorage<string>();
 
 /**
  * Runs `work` on a spreadsheet that has every tab it needs. Google not finding something in it (400) can mean it was
@@ -446,50 +499,73 @@ async function replaceGroup(token: string, id: string, group: string, txs: Trans
 
 type Change<Op extends Mutation["op"]> = Extract<Mutation, { op: Op }>;
 
-async function saveSettings(token: string, id: string, { settings, paymentRenames }: Change<"saveSettings">) {
-  const saved = settingsToRows(settings);
-  if (!paymentRenames?.length) return replaceTabs(token, id, { settings: saved });
-  // Expenses, recurring payments and commitments name their payment method: rewrite just that column, where a name changed.
-  const tabs = ["transactions", "subscriptions", "plans"] as const;
-  const current = await readTabs(token, id, ["settings", ...tabs]);
-  const done = hasPayments(rowsToSettings(current.settings, settings.locale), settings);
-  const renames = new Map(done ? [] : paymentRenames.map((r) => [r.from, r.to]));
-  const columns = tabs.flatMap((tab) => {
-    const column = columnOf(tab, "payment");
-    const names = current[tab].map((r) => String(r[column] ?? ""));
-    if (!names.some((name) => renames.has(name))) return [];
-    return [{ range: tabRange(tab, `${colLetter(column + 1)}${FIRST_ROW}`), values: names.map((name) => [renames.get(name) ?? name]) }];
-  });
+const text = (cell: Cell) => String(cell ?? "").trim();
+/** The rows that name a category, a subcategory and a payment method, each in a column of its own */
+const NAMING = ["transactions", "subscriptions", "plans"] as const;
+
+async function saveSettings(token: string, id: string, change: Change<"saveSettings">) {
+  const before = await readTabs(token, id, ["settings"]);
+  const now = rowsToSettings(before.settings, change.settings.locale);
+  const { settings, renames } = savedSettings(change, now);
+  const written: Written[] = [overTab("settings", settingsToRows(settings), before.settings)];
+  // Expenses, recurring payments and commitments name their payment method: that column is rewritten where a name changed. Also
+  // when an old name is listed again: a row that still says it (from a device that hadn't heard) isn't the new one's.
+  if (renames.size || Object.keys(now.formerPayments).some((name) => settings.paymentMethods.includes(name))) {
+    const isNow = paymentNow(now);
+    const current = await readTabs(token, id, NAMING);
+    const called = (cell: Cell): Cell => {
+      const name = isNow(text(cell));
+      return renames.get(name) ?? (name === text(cell) ? cell : name);
+    };
+    written.push(...NAMING.flatMap((tab) => changedColumn(tab, current[tab], "payment", called)));
+  }
   // in one request: with the settings there and the names not yet, sending it again would find it done (see renames.ts)
-  await writeValues(token, id, [overTab("settings", saved, current.settings), ...columns]);
+  await writeValues(token, id, written);
 }
 
-async function saveCategories(token: string, id: string, { categories, renames, subRenames = [] }: Change<"saveCategories">) {
-  const updates: Partial<Record<TabKey, Row[]>> = categoriesToRows(categories);
-  let current: Partial<Record<TabKey, Row[]>> | undefined;
-  if (renames.length || subRenames.length) {
-    // Everything that names a category or subcategory follows.
-    const named = await readTabs(token, id, ["categories", "subcategories", "transactions", "budgets", "subscriptions", "plans", "moneyIn"]);
-    current = named;
-    const text = (cell: Cell) => String(cell ?? "").trim();
-    const rename = (name: Cell): Cell => renames.find((r) => r.from === text(name))?.to ?? name;
-    // keyed by the category name before this save
-    const renameSub = (category: Cell, sub: Cell): Cell => subRenames.find((r) => r.category === text(category) && r.from === text(sub))?.to ?? sub;
-    if (!hasCategories(rowsToCategories(named.categories, named.subcategories), categories)) {
-      for (const tab of ["transactions", "subscriptions", "plans"] as const) {
-        updates[tab] = withCells(tab, named[tab], { category: rename, subcategory: (cell, row) => renameSub(row[columnOf(tab, "category")], cell) });
-      }
-      updates.budgets = withCells("budgets", named.budgets, { category: rename });
-      updates.moneyIn = withCells("moneyIn", named.moneyIn, { goes: (cell) => goesToCell(cellToGoes(text(cell)).map((g) => ({ ...g, category: String(rename(g.category)) }))) });
-    }
-  }
-  await replaceTabs(token, id, updates, current);
+/**
+ * Everything that names a category or subcategory follows, whatever name its row still says: read even when nothing is renamed,
+ * since a new category can take a name another one had, and those rows aren't its own.
+ */
+async function saveCategories(token: string, id: string, change: Change<"saveCategories">) {
+  const current = await readTabs(token, id, ["categories", "subcategories", ...NAMING, "budgets", "moneyIn"]);
+  const before = rowsToCategories(current.categories, current.subcategories);
+  const { categories, renames, subRenames } = savedCategories(change, before);
+  const saved = categoriesToRows(categories);
+
+  const now = namesNow(before);
+  const rename = (name: string) => renames.find((r) => r.from === now.category(name))?.to ?? now.category(name);
+  const called = (cell: Cell): Cell => (rename(text(cell)) === text(cell) ? cell : rename(text(cell)));
+  const calledSub = (cell: Cell, category: Cell): Cell => {
+    const was = now.category(text(category));
+    const sub = now.sub(was, text(cell));
+    // keyed by the category's name before this save
+    const to = subRenames.find((r) => r.category === was && r.from === sub)?.to ?? sub;
+    return to === text(cell) ? cell : to;
+  };
+  const inBudgets = columnOf("budgets", "category");
+  const limitOf = (row: Row, name: string) => row.map((cell, i) => (i === inBudgets ? name : cell));
+  const limits = limitsNow(current.budgets, now.category, (row) => text(row[inBudgets]), limitOf).map((row) => limitOf(row, rename(text(row[inBudgets]))));
+
+  await writeValues(token, id, [
+    overTab("categories", saved.categories, current.categories),
+    overTab("subcategories", saved.subcategories, current.subcategories),
+    ...NAMING.flatMap((tab) => [
+      ...changedColumn(tab, current[tab], "category", called),
+      ...changedColumn(tab, current[tab], "subcategory", (cell, row) => calledSub(cell, row[columnOf(tab, "category")])),
+    ]),
+    ...(JSON.stringify(limits) === JSON.stringify(current.budgets) ? [] : [overTab("budgets", limits, current.budgets)]),
+    ...changedColumn("moneyIn", current.moneyIn, "goes", (cell) => {
+      const goes = cellToGoes(text(cell));
+      return goes.some((g) => rename(g.category) !== g.category) ? goesToCell(goes.map((g) => ({ ...g, category: rename(g.category) }))) : cell;
+    }),
+  ]);
 }
 
 async function saveBudget(token: string, id: string, { month, lines, income, clearIncome }: Change<"saveBudget">) {
   const current = await readTabs(token, id, ["budgets", "income"]);
   /** The rows a plan for `m` leaves as they are */
-  const without = (rows: Row[], m: string) => rows.filter((r) => !replaces(m, firstCell(r)));
+  const without = (rows: Row[], m: string) => rows.filter((r) => !replaces(m, planMonth(r[0])));
   const updates: Partial<Record<TabKey, Row[]>> = { budgets: [...without(current.budgets, month), ...limitsToKeep(month, lines).map(budgetToRow)] };
   if (income || clearIncome) {
     const others = clearIncome ? without(current.income, month) : current.income;
@@ -634,11 +710,34 @@ function atMost(p: Promise<unknown>, ms: number): Promise<unknown> {
   return Promise.race([p, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() => clearTimeout(timer));
 }
 
+/** What only adds rows, unless it's sent again */
+const ADDS: ReadonlySet<Mutation["op"]> = new Set(["addTransaction", "addTransactions", "upsertMoneyIn"]);
+/** Past this no other change is begun: the app is waiting for an answer, and so are the other devices for their turn */
+const ROUND_MS = 10_000;
+
 /**
- * Writes one change to the sheet. It can arrive twice (see outbox.ts), so doing it again has to change nothing.
- * What each one does is the same as in the app: see applyMutationToDataset (reducer.ts).
+ * Writes changes to the sheet, in order; `onDone` hears of each one that's in. They can arrive twice (see outbox.ts), so doing
+ * one again has to change nothing. What each does is the same as in the app: see applyMutationToDataset (reducer.ts).
+ * Several (what waited without a signal) have the spreadsheet to themselves once for all of them: that takes two of the
+ * sixty writes Google gives a person each minute, and each on its own would take two more. When they'd take too long the last
+ * ones are left, for the app to send again.
  */
-export const applyMutation = (token: string, id: string, m: Mutation): Promise<void> => inTurn(id, () => onSheet(token, id, () => write(token, id, m)));
+export const applyMutations = (token: string, id: string, ms: Mutation[], onDone?: () => void): Promise<void> => {
+  let next = 0;
+  let until = 0;
+  const all = async () => {
+    until ||= Date.now() + ROUND_MS;
+    while (next < ms.length && (next === 0 || Date.now() < until)) {
+      await write(token, id, ms[next]);
+      next++;
+      onDone?.();
+    }
+  };
+  // one that writes over rows does it by itself (see `write`)
+  const once = ms.filter((m) => !ADDS.has(m.op)).length > 1;
+  return inTurn(id, () => onSheet(token, id, () => (once ? onItsOwn(token, id, all) : all())));
+};
+export const applyMutation = (token: string, id: string, m: Mutation): Promise<void> => applyMutations(token, id, [m]);
 
 async function write(token: string, id: string, m: Mutation): Promise<void> {
   const onIts = (work: () => Promise<void>) => onItsOwn(token, id, work);
@@ -657,8 +756,7 @@ async function write(token: string, id: string, m: Mutation): Promise<void> {
     case "deleteTransactionGroup":
       return replaceGroup(token, id, m.group, []);
     case "saveCategories":
-      // only the names in other tabs are found by their rows
-      return m.renames.length || m.subRenames?.length ? onIts(() => saveCategories(token, id, m)) : saveCategories(token, id, m);
+      return onIts(() => saveCategories(token, id, m));
     case "saveBudget":
       return onIts(() => saveBudget(token, id, m));
     case "upsertSubscription":
@@ -666,7 +764,7 @@ async function write(token: string, id: string, m: Mutation): Promise<void> {
     case "deleteSubscription":
       return onIts(() => deleteRecords(token, id, "subscriptions", [m.id]));
     case "saveSettings":
-      return m.paymentRenames?.length ? onIts(() => saveSettings(token, id, m)) : saveSettings(token, id, m);
+      return onIts(() => saveSettings(token, id, m));
     case "upsertAccount":
       return upsertRecord(token, id, "accounts", accountToRow(m.account));
     case "deleteAccount":
@@ -688,7 +786,7 @@ async function write(token: string, id: string, m: Mutation): Promise<void> {
     case "deleteMoneyIn":
       return onIts(() => deleteRecords(token, id, "moneyIn", [m.id]));
     case "replaceAll":
-      return onIts(() => replaceAll(token, id, m.data));
+      return onItsOwn(token, id, () => replaceAll(token, id, m.data), true);
     default: {
       // doesn't compile when a mutation is missing above
       const never: never = m;

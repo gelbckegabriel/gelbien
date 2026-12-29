@@ -15,16 +15,18 @@ export { ApiError };
 
 /** Long enough for a slow save, short enough that a form isn't left hanging where there's hardly a signal */
 const SEND_MS = 20_000;
-/** A whole backup, or an import, can be years of expenses for Google to write */
-const SEND_ALL_MS = 90_000;
+/** Several changes at once (ROUND_MS in sheets.ts, and whatever the last one takes) */
+const SEND_SEVERAL_MS = 45_000;
+/** A whole backup, or an import, can be years of expenses for Google to write: longer than the server waits for it */
+const SEND_ALL_MS = 180_000;
 
 /** What says it's the app that asks, and who for: refused (409) if someone else has signed in here since */
 const from = (user: string | undefined): Record<string, string> => ({ "x-gelbien": "1", ...(user && { "x-gelbien-user": user }) });
 
 /** What the server answered, or an ApiError with its reason */
 async function json<T>(res: Response): Promise<T> {
-  const body = (await jsonIn(res).catch(() => null)) as (T & { error?: string; code?: string; problem?: ApiError["problem"] }) | null;
-  if (!res.ok) throw new ApiError(res.status, body?.error || res.statusText, body?.code, body?.problem);
+  const body = (await jsonIn(res).catch(() => null)) as (T & { error?: string; code?: string; problem?: ApiError["problem"]; done?: number }) | null;
+  if (!res.ok) throw new ApiError(res.status, body?.error || res.statusText, body?.code, body?.problem, body?.done);
   // cut short on the way, or a network's own page in the server's place: nothing was read, which isn't that there's nothing
   if (body === null) throw new TypeError("not the server");
   return body;
@@ -45,20 +47,21 @@ interface DataSource {
   apply(ms: Mutation[]): Promise<Sent>;
 }
 
-/** Writes one change to the sheet of `user`: refused (409) if someone else has signed in here since it was made. */
-async function sendToSheet(m: Mutation, user: string, locale: Locale): Promise<{ syncedAt: string }> {
-  const { body, headers } = await jsonRequest(m);
-  const res = await json<{ syncedAt?: string }>(
+/** Writes these to the sheet of `user`, in order: refused (409) if someone else has signed in here since they were made. `done`: how many are in. */
+async function sendToSheet(ms: Mutation[], user: string, locale: Locale): Promise<{ syncedAt: string; done: number }> {
+  const { body, headers } = await jsonRequest(ms.length === 1 ? ms[0] : { changes: ms });
+  const patience = ms.some((m) => m.op === "replaceAll") ? SEND_ALL_MS : ms.length > 1 ? SEND_SEVERAL_MS : SEND_MS;
+  const res = await json<{ syncedAt?: string; done?: number }>(
     await fetch(`/api/data?locale=${locale}`, {
       method: "POST",
       headers: { ...headers, ...from(user) },
       body,
-      signal: AbortSignal.timeout(m.op === "replaceAll" ? SEND_ALL_MS : SEND_MS),
+      signal: AbortSignal.timeout(patience),
     }),
   );
   // a network's own page answering in the server's place: it hasn't been saved
-  if (!res.syncedAt) throw new TypeError("not the server");
-  return { syncedAt: res.syncedAt };
+  if (!res.syncedAt || res.done === 0) throw new TypeError("not the server");
+  return { syncedAt: res.syncedAt, done: res.done ?? ms.length };
 }
 
 interface OutboxState {
@@ -75,7 +78,7 @@ export const outboxEvents: { sent?: (count: number) => void; refused?: (held: He
 
 export const outbox = createOutbox({
   storage: () => (typeof window === "undefined" ? null : window.localStorage),
-  send: (m, user) => sendToSheet(m, user, usePrefs.getState().locale),
+  send: (ms, user) => sendToSheet(ms, user, usePrefs.getState().locale),
   alone: async <T,>(fn: () => Promise<T>): Promise<T> => (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("gelbien.outbox", fn) : fn()),
   onHeld: (held, why) => useOutbox.setState(held === 0 ? { held, why: null } : why === undefined ? { held } : { held, why }),
   onSent: (count) => outboxEvents.sent?.(count),
@@ -85,7 +88,7 @@ export const outbox = createOutbox({
 /** The user's sheet. Changes go through the outbox, which keeps what can't be sent yet. */
 export function googleSource(locale: Locale, user: string): DataSource {
   return {
-    load: () => outbox.load(user, async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store", headers: canUnzip() ? { [ZIPPED]: "1" } : undefined })))),
+    load: () => outbox.load(user, async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store", headers: { ...from(user), ...(canUnzip() && { [ZIPPED]: "1" }) } })))),
     apply: (ms) => outbox.push(user, ms),
   };
 }

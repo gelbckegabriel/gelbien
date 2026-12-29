@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleHelp, CloudAlert, CloudCheck, CloudOff, FileUp, MessageCircle, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
@@ -239,6 +240,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const pathname = usePathname();
   // the one place that asks the server again when the app starts (see useSession)
   useMode(true);
@@ -253,12 +255,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [toLogin, router]);
 
   useEffect(() => {
-    const err = ds.error as { status?: number } | null;
+    const err = ds.error as { status?: number; code?: string } | null;
+    // someone else has signed in here since this page was opened: once it knows who, it shows theirs
+    if (err?.code === "user") void qc.invalidateQueries({ queryKey: ["session"] });
     // the server has dropped the expired session cookie by now
     if (err?.status !== 401) return;
     keepLink();
     router.replace("/login?error=expired");
-  }, [ds.error, router]);
+  }, [ds.error, router, qc]);
 
   if (shell === "public") return <PublicShell>{children}</PublicShell>;
 

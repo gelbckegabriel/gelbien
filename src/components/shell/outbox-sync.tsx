@@ -31,15 +31,17 @@ export function OutboxSync() {
       toast.success(t(count === 1 ? "sync.sentOne" : "sync.sent", { n: count }), { id: "sync-sent" });
       void qc.invalidateQueries({ queryKey: ["dataset"] });
     };
-    outboxEvents.refused = ({ ms: [m] }, error) => {
+    outboxEvents.refused = ({ ms }, error) => {
       // what the page shows has it still: back to what the sheet says
       void qc.invalidateQueries({ queryKey: ["dataset"] });
-      const tx = m.op === "addTransaction" || m.op === "updateTransaction" ? m.tx : null;
+      // an expense, and the new recurring one it may have gone with
+      const tx = ms.find((m) => m.op === "addTransaction" || m.op === "updateTransaction")?.tx;
+      const bill = ms.find((m) => m.op === "upsertSubscription")?.sub;
       toast.error(t("sync.refused"), {
         description: errorReason(error, t),
         duration: Infinity,
         closeButton: true,
-        action: tx ? { label: t("err.review"), onClick: () => useUi.getState().openExpense({ draft: tx }) } : undefined,
+        action: tx ? { label: t("err.review"), onClick: () => useUi.getState().openExpense({ draft: tx, draftBill: bill }) } : undefined,
       });
     };
   }, [qc, t]);

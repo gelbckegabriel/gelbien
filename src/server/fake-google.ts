@@ -7,6 +7,8 @@ import type { Row } from "@/lib/sheet-schema";
 interface Tab {
   sheetId: number;
   rows: Row[];
+  /** how many rows it has, empty ones included: nothing can be written past them, only appended */
+  rowCount: number;
 }
 type Spreadsheet = Map<string, Tab>;
 
@@ -21,6 +23,7 @@ interface SheetRequest {
   updateSheetProperties?: { properties: { sheetId: number; title: string } };
   addNamedRange?: { namedRange: NamedRange };
   deleteNamedRange?: { namedRangeId: string };
+  appendDimension?: { sheetId: number; dimension: "ROWS"; length: number };
   deleteDimension?: { range: { sheetId: number; dimension: "ROWS" | "COLUMNS"; startIndex: number; endIndex: number } };
 }
 interface Body {
@@ -33,6 +36,7 @@ interface Body {
 }
 
 export const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const pastTheEnd = (range: string, { rowCount }: Tab) => answer({ error: { message: `Range (${range}) exceeds grid limits. Max rows: ${rowCount}` } }, 400);
 const noRange = (range: string) => answer({ error: { message: `Unable to parse range: ${range}` } }, 400);
 
 /** "Plans!A2:V" → the tab, and where it starts and ends, from 0 (null: as far as there are cells) */
@@ -77,11 +81,11 @@ export function fakeGoogle() {
   let instead: ((method: string, url: string) => Response | null) | null = null;
   let lastId = 0;
 
-  function change(book: Spreadsheet, { addSheet, updateSheetProperties, deleteDimension }: SheetRequest) {
+  function change(book: Spreadsheet, { addSheet, updateSheetProperties, appendDimension, deleteDimension }: SheetRequest) {
     const byId = (id: number) => [...book].find(([, tab]) => tab.sheetId === id)!;
     if (addSheet) {
       const sheetId = ++lastId;
-      book.set(addSheet.properties.title, { sheetId, rows: [] });
+      book.set(addSheet.properties.title, { sheetId, rows: [], rowCount: 1000 });
       return { addSheet: { properties: { sheetId } } };
     }
     if (updateSheetProperties) {
@@ -89,9 +93,12 @@ export function fakeGoogle() {
       book.delete(title);
       book.set(updateSheetProperties.properties.title, tab);
     }
+    if (appendDimension) byId(appendDimension.sheetId)[1].rowCount += appendDimension.length;
     if (deleteDimension) {
       const { sheetId, dimension, startIndex, endIndex } = deleteDimension.range;
-      const { rows } = byId(sheetId)[1];
+      const tab = byId(sheetId)[1];
+      const { rows } = tab;
+      if (dimension === "ROWS") tab.rowCount -= endIndex - startIndex;
       for (const list of dimension === "ROWS" ? [rows] : rows) list.splice(startIndex, endIndex - startIndex);
     }
     return {};
@@ -116,7 +123,7 @@ export function fakeGoogle() {
     const book = books.get(id);
     if (!book) return answer({ error: { message: "Requested entity was not found." } }, 404);
     if (what === "" && url.searchParams.get("fields")!.startsWith("namedRanges")) return answer({ namedRanges: named.get(id) });
-    if (what === "") return answer({ sheets: [...book].map(([title, { sheetId }]) => ({ properties: { title, sheetId } })) });
+    if (what === "") return answer({ sheets: [...book].map(([title, { sheetId, rowCount }]) => ({ properties: { title, sheetId, gridProperties: { rowCount } } })) });
     if (what === ":batchUpdate" && !nameRanges(id, body.requests)) return answer({ error: { message: "Invalid requests" } }, 400);
     if (what === ":batchUpdate") return answer({ replies: body.requests.map((r) => change(book, r)) });
     if (what === "/values:batchGet") {
@@ -125,12 +132,20 @@ export function fakeGoogle() {
       return missing ? noRange(missing) : answer({ valueRanges: ranges.map((r) => ({ values: read(book, r) })) });
     }
     if (what === "/values:batchUpdate") {
+      // all of it or nothing
+      const past = body.data.find((d) => {
+        const { title, row } = parseRange(d.range);
+        return row + d.values.length > (book.get(title)?.rowCount ?? Infinity);
+      });
+      if (past) return pastTheEnd(past.range, book.get(parseRange(past.range).title)!);
       const missing = body.data.find((d) => !write(book, d.range, d.values));
       return missing ? noRange(missing.range) : answer({});
     }
     const range = what.slice("/values/".length);
     if (range.endsWith(":append")) {
-      book.get(parseRange(range.slice(0, -":append".length)).title)!.rows.push(...body.values);
+      const tab = book.get(parseRange(range.slice(0, -":append".length)).title)!;
+      tab.rows.push(...body.values);
+      tab.rowCount += body.values.length;
       return answer({});
     }
     if (method === "PUT") return write(book, range, body.values) ? answer({}) : noRange(range);
@@ -144,7 +159,7 @@ export function fakeGoogle() {
     if (method === "POST") {
       const id = `file-${++lastId}`;
       files.push({ id, mark: body.appProperties?.gelbien ?? "", trashed: false });
-      if (body.mimeType.endsWith(".spreadsheet")) books.set(id, new Map([["Sheet1", { sheetId: 0, rows: [] }]]));
+      if (body.mimeType.endsWith(".spreadsheet")) books.set(id, new Map([["Sheet1", { sheetId: 0, rows: [], rowCount: 1000 }]]));
       return answer({ id });
     }
     const q = url.searchParams.get("q");

@@ -93,6 +93,11 @@ async function withSession<T>(locale: Locale, fn: (ctx: GoogleContext) => Promis
  */
 export async function refusal(request: Request): Promise<Response | null> {
   if (request.headers.get("x-gelbien") !== "1") return Response.json({ error: "Bad request" }, { status: 400 });
+  return someoneElse(request);
+}
+
+/** Reading is asked this too: a page left open from before would show their data as its own, and keep it in this browser under the wrong name */
+export async function someoneElse(request: Request): Promise<Response | null> {
   const user = request.headers.get("x-gelbien-user");
   const session = await readSession();
   if (user && session && session.sub !== user) return Response.json({ error: "Signed in as someone else", code: "user" }, { status: 409 });
@@ -120,14 +125,17 @@ export function jsonAnswer(request: Request, data: unknown): Response {
 /** The status for a cause, where Google's own would mislead the app: to it 429 and 502 are what can wait (canWait in outbox.ts). */
 const STATUS: Partial<Record<GoogleErrorCode, number>> = { rateLimit: 429, dailyLimit: 429, unavailable: 502, setup: 403, blocked: 403 };
 
-/** What a route answers when something went wrong. The app words it for the user by its `code` and `problem` (errors.ts). */
-export function errorResponse(err: unknown): Response {
-  if (err instanceof AuthError) return Response.json({ error: err.message, code: "auth" }, { status: 401 });
-  if (err instanceof TooLarge) return Response.json({ error: err.message, code: "invalid" }, { status: 413 });
+/**
+ * What a route answers when something went wrong. The app words it for the user by its `code` and `problem` (errors.ts).
+ * `done`: how many of the changes it was sent are in the sheet all the same.
+ */
+export function errorResponse(err: unknown, done = 0): Response {
+  if (err instanceof AuthError) return Response.json({ error: err.message, code: "auth", done }, { status: 401 });
+  if (err instanceof TooLarge) return Response.json({ error: err.message, code: "invalid", done }, { status: 413 });
   if (err instanceof GoogleApiError) {
     const code = googleErrorCode(err);
-    return Response.json({ error: err.message, code, problem: err.problem }, { status: STATUS[code] ?? err.status });
+    return Response.json({ error: err.message, code, problem: err.problem, done }, { status: STATUS[code] ?? err.status });
   }
   console.error(err);
-  return Response.json({ error: "Unexpected server error" }, { status: 500 });
+  return Response.json({ error: "Unexpected server error", done }, { status: 500 });
 }

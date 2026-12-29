@@ -62,6 +62,7 @@ export function ExpenseDialog() {
       editing={state.editing}
       draft={state.draft}
       draftGroup={state.draftGroup}
+      draftBill={state.draftBill}
       editingIn={state.editingIn}
       draftIn={state.draftIn}
       startIn={state.startIn}
@@ -79,6 +80,7 @@ function ExpenseForm({
   editing,
   draft,
   draftGroup,
+  draftBill,
   editingIn,
   draftIn,
   startIn,
@@ -93,6 +95,8 @@ function ExpenseForm({
   /** Prefill from a save that failed (same id, so retrying can't duplicate the row) */
   draft: Transaction | null;
   draftGroup: Transaction[] | null;
+  /** the new recurring expense that went with it: saved again, it's the same one */
+  draftBill: Subscription | null;
   /** money in being edited, or typed before a save that failed: the sheet opens on "Money in" */
   editingIn: MoneyIn | null;
   draftIn: MoneyIn | null;
@@ -237,10 +241,10 @@ function ExpenseForm({
   };
 
   // ---- the recurring expense it pays ----
-  const linkedBill = (draft ?? editing)?.billId ?? "";
+  const linkedBill = (draft ?? draftGroup?.[0] ?? editing)?.billId ?? "";
   // null: picked automatically (see `bill` below)
-  const [billPick, setBillPick] = useState<string | null>(() => (ds.subscriptions.some((s) => s.id === linkedBill) ? linkedBill : null));
-  const [billCycle, setBillCycle] = useState<Cycle>("monthly");
+  const [billPick, setBillPick] = useState<string | null>(() => (ds.subscriptions.some((s) => s.id === linkedBill) ? linkedBill : draftBill && NEW_BILL));
+  const [billCycle, setBillCycle] = useState<Cycle>(draftBill?.cycle ?? "monthly");
   // an expense that was already recurring (an imported one, say) isn't added to the list unless asked
   const [wasRecurring] = useState(form.recurring);
   const bills = useMemo(
@@ -255,11 +259,11 @@ function ExpenseForm({
   const bill = linkedPlan ? linkedBill : !form.recurring ? NO_BILL : (billPick ?? matchedBill?.id ?? (wasRecurring ? NO_BILL : NEW_BILL));
   // what a new one would look like — a split goes under its first part's category
   const { category: billCategory, subcategory: billSubcategory } = split.parts?.[0] ?? form;
-  const newBillFrom = (amount: number) =>
-    billFromTransaction(
-      { date, description: form.description.trim(), merchant: form.merchant.trim(), category: billCategory, subcategory: billSubcategory, amount, payment: form.payment, priority: split.parts ? priorityOf(split.parts[0]) : form.priority },
-      billCycle,
-    );
+  const newBillFrom = (amount: number): Subscription => {
+    const priority = split.parts ? priorityOf(split.parts[0]) : form.priority;
+    const sub = billFromTransaction({ date, description: form.description.trim(), merchant: form.merchant.trim(), category: billCategory, subcategory: billSubcategory, amount, payment: form.payment, priority }, billCycle);
+    return draftBill ? { ...sub, id: draftBill.id } : sub;
+  };
   const pickBill = (id: string) => {
     setBillPick(id);
     const sub = ds.subscriptions.find((s) => s.id === id);
@@ -339,20 +343,16 @@ function ExpenseForm({
     const change = saveChange(txs, previous);
 
     writeLocal(LAST_PAYMENT_KEY, form.payment);
-    if (newBill) mutate.mutate({ op: "upsertSubscription", sub: newBill });
     // The dialog closes at once: a save that fails brings it back with what was typed.
-    mutate.mutate(change.save, {
-      onFailure: () => reopenAfterFailure(t("err.review"), (reopen) => reopen(isSplit ? { editing, draftGroup: txs } : { editing: previous?.[0] ?? null, draft: txs[0] })),
+    mutate.mutate(newBill ? [{ op: "upsertSubscription", sub: newBill }, change.save] : change.save, {
+      onFailure: () => reopenAfterFailure(t("err.review"), (reopen) => reopen({ draftBill: newBill, ...(isSplit ? { editing, draftGroup: txs } : { editing: previous?.[0] ?? null, draft: txs[0] }) })),
     });
     const what = isSplit ? `${f.money(base.amount)} · ${t("split.nParts", { n: txs.length })}` : `${f.money(txs[0].amount)} · ${txs[0].category}`;
     toast.success(previous ? t("exp.updated") : t("exp.saved"), {
       description: newBill ? `${what} · ${t("form.bill.added")}` : what,
       action: {
         label: t("common.undo"),
-        onClick: () => {
-          mutate.mutate(change.undo);
-          if (newBill) mutate.mutate({ op: "deleteSubscription", id: newBill.id });
-        },
+        onClick: () => mutate.mutate(newBill ? [change.undo, { op: "deleteSubscription", id: newBill.id }] : change.undo),
       },
     });
     return isSplit ? txs[0].group : txs[0].id;

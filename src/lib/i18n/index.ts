@@ -6,6 +6,7 @@ import { persist } from "zustand/middleware";
 import type { Locale } from "../types";
 import en, { type MessageKey, type Messages } from "./en";
 import fr from "./fr";
+import { currencyCode } from "../utils";
 import pt from "./pt";
 
 export const LOCALES: Record<Locale, { label: string; intl: string }> = {
@@ -86,8 +87,10 @@ export function translate(locale: Locale, key: MessageKey, vars?: Record<string,
 
 const capitalize = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
-export function makeFormatters(locale: Locale, currency: string) {
+export function makeFormatters(locale: Locale, code: string) {
   const intl = LOCALES[locale].intl;
+  // what this browser remembers may be from a sheet where something else was typed in its place
+  const currency = currencyCode(code) || CURRENCIES[0];
   const money2 = new Intl.NumberFormat(intl, { style: "currency", currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money0 = new Intl.NumberFormat(intl, { style: "currency", currency, currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 });
   const compact = new Intl.NumberFormat(intl, { style: "currency", currency, currencyDisplay: "narrowSymbol", notation: "compact", maximumFractionDigits: 1 });

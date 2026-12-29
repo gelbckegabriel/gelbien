@@ -26,17 +26,24 @@ function memory(full = false) {
 
 /** A box, the server it talks to (`answer` decides what each change gets) and what it reported */
 function setup({ storage = memory(), answer = (() => undefined) as (m: Mutation) => unknown } = {}) {
-  const server = { sent: [] as string[], answer };
+  const server = { sent: [] as string[], answer, requests: [] as string[][] };
   const held: number[] = [];
   const gone: number[] = [];
   const refused: Held[] = [];
   const box = createOutbox({
     storage: () => storage,
-    send: vi.fn(async (m: Mutation) => {
-      const err = server.answer(m);
-      if (err) throw err;
-      server.sent.push(idOf(m));
-      return { syncedAt: "now" };
+    // one after another, up to the first that can't be: like the real one, which says how many are in either way
+    send: vi.fn(async (ms: Mutation[]) => {
+      server.requests.push(ms.map(idOf));
+      let done = 0;
+      for (const m of ms) {
+        const err = server.answer(m);
+        if (err instanceof ApiError) throw new ApiError(err.status, err.message, err.code, err.problem, done);
+        if (err) throw err;
+        server.sent.push(idOf(m));
+        done++;
+      }
+      return { syncedAt: "now", done };
     }),
     alone: (fn) => fn(),
     onHeld: (n) => held.push(n),
@@ -79,11 +86,53 @@ describe("outbox", () => {
   it("goes on from the part that didn't get through", async () => {
     const { box, server } = setup();
     let down = true;
-    server.answer = (m) => (idOf(m) === "b" && down ? offline() : undefined);
+    server.answer = (m) => (idOf(m) === "b" && down ? new ApiError(503, "") : undefined);
     await box.push(ME, [add("a"), add("b")]);
     down = false;
     await box.flush(ME);
     expect(server.sent).toEqual(["a", "b"]);
+  });
+
+  it("sends what waited several at a time, in order, and what's too big or renames on its own", async () => {
+    const { box, server, gone, held } = setup({ answer: offline });
+    const rename: Mutation = { op: "saveCategories", categories: base.categories, renames: [{ from: "Groceries", to: "Food" }] };
+    const big: Mutation = { op: "addTransactions", txs: Array.from({ length: 700 }, (_, i) => tx(`big${i}`)) };
+    const many = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    for (const id of many) await box.push(ME, [add(id)]);
+    await box.push(ME, [add("x"), add("y")]);
+    for (const m of [rename, add("z"), big, add("last")]) await box.push(ME, [m]);
+
+    server.answer = () => undefined;
+    server.requests = [];
+    await box.flush(ME);
+    expect(server.requests).toEqual([many.slice(0, 25), [...many.slice(25), "x", "y"], ["saveCategories"], ["z"], ["addTransactions"], ["last"]]);
+    expect(gone).toEqual([35]);
+    expect(held.at(-1)).toBe(0);
+    expect(box.pending(ME)).toEqual([]);
+  });
+
+  it("crosses out only what's in when the rest has to wait, or the server left some for later", async () => {
+    const { box, server, held } = setup({ answer: offline });
+    for (const id of ["a", "b", "c"]) await box.push(ME, [add(id), add(`${id}2`)]);
+    server.answer = (m) => (idOf(m) === "b2" ? new ApiError(429, "") : undefined);
+    await box.flush(ME);
+    expect(server.sent).toEqual(["a", "a2", "b"]);
+    expect(box.pending(ME).map((h) => h.ms.map(idOf))).toEqual([["b2"], ["c", "c2"]]);
+    expect(held.at(-1)).toBe(2);
+
+    server.answer = () => undefined;
+    await box.flush(ME);
+    expect(server.sent).toEqual(["a", "a2", "b", "b2", "c", "c2"]);
+  });
+
+  it("one that can never be accepted among several that waited is the only one given up", async () => {
+    const { box, server, refused, gone } = setup({ answer: offline });
+    for (const id of ["a", "bad", "c"]) await box.push(ME, [add(id)]);
+    server.answer = (m) => (idOf(m) === "bad" ? new ApiError(400, "Invalid data", "invalid") : undefined);
+    await box.flush(ME);
+    expect(server.sent).toEqual(["a", "c"]);
+    expect(refused.map((h) => idOf(h.ms[0]))).toEqual(["bad"]);
+    expect(gone).toEqual([2]);
   });
 
   it("hands a refused change back to its form, and carries on with the rest", async () => {

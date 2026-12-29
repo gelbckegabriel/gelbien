@@ -17,14 +17,21 @@ import { aiErrorReason } from "@/lib/ai/errors";
 import { answered, toSend, type ChatTurn } from "@/lib/ai/turns";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
-import { readLocalJson, writeLocal } from "@/lib/local";
+import { readLocalJson, removeLocal, writeLocal } from "@/lib/local";
 import type { Dataset } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_TURNS = 30;
 
-function useChatHistory(key: string) {
-  const [turns, setTurns] = useState(() => answered(readLocalJson<ChatTurn[]>(key) ?? []));
+/** Where everyone's chat was kept before each person had their own */
+const SHARED = "gelbien.chat.google";
+
+function useChatHistory(whose: string) {
+  const key = `gelbien.chat.${whose}`;
+  const [turns, setTurns] = useState(() => answered(readLocalJson<ChatTurn[]>(key) ?? (whose === "demo" ? null : readLocalJson<ChatTurn[]>(SHARED)) ?? []));
+  useEffect(() => {
+    if (whose !== "demo") removeLocal(SHARED);
+  }, [whose]);
   useEffect(() => writeLocal(key, turns.slice(-MAX_TURNS)), [key, turns]);
   return [turns, setTurns] as const;
 }
@@ -64,17 +71,23 @@ function Markdown({ text }: { text: string }) {
 export default function ChatPage() {
   return (
     <PageGate>
-      <Chat />
+      <OwnChat />
     </PageGate>
   );
 }
 
-function Chat() {
+/** Each person's own: with someone else signed in here since, one goes on neither with their questions nor about their numbers */
+function OwnChat() {
+  const { mode, session } = useMode();
+  const whose = session?.user?.sub ?? mode;
+  return <Chat key={whose} whose={whose} />;
+}
+
+function Chat({ whose }: { whose: string }) {
   const ds = useDataset().data as Dataset;
   const ai = useActiveAi();
-  const { mode } = useMode();
   const { t, locale } = useI18n();
-  const [turns, setTurns] = useChatHistory(`gelbien.chat.${mode}`);
+  const [turns, setTurns] = useChatHistory(whose);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);

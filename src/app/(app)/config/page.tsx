@@ -73,7 +73,7 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
   const addCategory = () => {
     const used = new Set(cats.map((c) => c.color));
     const color = CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[cats.length % CATEGORY_COLORS.length];
-    const draft: Draft = { key: uid("c"), original: null, name: t("cfg.newCategory"), color, icon: "Sparkles", order: cats.length, subs: [], archived: false };
+    const draft: Draft = { key: uid("c"), original: null, name: t("cfg.newCategory"), color, icon: "Sparkles", order: cats.length, subs: [], archived: false, formerly: [], subsFormerly: {} };
     setCats((list) => [...list, draft]);
     setOpen(draft.key);
     setFresh(draft.key);
@@ -111,13 +111,14 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
     const subRenames = clean.flatMap((c) =>
       c.original ? c.subs.filter((sub) => sub.original && sub.name.trim() && sub.original !== sub.name.trim()).map((sub) => ({ category: c.original!, from: sub.original!, to: sub.name.trim() })) : [],
     );
-    const categories: Category[] = clean.map((c, i) => ({ name: c.name, color: c.color, icon: c.icon, order: i, subcategories: subNames(c), archived: c.archived }));
+    const categories: Category[] = clean.map((c, i) => ({ name: c.name, color: c.color, icon: c.icon, order: i, subcategories: subNames(c), archived: c.archived, formerly: c.formerly, subsFormerly: c.subsFormerly }));
     onSaved(open ? cats.find((c) => c.key === open)?.name.trim() ?? null : null);
     const onFailure = () => {
       stashDraft("config:categories", cats);
       stashDraft("config:payments", payments);
     };
-    mutate.mutate({ op: "saveCategories", categories, renames, subRenames }, { onFailure });
+    const known = ds.categories.map(({ name, subcategories }) => ({ name, subcategories }));
+    mutate.mutate({ op: "saveCategories", categories, renames, subRenames, known }, { onFailure });
     // one that's gone (nothing used it) leaves the plan too, from this month on
     const gone = ds.categories.map((c) => c.name).filter((name) => !clean.some((c) => c.original === name));
     for (const plan of limitsWithout(ds.budgets, currentMonth(), gone)) mutate.mutate({ op: "saveBudget", ...plan, income: null });

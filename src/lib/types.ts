@@ -108,6 +108,10 @@ export interface Category {
   order: number;
   subcategories: string[];
   archived: boolean;
+  /** Names it had before: what still comes in with one of them (from a device that hadn't heard) is its (see renames.ts) */
+  formerly: string[];
+  /** The same for its subcategories: each old name, and the one it has now */
+  subsFormerly: Record<string, string>;
 }
 
 /** month: a YYYY-MM of its own, every month from one on ("2026-12+"), or "default", every month (see plan-months.ts) */
@@ -162,6 +166,8 @@ export interface Settings {
   paymentMethods: string[];
   /** Icon + colour the user picked for a payment method, by name. Others use the built-in look (see paymentLook). */
   paymentStyles: Record<string, PaymentStyle>;
+  /** Names payment methods had before, each with the one it has now (see renames.ts) */
+  formerPayments: Record<string, string>;
   /** Fraction of a budget at which a category flips to "attention" */
   warnAt: number;
   /** Day of the month (1-28) when balances should be checked in */
@@ -335,6 +341,8 @@ export type Mutation =
       renames: { from: string; to: string }[];
       /** Subcategory renames, keyed by the category's name before this save */
       subRenames?: { category: string; from: string; to: string }[];
+      /** The names there were when it was made: what's changed since on another device is kept (see catchUp in renames.ts) */
+      known?: { name: string; subcategories: string[] }[];
     }
   /** Replaces every budget line for `month`, and what was planned to start later when it's one that goes on; `income` the same; `clearIncome` drops that month's own income. */
   | { op: "saveBudget"; month: string; lines: BudgetLine[]; income: IncomeLine | null; clearIncome?: boolean }

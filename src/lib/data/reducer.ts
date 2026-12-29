@@ -2,7 +2,7 @@ import { limitsToKeep, replaces } from "../plan-months";
 import { inOrder } from "../reorder";
 import type { Dataset, Mutation } from "../types";
 import { byDate, newestFirst } from "../utils";
-import { hasCategories, hasPayments } from "./renames";
+import { followRenames, savedCategories, savedSettings } from "./renames";
 
 interface WithId {
   id: string;
@@ -24,7 +24,9 @@ function addDated<T extends WithId & { date: string; createdAt: string }>(list: 
  * mode) and as the actual write path in demo mode — so both behave identically.
  * The server does the same to the sheet's rows: see applyMutation (sheets.ts).
  */
-export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
+export const applyMutationToDataset = (ds: Dataset, m: Mutation): Dataset => followRenames(applied(ds, m));
+
+function applied(ds: Dataset, m: Mutation): Dataset {
   switch (m.op) {
     case "addTransaction":
       return { ...ds, transactions: addDated(ds.transactions, [m.tx]) };
@@ -45,8 +47,8 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
     case "deleteTransactionGroup":
       return { ...ds, transactions: ds.transactions.filter((t) => t.group !== m.group) };
     case "saveCategories": {
-      const { categories, renames, subRenames = [] } = m;
-      if ((!renames.length && !subRenames.length) || hasCategories(ds.categories, categories)) return { ...ds, categories };
+      const { categories, renames, subRenames } = savedCategories(m, ds.categories);
+      if (!renames.length && !subRenames.length) return { ...ds, categories };
       const rename = (name: string) => renames.find((r) => r.from === name)?.to ?? name;
       // a subcategory's rename goes by its category's name before this save
       const renameSub = (category: string, sub: string) => subRenames.find((r) => r.category === category && r.from === sub)?.to ?? sub;
@@ -73,9 +75,8 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
     case "deleteSubscription":
       return { ...ds, subscriptions: without(ds.subscriptions, m.id) };
     case "saveSettings": {
-      const { settings, paymentRenames } = m;
-      if (!paymentRenames?.length || hasPayments(ds.settings, settings)) return { ...ds, settings };
-      const renames = new Map(paymentRenames.map((r) => [r.from, r.to]));
+      const { settings, renames } = savedSettings(m, ds.settings);
+      if (!renames.size) return { ...ds, settings };
       const renamed = <T extends { payment: string }>(x: T): T => {
         const payment = renames.get(x.payment);
         return payment === undefined ? x : { ...x, payment };

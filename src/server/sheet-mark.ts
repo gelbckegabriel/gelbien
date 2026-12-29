@@ -22,6 +22,8 @@ const TURN = "gelbien_turn_";
 
 /** Longer than a change takes (LONGEST_TURN_MS in sheets.ts): whoever put it isn't coming back for it */
 const OLD_MS = 60_000;
+/** On top of that for a whole import: its mark is dated ahead */
+const LONG_MS = 120_000;
 /** How long one waits for the other. The browser stops waiting at 20 s, and keeps the change to send it again */
 const PATIENCE_MS = 8_000;
 const PAUSE_MS = 250;
@@ -42,8 +44,8 @@ const change = (token: string, id: string, requests: unknown[]) => gfetch(token,
 const remove = (namedRangeId: string) => ({ deleteNamedRange: { namedRangeId } });
 
 /** Runs `work` while no other server changes the spreadsheet. `sheetId`: any of its tabs, for the mark to be on (none known: there's no mark). */
-export async function whileMarked<T>(token: string, id: string, sheetId: number | undefined, work: () => Promise<T>): Promise<T> {
-  const unmark = sheetId === undefined || takesMarks.get(id) === false ? null : await mark(token, id, sheetId);
+export async function whileMarked<T>(token: string, id: string, sheetId: number | undefined, work: () => Promise<T>, long = false): Promise<T> {
+  const unmark = sheetId === undefined || takesMarks.get(id) === false ? null : await mark(token, id, sheetId, long ? LONG_MS : 0);
   try {
     return await work();
   } finally {
@@ -52,7 +54,7 @@ export async function whileMarked<T>(token: string, id: string, sheetId: number 
 }
 
 /** Puts the mark, waiting for another's to go. Gives back what takes it off; null when there can't be one. */
-async function mark(token: string, id: string, sheetId: number): Promise<(() => Promise<void>) | null> {
+async function mark(token: string, id: string, sheetId: number, ahead: number): Promise<(() => Promise<void>) | null> {
   const since = Date.now();
   let old: NamedRange[] = [];
   let refused = 0;
@@ -63,7 +65,7 @@ async function mark(token: string, id: string, sheetId: number): Promise<(() => 
       addNamedRange: { namedRange: { namedRangeId, name, range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 } } },
     });
     try {
-      await change(token, id, [...old.map((r) => remove(r.namedRangeId)), add(MARK, `${MARK}_${Date.now()}`), add(turn, turn)]);
+      await change(token, id, [...old.map((r) => remove(r.namedRangeId)), add(MARK, `${MARK}_${Date.now() + ahead}`), add(turn, turn)]);
       takesMarks.set(id, true);
       return () => unmark(token, id, turn);
     } catch (err) {

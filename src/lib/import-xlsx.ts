@@ -91,7 +91,7 @@ function catalog() {
       const known = byName.get(key);
       if (known) return known;
       const look = templateFor(name);
-      const added: Category = { name, color: look?.color ?? OTHER_COLOR, icon: look?.icon ?? "Package", order: categories.length, subcategories: [], archived: false };
+      const added: Category = { name, color: look?.color ?? OTHER_COLOR, icon: look?.icon ?? "Package", order: categories.length, subcategories: [], archived: false, formerly: [], subsFormerly: {} };
       categories.push(added);
       byName.set(key, added);
       return added;

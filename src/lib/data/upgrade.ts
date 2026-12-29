@@ -9,7 +9,7 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import { defaultSettings, guessKind, withPriorities, type LegacySubscription } from "../defaults";
 import type { Dataset } from "../types";
-import { dateFromText, ISO_DATE } from "../utils";
+import { currencyCode, dateFromText, ISO_DATE } from "../utils";
 import { unpacked } from "./cache-text";
 
 type Collection = { [K in keyof Dataset]: Dataset[K] extends readonly unknown[] ? K : never }[keyof Dataset];
@@ -20,7 +20,7 @@ export const RECORD: Records = {
     id: "", date: "", category: "", subcategory: "", description: "", amount: 0, payment: "", type: "variable", priority: "important",
     merchant: "", recurring: false, notes: "", receiptUrl: "", createdAt: "", updatedAt: "", group: "", billId: "", prices: [],
   },
-  categories: { name: "", color: "#6b6a72", icon: "Package", order: 0, subcategories: [], archived: false },
+  categories: { name: "", color: "#6b6a72", icon: "Package", order: 0, subcategories: [], archived: false, formerly: [], subsFormerly: {} },
   budgets: { month: "default", category: "", amount: 0 },
   incomes: { month: "default", gross: 0, net: 0, note: "" },
   subscriptions: {
@@ -79,6 +79,7 @@ export function upgradeDataset(stored: Dataset): Dataset {
   // settings the app has since dropped (the monthly savings goal) go
   const kept = Object.fromEntries(Object.entries(ds.settings ?? {}).filter(([k]) => k in settings));
   out.settings = fill(settings, kept);
+  out.settings.currency = currencyCode(out.settings.currency) || settings.currency;
   return out;
 }
 

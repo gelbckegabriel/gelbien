@@ -461,7 +461,7 @@ describe("reducer", () => {
       tx({ date: "2026-09-01", amount: 1, category: "Moradia", subcategory: "Aluguel" }),
       tx({ date: "2026-09-02", amount: 1, category: "Outros", subcategory: "Aluguel" }),
     ]);
-    const look = { color: "#6b6a72", icon: "Package", archived: false };
+    const look = { color: "#6b6a72", icon: "Package", archived: false, formerly: [], subsFormerly: {} };
     const categories = [{ ...look, name: "Housing", order: 0, subcategories: ["Rent"] }, { ...look, name: "Outros", order: 1, subcategories: ["Aluguel"] }];
     const next = applyMutationToDataset(ds, {
       op: "saveCategories",
@@ -619,7 +619,7 @@ describe("month review", () => {
     });
 
     it("doesn't ask for a limit on a category that was hidden", () => {
-      const gifts = { name: "Gifts", color: "", icon: "", order: 9, subcategories: [], archived: true };
+      const gifts = { name: "Gifts", color: "", icon: "", order: 9, subcategories: [], archived: true, formerly: [], subsFormerly: {} };
       const hidden = { ...ds, categories: [...ds.categories.filter((c) => c.name !== "Gifts"), gifts] };
       expect(monthReview(hidden, "2026-08", "2026-09-28").next.changes.map((c) => c.category)).toEqual(["Personal care", "Groceries"]);
     });

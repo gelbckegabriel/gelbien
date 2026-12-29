@@ -17,8 +17,10 @@ import {
   type Account, type BalanceSnapshot, type BudgetLine, type Category, type Dataset, type Goal, type IncomeLine, type Locale, type MoneyIn, type Plan, type Settings, type Subscription, type Transaction,
 } from "./types";
 import { cellToGoes, goesToCell } from "./money-goes";
+import { followRenames } from "./data/renames";
 import { EVERY_MONTH, ONWARDS } from "./plan-months";
-import { byDate, clamp, dateFromText, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, parseRate, serialToISO } from "./utils";
+import { LONGEST } from "./plans";
+import { byDate, clamp, currencyCode, dateFromText, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, parseRate, serialToISO } from "./utils";
 
 export const TABS = {
   transactions: {
@@ -26,7 +28,7 @@ export const TABS = {
     // New columns only ever go at the end: ensureTabs adds their headers to older sheets.
     headers: ["id", "date", "category", "subcategory", "description", "amount", "payment", "type", "priority", "merchant", "recurring", "notes", "receipt", "createdAt", "updatedAt", "group", "bill", "prices"],
   },
-  categories: { title: "Categories", headers: ["name", "color", "icon", "order", "archived"] },
+  categories: { title: "Categories", headers: ["name", "color", "icon", "order", "archived", "formerly", "formerSubcategories"] },
   subcategories: { title: "Subcategories", headers: ["category", "name"] },
   budgets: { title: "Budgets", headers: ["month", "category", "amount"] },
   income: { title: "Income", headers: ["month", "gross", "net", "note"] },
@@ -98,6 +100,15 @@ function date(v: Cell): string {
   const day = typeof v === "number" ? serialToISO(v) : dateFromText(str(v));
   return ISO_DATE.test(day) ? day : "";
 }
+/**
+ * Which months a plan's row is for (plan-months.ts). A month typed by hand isn't text any more: Google Sheets makes a day of
+ * "2026-12", its first one. "" when it can't be made out.
+ */
+export function planMonth(v: Cell): string {
+  if (typeof v === "number") return v > 20_000 && v < 80_000 ? serialToISO(v).slice(0, 7) : "";
+  const s = str(v).toLowerCase();
+  return s === EVERY_MONTH || ONWARDS.test(s) || ISO_MONTH.test(s) ? s : dateFromText(s).slice(0, 7);
+}
 /** A list kept in one cell, so the sheet stays readable: "id1|id2" */
 const list = (v: Cell) => str(v).split("|").map((x) => x.trim()).filter(Boolean);
 /** A list of what changes in a month, its details after it: "2027-10:10000:shorten|2028-10:5000:lower" */
@@ -147,6 +158,26 @@ export function rowToTransaction(r: Row): Transaction | null {
 
 export const transactionToRow = (t: Transaction): Row => toRow("transactions", { ...t, receipt: t.receiptUrl, bill: t.billId, prices: t.prices.join("|") });
 
+/** What's in a cell the app wrote as JSON; undefined when it's empty, or was typed over */
+function parsed(cell: Cell): unknown {
+  try {
+    return JSON.parse(str(cell));
+  } catch {
+    return undefined;
+  }
+}
+const isText = (x: unknown): x is string => typeof x === "string" && x !== "";
+/** ["Groceries"] */
+const strings = (cell: Cell): string[] => {
+  const x = parsed(cell);
+  return Array.isArray(x) ? x.filter(isText) : [];
+};
+/** {"Supermarket":"Market"} */
+const named = (cell: Cell): Record<string, string> => {
+  const x = parsed(cell);
+  return x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter((e): e is [string, string] => isText(e[1]))) : {};
+};
+
 export function rowsToCategories(catRows: Row[], subRows: Row[]): Category[] {
   const cats = catRows
     .map((r, i): Category => {
@@ -158,6 +189,8 @@ export function rowsToCategories(catRows: Row[], subRows: Row[]): Category[] {
         order: isBlank(cell("order")) ? i : num(cell("order")),
         subcategories: [],
         archived: bool(cell("archived")),
+        formerly: strings(cell("formerly")),
+        subsFormerly: named(cell("formerSubcategories")),
       };
     })
     .filter((c) => c.name);
@@ -174,24 +207,31 @@ export function rowsToCategories(catRows: Row[], subRows: Row[]): Category[] {
 export function categoriesToRows(categories: Category[]): { categories: Row[]; subcategories: Row[] } {
   const sorted = [...categories].sort((a, b) => a.order - b.order);
   return {
-    categories: sorted.map((c, order) => toRow("categories", { ...c, order })),
+    categories: sorted.map((c, order) =>
+      toRow("categories", {
+        ...c,
+        order,
+        formerly: c.formerly.length ? JSON.stringify(c.formerly) : "",
+        formerSubcategories: Object.keys(c.subsFormerly).length ? JSON.stringify(c.subsFormerly) : "",
+      }),
+    ),
     subcategories: sorted.flatMap((c) => c.subcategories.map((name) => toRow("subcategories", { category: c.name, name }))),
   };
 }
 
 export function rowToBudget(r: Row): BudgetLine | null {
   const cell = cells("budgets", r);
-  const month = str(cell("month"));
+  const month = planMonth(cell("month"));
   const category = str(cell("category"));
   if (!month || !category) return null;
-  return { month: month === EVERY_MONTH || ONWARDS.test(month) ? month : month.slice(0, 7), category, amount: num(cell("amount")) };
+  return { month, category, amount: num(cell("amount")) };
 }
 
 export const budgetToRow = (b: BudgetLine): Row => toRow("budgets", { ...b });
 
 export function rowToIncome(r: Row): IncomeLine | null {
   const cell = cells("income", r);
-  const month = str(cell("month"));
+  const month = planMonth(cell("month"));
   if (!month) return null;
   return { month, gross: num(cell("gross")), net: num(cell("net")), note: str(cell("note")) };
 }
@@ -266,7 +306,7 @@ export function rowToGoal(r: Row, index: number): Goal | null {
   const id = str(cell("id"));
   const name = str(cell("name"));
   if (!id || !name) return null;
-  const startMonth = str(cell("startMonth"));
+  const startMonth = planMonth(cell("startMonth"));
   const months = list(cell("pausedMonths")).map(Number).filter((m) => Number.isInteger(m) && m >= 1 && m <= 12);
   return {
     id,
@@ -278,7 +318,7 @@ export function rowToGoal(r: Row, index: number): Goal | null {
     accountIds: list(cell("accountIds")),
     saved: num(cell("saved")),
     monthlyContribution: num(cell("monthlyContribution")),
-    annualReturn: rate(cell("annualReturn")),
+    annualReturn: clamp(rate(cell("annualReturn")), -50, 50),
     status: oneOf(cell("status"), GOAL_STATUSES, "active"),
     order: isBlank(cell("order")) ? index : num(cell("order")),
     notes: str(cell("notes")),
@@ -308,8 +348,8 @@ export function rowToPlan(r: Row): Plan | null {
     payment: str(cell("payment")),
     price: positive(cell("price")),
     downPayment: positive(cell("downPayment")),
-    rate: Math.max(0, rate(cell("rate"))),
-    count: Math.max(1, Math.round(num(cell("payments"))) || 1),
+    rate: clamp(rate(cell("rate")), 0, 100),
+    count: clamp(Math.round(num(cell("payments"))) || 1, 1, LONGEST),
     amortization: oneOf(cell("amortization"), AMORTIZATIONS, "price"),
     firstDate,
     extras: byMonth(cell("extras")).map(({ month, detail }) => ({ from: month, amount: positive(detail) })),
@@ -367,7 +407,7 @@ export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {
     const value = saved.has(key) ? read(saved.get(key)) : undefined;
     if (value !== undefined) settings[key] = value;
   };
-  take("currency", (v) => str(v) || undefined);
+  take("currency", (v) => currencyCode(str(v)) || undefined);
   take("locale", (v) => asLocale(str(v)) ?? undefined);
   take("reserve", num);
   take("warnAt", (v) => (rate(v) > 0 && rate(v) <= 1 ? rate(v) : undefined));
@@ -375,16 +415,18 @@ export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {
     const day = Math.round(num(v));
     return day >= 1 && day <= 28 ? day : undefined;
   });
-  take("tourSeen", (v) => Math.max(0, Math.round(num(v))));
+  take("tourSeen", (v) => clamp(Math.round(num(v)), 0, 1000));
   take("paymentStyles", (v) => {
     try {
-      const styles = JSON.parse(str(v));
-      return styles && typeof styles === "object" && !Array.isArray(styles) ? styles : undefined;
+      const styles: unknown = JSON.parse(str(v));
+      if (!styles || typeof styles !== "object" || Array.isArray(styles)) return undefined;
+      return Object.fromEntries(Object.entries(styles).filter(([, look]) => isText(look?.icon) && isText(look?.color)).map(([name, { icon, color }]) => [name, { icon, color }]));
     } catch {
       // hand-edited into something unreadable: the built-in looks
       return undefined;
     }
   });
+  take("formerPayments", named);
   take("paymentMethods", (v) => {
     try {
       const methods = JSON.parse(str(v));
@@ -407,6 +449,7 @@ export function settingsToRows(s: Settings): Row[] {
     ["tourSeen", s.tourSeen],
     ["paymentMethods", JSON.stringify(s.paymentMethods)],
     ["paymentStyles", JSON.stringify(s.paymentStyles)],
+    ["formerPayments", JSON.stringify(s.formerPayments)],
   ];
 }
 
@@ -443,7 +486,8 @@ export function rowsWithoutDate(tab: "transactions" | "moneyIn", rows: Row[]): n
 /** Build a Dataset from the raw rows of every tab. */
 export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale: Locale): Omit<Dataset, "meta"> {
   const transactions = once(readRows(ranges.transactions, rowToTransaction)).sort(newestFirst);
-  return {
+  // under the names there are now, whatever they were written with
+  return followRenames({
     transactions,
     categories: rowsToCategories(ranges.categories, ranges.subcategories),
     budgets: readRows(ranges.budgets, rowToBudget),
@@ -455,7 +499,7 @@ export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale:
     plans: once(readRows(ranges.plans, rowToPlan)),
     moneyIn: once(readRows(ranges.moneyIn, rowToMoneyIn)).sort(newestFirst),
     settings: rowsToSettings(ranges.settings, fallbackLocale),
-  };
+  });
 }
 
 /** Every tab's data rows (header excluded) for a full rewrite. */

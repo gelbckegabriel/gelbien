@@ -4,7 +4,7 @@ import { defaultCategories, writtenIn } from "./defaults";
 import { categoryRenames, clashes, isAsked, isBlank, isChanged, isKept, keepName, nameAfter, nameGroups, nameRows, offerName, paymentRenames, untranslated, withAi, type NameRow } from "./translate-names";
 import type { Category, Dataset, Settings } from "./types";
 
-const cat = (name: string, subcategories: string[] = []): Category => ({ name, subcategories, icon: "Package", color: "#6b6a72", order: 0, archived: false });
+const cat = (name: string, subcategories: string[] = []): Category => ({ name, subcategories, icon: "Package", color: "#6b6a72", order: 0, archived: false, formerly: [], subsFormerly: {} });
 const find = (rows: NameRow[], from: string) => rows.find((r) => r.from === from)!;
 const type = (rows: NameRow[], from: string, to: string) => rows.map((r) => (r.from === from ? { ...r, to, edited: true } : r));
 const answer = (names: Record<string, [string, Record<string, string>]>) =>
@@ -124,11 +124,11 @@ describe("saving", () => {
   });
 
   it("takes the payment methods' looks along, and keeps the rest of the settings as they are now", () => {
-    const now = { locale: "pt", paymentMethods: ["Credit", "Nubank"], paymentStyles: { Credit: { icon: "Gift", color: "#000000" } } } as unknown as Settings;
+    const now = { locale: "pt", paymentMethods: ["Credit", "Nubank"], paymentStyles: { Credit: { icon: "Gift", color: "#000000" } }, formerPayments: {} } as unknown as Settings;
     const m = paymentRenames(rows, now)!;
     expect(m.paymentRenames).toEqual([{ from: "Credit", to: "Crédito" }]);
-    expect(m.settings).toEqual({ locale: "pt", paymentMethods: ["Crédito", "Nubank"], paymentStyles: { Crédito: { icon: "Gift", color: "#000000" } } });
-    const ds = { settings: now, transactions: [{ payment: "Credit" }, { payment: "Nubank" }], subscriptions: [], plans: [] } as unknown as Dataset;
+    expect(m.settings).toEqual({ locale: "pt", paymentMethods: ["Crédito", "Nubank"], paymentStyles: { Crédito: { icon: "Gift", color: "#000000" } }, formerPayments: {} });
+    const ds = { settings: now, categories: [], budgets: [], moneyIn: [], transactions: [{ payment: "Credit" }, { payment: "Nubank" }], subscriptions: [], plans: [] } as unknown as Dataset;
     expect(applyMutationToDataset(ds, m).transactions.map((x) => x.payment)).toEqual(["Crédito", "Nubank"]);
   });
 

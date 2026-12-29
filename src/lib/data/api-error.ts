@@ -8,6 +8,8 @@ export class ApiError extends Error {
     public code?: string,
     /** what to put back in the spreadsheet, when it was changed by hand */
     public problem?: LayoutProblem,
+    /** how many of the changes sent are in the sheet all the same: it's the next one that was refused */
+    public done = 0,
   ) {
     super(message);
   }

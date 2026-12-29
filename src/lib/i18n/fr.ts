@@ -1451,6 +1451,7 @@ const fr: Messages = {
   "err.kept": "Vos modifications sont conservées pour que vous puissiez réessayer.",
   "err.review": "Revoir",
   "err.receipt": "Le reçu n'a pas pu être envoyé : la dépense a été enregistrée sans lui.",
+  "err.receipt.tooBig": "Il dépasse 4 Mo, le maximum que Gelbien peut envoyer à votre Drive. Vous pouvez l'y ajouter vous-même.",
   "err.why.network": "Impossible de joindre le serveur — vérifiez votre connexion Internet.",
   "err.why.storage": "Votre stockage Google est plein, donc Google empêche Gelbien d'enregistrer des modifications dans votre feuille de calcul. Libérez de l'espace sur one.google.com/storage, puis réessayez.",
   "err.why.rateLimit": "Google reçoit trop de demandes de Gelbien en ce moment. Cela se règle en moins d'une minute.",

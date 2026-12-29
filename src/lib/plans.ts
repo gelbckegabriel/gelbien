@@ -5,7 +5,7 @@
  */
 import { paidBy } from "./bill-match";
 import type { Dataset, Plan, PlanExtra, Prepayment, PrepayMode, RateChange, Subscription, Transaction } from "./types";
-import { addDays, addMonths, byDate, compare, dayOf, daysBetween, daysInMonth, ISO_DATE, localDay, monthOf, pad, round2, sum, todayISO } from "./utils";
+import { addDays, addMonths, byDate, clamp, compare, dayOf, daysBetween, daysInMonth, ISO_DATE, localDay, monthOf, pad, round2, sum, todayISO } from "./utils";
 
 export interface PlanPayment {
   /** 1-based */
@@ -62,7 +62,9 @@ function buildSchedule(p: Plan, currency: string): PlanPayment[] {
   return p.kind === "installments" ? installmentSchedule(p) : loanSchedule(p, currency);
 }
 
-const termOf = (p: Plan) => Math.max(1, Math.round(p.count));
+/** 1200 months is the end of anything. (A sheet can say any number: a list that long would take all the memory there is.) */
+export const LONGEST = 1200;
+const termOf = (p: Plan) => clamp(Math.round(p.count), 1, LONGEST);
 
 /** Interest-free parts of the total: equal, the last one taking the cents left over */
 function installmentSchedule(p: Plan): PlanPayment[] {
@@ -76,8 +78,6 @@ function installmentSchedule(p: Plan): PlanPayment[] {
   });
 }
 
-/** 1200 months is the end of any loan */
-const LONGEST = 1200;
 /** Balances are in cents: under half of one, nothing is owed */
 const isPaidOff = (balance: number) => balance <= 0.005;
 

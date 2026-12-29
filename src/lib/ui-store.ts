@@ -17,6 +17,8 @@ interface ExpenseDialogState {
   draft: Transaction | null;
   /** Same, for a split purchase (all its parts) */
   draftGroup: Transaction[] | null;
+  /** the recurring expense it was adding, from a save that failed */
+  draftBill: Subscription | null;
   /** Money in being edited (the sheet opens on "Money in") */
   editingIn: MoneyIn | null;
   /** Money in typed last time, when that save failed */
@@ -42,6 +44,7 @@ interface UiState {
     file?: File | null;
     draft?: Transaction | null;
     draftGroup?: Transaction[] | null;
+    draftBill?: Subscription | null;
     editingIn?: MoneyIn | null;
     draftIn?: MoneyIn | null;
     startIn?: boolean;
@@ -83,7 +86,7 @@ export const useUi = create<UiState>()(
       setMonth: (month) => set({ month }),
       demo: false,
       setDemo: (demo) => set({ demo }),
-      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, editingIn: null, draftIn: null, startIn: false, prefill: null, nonce: 0 },
+      expense: { open: false, editing: null, file: null, draft: null, draftGroup: null, draftBill: null, editingIn: null, draftIn: null, startIn: false, prefill: null, nonce: 0 },
       openExpense: (opts) =>
         set((s) => ({
           expense: {
@@ -92,6 +95,7 @@ export const useUi = create<UiState>()(
             file: opts?.file ?? null,
             draft: opts?.draft ?? null,
             draftGroup: opts?.draftGroup ?? null,
+            draftBill: opts?.draftBill ?? null,
             editingIn: opts?.editingIn ?? null,
             draftIn: opts?.draftIn ?? null,
             startIn: opts?.startIn ?? false,
@@ -99,7 +103,7 @@ export const useUi = create<UiState>()(
             nonce: s.expense.nonce + 1,
           },
         })),
-      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null, draftIn: null, prefill: null } })),
+      closeExpense: () => set((s) => ({ expense: { ...s.expense, open: false, file: null, draft: null, draftGroup: null, draftBill: null, draftIn: null, prefill: null } })),
       subscription: { open: false, editing: null, nonce: 0 },
       openSubscription: (editing) => set((s) => ({ subscription: { open: true, editing: editing ?? null, nonce: s.subscription.nonce + 1 } })),
       closeSubscription: () => set((s) => ({ subscription: { ...s.subscription, open: false } })),

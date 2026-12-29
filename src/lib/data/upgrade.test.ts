@@ -115,7 +115,7 @@ describe("restoreCache", () => {
     ];
     const kept = JSON.stringify([{ id: "w", user, ms: waiting }]);
     const nothing = () => undefined;
-    const box = createOutbox({ storage: () => ({ getItem: () => kept, setItem: nothing, removeItem: nothing }), send: async () => ({ syncedAt: "" }), alone: (fn) => fn(), onHeld: nothing, onSent: nothing, onRefused: nothing });
+    const box = createOutbox({ storage: () => ({ getItem: () => kept, setItem: nothing, removeItem: nothing }), send: async () => ({ syncedAt: "", done: 1 }), alone: (fn) => fn(), onHeld: nothing, onSent: nothing, onRefused: nothing });
     const cached = JSON.stringify({ clientState: { queries: [{ queryKey: ["dataset", "google", user], state: { data: FIRST_RELEASE } }] } });
     const ds = restoreCache(cached, box.over).clientState.queries[0].state.data as Dataset;
     expect(ds.moneyIn).toEqual([{ ...RECORD.moneyIn, id: "in", date: "2026-08-20", amount: 50, goes: [] }]);
