@@ -4,7 +4,9 @@ import { ArrowRight, ChevronDown, Gift } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Difference, MonthReview } from "@/lib/review";
+import type { ExtraSource } from "@/lib/money-goes";
 import { cn } from "@/lib/utils";
+import { ExtraChip } from "../extra-chip";
 import { CategoryIcon } from "../icons";
 import { Collapse } from "../ui/collapse";
 
@@ -22,6 +24,9 @@ export function ReviewDifferences({ r, onExpenses, className }: { r: MonthReview
     const first = rows.find((d) => !d.commitments);
     return first && first.diff > 0 ? rowId(first) : null;
   });
+  // what came in counts whole in what was saved; in what was spent, only what it covered: either way, it all adds up
+  const saved = r.verdict.kind === "saved";
+  const extra = saved ? r.ungiven : r.covered;
   if (!rows.length) return null;
   const most = Math.max(...rows.map((d) => Math.abs(d.diff)));
   const signed = (n: number) => `${n > 0 ? "+" : "−"}${f.amount(Math.abs(n))}`;
@@ -30,7 +35,7 @@ export function ReviewDifferences({ r, onExpenses, className }: { r: MonthReview
       <Title note={t(r.planned > 0 ? "review.d.limits" : "review.d.usual")}>{t("review.d.title")}</Title>
       <ul className="-mx-2">
         {rows.map((d) => (
-          <Row key={rowId(d)} d={d} most={most} planned={r.planned > 0} signed={signed(d.diff)} open={open === rowId(d)} onToggle={() => setOpen((now) => (now === rowId(d) ? null : rowId(d)))} onExpenses={() => onExpenses(d.name)} />
+          <Row key={rowId(d)} d={d} month={r.month} sources={d.commitments ? undefined : r.sources.get(d.name)} most={most} planned={r.planned > 0} signed={signed(d.diff)} open={open === rowId(d)} onToggle={() => setOpen((now) => (now === rowId(d) ? null : rowId(d)))} onExpenses={() => onExpenses(d.name)} />
         ))}
         {others && (
           <li className="tabular flex items-center justify-between gap-3 py-2.5 pl-12 pr-2 text-[13px] text-ink-3">
@@ -38,13 +43,13 @@ export function ReviewDifferences({ r, onExpenses, className }: { r: MonthReview
             <span>{signed(others.diff)}</span>
           </li>
         )}
-        {r.extra > 0 && r.planned > 0 && (
+        {extra > 0 && r.planned > 0 && (
           <li className="tabular flex min-h-[52px] items-center gap-3 border-t border-line/70 px-2 text-sm">
             <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-extra-soft text-extra">
               <Gift className="h-4 w-4" />
             </span>
             <span className="min-w-0 flex-1 text-ink">{t("dash.extra")}</span>
-            <span className="font-medium text-extra">{t("review.d.in", { amount: f.amount(r.extra) })}</span>
+            <span className="font-medium text-extra">{t(saved ? "review.d.in" : "review.d.covered", { amount: f.amount(extra) })}</span>
           </li>
         )}
       </ul>
@@ -61,7 +66,7 @@ export function Title({ note, children }: { note?: React.ReactNode; children: Re
   );
 }
 
-function Row({ d, most, planned, signed, open, onToggle, onExpenses }: { d: Difference; most: number; planned: boolean; signed: string; open: boolean; onToggle: () => void; onExpenses: () => void }) {
+function Row({ d, month, sources, most, planned, signed, open, onToggle, onExpenses }: { d: Difference; month: string; sources?: ExtraSource[]; most: number; planned: boolean; signed: string; open: boolean; onToggle: () => void; onExpenses: () => void }) {
   const { t, f } = useI18n();
   const over = d.diff > 0;
   // more paid on installments and loans than was due isn't overspending
@@ -100,7 +105,12 @@ function Row({ d, most, planned, signed, open, onToggle, onExpenses }: { d: Diff
         <Collapse show={open}>
           <div className="relative pb-3 pl-12 pr-2 pt-1.5">
             <span aria-hidden className="absolute bottom-3 left-[21px] top-1.5 w-0.5 rounded-full opacity-60" style={{ background: d.color }} />
-            {planned && d.usual !== null && <p className="tabular text-[13px] text-ink-2">{t("review.d.usualIs", { amount: f.amount(d.usual) })}</p>}
+            {planned && (d.usual !== null || sources) && (
+              <p className="tabular flex min-h-5 items-center justify-between gap-3 text-[13px] text-ink-2">
+                {d.usual !== null && t("review.d.usualIs", { amount: f.amount(d.usual) })}
+                <ExtraChip category={d.name} month={month} spent={d.spent} limit={d.limit} sources={sources} />
+              </p>
+            )}
             {d.biggest.length > 0 && (
               <ul className="tabular mt-1.5 space-y-1.5 text-[13px]">
                 {d.biggest.map((x) => (

@@ -6,7 +6,7 @@
  * A schedule can hold the contributions back (a later start, skipped months of the
  * year); the money already there keeps growing through those months.
  */
-import { recentAverages, summarizeMonth } from "./finance";
+import { recentAverages, summarizeMonth, usualPlan } from "./finance";
 import { installmentsOwed } from "./plans";
 import { isDebt, isLongTerm, type Account, type BalanceSnapshot, type Dataset, type Goal } from "./types";
 import { addDays, addMonths, byDate, clamp, currentMonth, daysBetween, lastDayOf, monthOf, monthRange, monthsBetween, pad, round2, sum, todayISO } from "./utils";
@@ -240,6 +240,22 @@ export function accountsReserve(ds: Pick<Dataset, "accounts" | "balances">, asOf
   return any ? round2(total) : null;
 }
 
+/**
+ * How much net worth grew from one day to another. An account that was there before it was added (`hadBefore`) brings
+ * its balance along: that's not growth, so it's left out and said apart (`brought`). Null when nothing was recorded
+ * by the first day.
+ */
+export function worthChange(ds: WorthData, from: string, to: string): { change: number; brought: number } | null {
+  if (!ds.balances.some((b) => b.date <= from)) return null;
+  let brought = 0;
+  for (const a of ds.accounts) {
+    if (!a.hadBefore) continue;
+    const [first] = checkInsOf(ds.balances, a.id, to);
+    if (first && first.date > from) brought += signedBalance(a, first.balance);
+  }
+  return { change: round2(netWorth(ds, to).total - netWorth(ds, from).total - brought), brought: round2(brought) };
+}
+
 /** Month-end net worth for the last `count` months, carrying each account's last known balance forward. */
 export function netWorthSeries(ds: WorthData, endMonth = currentMonth(), count = 12) {
   if (!ds.balances.length) return [];
@@ -453,7 +469,7 @@ export function savingsPlan(ds: Dataset, month = currentMonth(), today = todayIS
     });
   const allocated = round2(sum(active, (g) => g.monthlyContribution));
   const s = summarizeMonth(ds, month);
-  const planned = s.budgetTotal > 0 && s.income.net > 0 ? { saved: round2(s.income.net - s.budgetTotal), income: s.income.net, spending: s.budgetTotal } : null;
+  const planned = s.budgetTotal > 0 && s.income.net > 0 ? { saved: round2(s.income.net - usualPlan(s)), income: s.income.net, spending: usualPlan(s) } : null;
   const r = recentAverages(ds, month);
   // full months only: with none, recentAverages falls back on the plan, which isn't "actual"
   const actual = r.months > 0 && r.income > 0 ? r : null;

@@ -6,7 +6,7 @@ import type { PayMore } from "@/lib/plan-sim";
 import { financed, yearlySplit, type PlanPayment } from "@/lib/plans";
 import type { Course } from "@/lib/plot";
 import type { Plan, PrepayMode } from "@/lib/types";
-import { compare, monthOf, todayISO } from "@/lib/utils";
+import { compare, monthOf, round2, todayISO } from "@/lib/utils";
 import { GOLD } from "../charts/kit";
 import { CourseChart, INTEREST_COLOR, PRINCIPAL_COLOR, SplitChart, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
 import { PillPanel, PillSelect } from "../entry/pills";
@@ -51,14 +51,21 @@ export function InterestChart({ years, was }: { years: ReturnType<typeof yearlyS
       data={years}
       years={was}
       ariaLabel={t("plans.chart.split")}
-      rows={(year) => {
+      card={(year) => {
         const y = years.find((x) => x.year === year);
-        if (!y) return [{ label: t("plans.chart.nothing"), value: f.amount(0) }];
-        return [
-          { label: t("plans.split.principal"), value: f.amount(y.principal), color: PRINCIPAL_COLOR, kind: "rect" },
-          { label: `${t("plans.split.interest")}, ${f.pct(y.interest / Math.max(0.01, y.interest + y.principal))}`, value: f.amount(y.interest), color: INTEREST_COLOR, kind: "rect" },
-          { label: t("plans.split.owedEnd"), value: f.amount(y.balance) },
-        ];
+        if (!y) return { title: year, total: f.amount(0), note: t("plans.chart.nothing") };
+        const paid = round2(y.principal + y.interest);
+        return {
+          title: year,
+          total: f.amount(paid),
+          parts: [
+            { name: t("plans.split.principal"), amount: y.principal, color: PRINCIPAL_COLOR },
+            { name: `${t("plans.split.interest")}, ${f.pct(y.interest / Math.max(0.01, paid))}`, amount: y.interest, color: INTEREST_COLOR },
+          ],
+          of: paid,
+          written: f.amount,
+          note: `${t("plans.split.owedEnd")}: ${f.amount(y.balance)}`,
+        };
       }}
     />
   );

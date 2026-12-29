@@ -9,7 +9,8 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { buttonClasses } from "../ui/button";
 import { AnimatedNumber, EmptyState } from "../ui/misc";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOOD, INK, TooltipBox } from "./kit";
+import { ChartTip } from "./chart-card";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOOD, INK } from "./kit";
 
 export function ProjectionChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
@@ -64,10 +65,8 @@ export function ProjectionChart({ ds, month, className }: { ds: Dataset; month: 
             <ReferenceLine y={0} stroke={INK.axis} />
             <Tooltip
               cursor={{ stroke: "#ffffff30" }}
-              content={({ active, payload, label }) =>
-                active && payload?.length ? (
-                  <TooltipBox title={f.monthLong(String(label))} rows={[{ label: t("dash.proj.reserve"), value: f.money(Number(payload[0].value)), color }]} />
-                ) : null
+              content={({ active, payload, label, coordinate }) =>
+                active && payload?.length ? <ChartTip at={coordinate} value={Number(payload[0].value)} title={f.monthLong(String(label))} total={f.amount(Number(payload[0].value))} /> : null
               }
             />
             <Area isAnimationActive={false} type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill="url(#proj-fill)" dot={false} activeDot={{ r: 4, stroke: INK.surface, strokeWidth: 2 }} animationDuration={1100} />

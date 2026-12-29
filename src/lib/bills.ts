@@ -111,7 +111,9 @@ export function chargesBetween(ds: BillsData, from: string, to: string): LoggedC
     // a loan payment also counts as paid whenever the loan counts it (one logged on another day, paid ahead): worked out only if it comes to that
     let counted: (Transaction | undefined)[] | undefined;
     const countedFor = (date: string) => (counted ??= loanPayments(plan, schedule, ds.transactions).by)[schedule.findIndex((p) => p.date === date)];
-    return planCharges(plan, from, to, ds.settings?.currency).map((c): LoggedCharge => ({ ...c, paid: paidBy(c.sub, c.date, ds.transactions) ?? countedFor(c.date) }));
+    return planCharges(plan, from, to, ds.settings?.currency).map((c): LoggedCharge => ({ ...c, paid: paidBy(c.sub, c.date, ds.transactions) ?? countedFor(c.date) }))
+      // nobody's asked about one it was stopped before paying
+      .filter((c) => plan.status === "active" || c.paid);
   });
   return [...bills, ...loans].sort(byDate);
 }

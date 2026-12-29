@@ -14,7 +14,7 @@ export const box = (className: string, style: Partial<CSSStyleDeclaration> = {},
   return el;
 };
 
-/** Lifts the open form's ticket off it; nothing with reduced motion, or no ticket. The form then closes under it, on phones without its curtain (`data-lifted` in globals.css). */
+/** Lifts the open form's ticket off it; nothing with reduced motion, or no ticket. The form then closes under it, on phones fading where it is instead of dropping (`data-lifted` in globals.css). */
 export function liftTicket() {
   const ticket = document.querySelector<HTMLElement>('[role="dialog"][data-state="open"] [data-ticket]');
   if (!ticket || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;

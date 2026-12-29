@@ -1,5 +1,6 @@
 import { csvCell } from "../csv";
-import { effectiveBudget, effectiveIncome, monthlyCost, trend } from "../finance";
+import { effectiveIncome, monthLimits, monthlyCost, summarizeMonth, trend } from "../finance";
+import { isAutomatic } from "../money-goes";
 import { goalPlanFor, latestBalances, netWorth } from "../goals";
 import { commitmentsIn, planStanding } from "../plans";
 import type { Dataset, Locale } from "../types";
@@ -34,6 +35,7 @@ export function buildFinanceContext(ds: Dataset, anchorMonth = currentMonth()): 
       trend(ds, anchorMonth, 12).map((p) => `${p.month}, ${money(p.spent)}, ${money(p.income)}, ${money(p.saved)}`),
     ),
     spendingByCategory(ds, anchorMonth),
+    extraMoney(ds, anchorMonth),
     section(
       "Recurring payments (name, bill or subscription, category, price, cycle, monthly equivalent, status, priority, trial end)",
       ds.subscriptions.map((s) => row(s.name, s.kind, s.category, money(s.amount), s.cycle, money(monthlyCost(s)), s.status, s.priority, s.trialEnd || "-")),
@@ -53,7 +55,7 @@ function profile(ds: Dataset, month: string) {
 }
 
 function categories(ds: Dataset, month: string) {
-  const { lines: limits } = effectiveBudget(ds.budgets, month);
+  const { lines: limits } = monthLimits(ds, month);
   const lines = [...ds.categories]
     .sort((a, b) => a.order - b.order)
     .filter((c) => !c.archived)
@@ -65,6 +67,22 @@ function categories(ds: Dataset, month: string) {
     );
   }
   return section("Categories (monthly budget) and subcategories", lines);
+}
+
+/** Money in on top of the income: the monthly totals have it in their net income, and it isn't all free to spend */
+function extraMoney(ds: Dataset, month: string) {
+  const since = `${addMonths(month, -11)}-01`;
+  const rows = ds.moneyIn
+    .filter((m) => m.date >= since)
+    .map((m) => row(m.date, money(m.amount), m.kind, m.description || m.from || "-", isAutomatic(m) ? "automatic" : m.goes.map((g) => `${g.category || "savings"} ${money(g.amount)}`).join("; ")));
+  if (!rows.length) return "";
+  const s = summarizeMonth(ds, month);
+  const covered = [...s.cover.covered].map(([name, n]) => `${name} ${money(n)}`).join("; ");
+  const now = s.paidByExtra > 0 ? [`In ${month} it paid for ${money(s.paidByExtra)} of the ${money(s.total)} spent${covered ? `; the automatic part covered: ${covered}` : ""}.`] : [];
+  return section(
+    "Extra money that came in besides the income, last 12 months (date, amount, kind, what, goes to). Given to a category, it raises that category's budget that month only; automatic, it first covers categories over their budget and the rest is saved",
+    [...rows, ...now],
+  );
 }
 
 function spendingByCategory(ds: Dataset, month: string) {

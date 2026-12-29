@@ -4,10 +4,9 @@ import { AnimatePresence, motion, useDragControls, usePresence, useReducedMotion
 import { Dialog } from "radix-ui";
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { EASE_OUT, coverRadius, tapOrigin } from "@/lib/motion";
+import { EASE_OUT, coverRadius, painted, tapOrigin } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
-import { CoinMark } from "../logo";
 
 interface SheetProps {
   open: boolean;
@@ -25,16 +24,15 @@ interface SheetProps {
 /**
  * A popup: on phones a page of its own, on larger screens a centered dialog.
  *
- * Phones get the intro's curtain: two dark halves, led by gold edges, close in from the top and bottom,
- * meet along a seam where the coin pops — and part on the new page, there now as if navigated to.
- * Closing runs the curtain over it and parts it on the app again (a swipe down on its top bar just
- * lets it fall away). Larger screens: the dialog zooms in from the direction of what was clicked, a
- * gold wave crossing it from there (and a glow on the backdrop), and fades away softly.
- * Either way its title, fields and buttons then arrive one after another.
+ * On phones it comes up from the bottom over the app, led by a gold edge, and drops back down: closing it looks like
+ * swiping it down on its top bar. (It used to be the intro's curtain: for something done many times a day, half a second
+ * of seeing neither the form nor the app was too much.) What's in it is simply there. Larger screens: the dialog zooms in
+ * from the direction of what was clicked, a gold wave crossing it from there (and a glow on the backdrop), its title,
+ * fields and buttons arriving one after another, and fades away softly.
  *
- * Kept cheap so it stays smooth on phones: only transforms and opacity, run by the browser — the curtain
- * is CSS (.sheet-half & co. in globals.css), so it never stutters while the page renders under it — and
- * the backdrop blur is fixed (animating it re-blurs the whole screen every frame) and skipped on phones.
+ * Kept cheap so it stays smooth on phones: only transforms and opacity, run by the browser (.sheet-rise in globals.css),
+ * so it never stutters while the page renders under it. The backdrop blur is fixed (animating it re-blurs the whole
+ * screen every frame) and skipped on phones.
  */
 export function Sheet(props: SheetProps) {
   return (
@@ -44,16 +42,15 @@ export function Sheet(props: SheetProps) {
   );
 }
 
-// How long the closing curtain runs (.sheet-run-close in globals.css: in, held at the seam, parted) —
-// the popup stays mounted until it's done.
-const CURTAIN_CLOSE_MS = 420;
+/** How long a phone's page takes to drop out of sight (.sheet-rise in globals.css, the same as there): it stays mounted until then */
+const FALL_MS = 340;
 
 function SheetLayer({ onOpenChange, title, header, description, children, footer, className, wide }: SheetProps) {
   const mobile = useMediaQuery("(max-width: 639px)");
   const reduce = useReducedMotion();
   const drag = useDragControls();
   const [present, safeToRemove] = usePresence();
-  // set when it's swiped away: then it falls with the finger, no curtain (the ref for the closing
+  // set when it's swiped away: then it falls from where the finger left it (the ref for the closing
   // animation, worked out as it starts; the state for what renders)
   const swiped = useRef(false);
   const [fell, setFell] = useState(false);
@@ -73,7 +70,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
       inkScale: Math.ceil((coverRadius(p) * 2) / 160),
     };
   });
-  // The contents cascade in only as it opens (phones: as the curtain parts). A section that opens later
+  // Larger screens: the contents cascade in only as it opens. A section that opens later
   // (a switch's details, say) would otherwise wait for its turn in the cascade, blank, then float up.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -104,14 +101,23 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
     };
   }, [mobile, panel]);
 
-  const curtain = mobile && !reduce;
-  // the curtain's run: opening while it's here, closing once it's leaving (none after a swipe)
-  const run = present ? "open" : curtain && !fell ? "close" : null;
+  // Phones: it waits below the screen until it has been drawn. An iPhone's clock runs while a big form is still being
+  // drawn, so one that set off at once would lose its beginning.
+  const rises = mobile && !reduce;
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    let here = true;
+    void painted().then(() => here && setDrawn(true));
+    return () => {
+      here = false;
+    };
+  }, []);
+  const falls = rises && !present && !fell;
   useEffect(() => {
     if (present) return;
-    const id = window.setTimeout(safeToRemove, run === "close" ? CURTAIN_CLOSE_MS : 0);
+    const id = window.setTimeout(safeToRemove, falls ? FALL_MS : 0);
     return () => window.clearTimeout(id);
-  }, [present, run, safeToRemove]);
+  }, [present, falls, safeToRemove]);
   // Named apart from "hidden"/"show": variant labels pass down to motion children, and cards inside use
   // those. A swipe is only known as it closes, hence a function.
   const panelMotion: Variants = reduce
@@ -139,13 +145,13 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
         {/* While closing, the fading backdrop and panel stay mounted for the exit animation —
             they must not swallow the next tap (e.g. on the bottom nav). Radix puts an inline
             pointer-events: auto on the overlay, hence the !important. Phones' page covers
-            everything, so there it's only there for Radix. */}
+            everything once it's up: there it darkens the app on the way. */}
         <motion.div
-          className={cn("fixed inset-0 z-50 data-[state=closed]:pointer-events-none!", !mobile && "bg-black/60 backdrop-blur-[6px]")}
+          className={cn("fixed inset-0 z-50 data-[state=closed]:pointer-events-none!", "bg-black/60", !mobile && "backdrop-blur-[6px]")}
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          animate={{ opacity: rises && !drawn ? 0 : 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.25, ease: EASE_OUT }}
+          transition={{ duration: rises ? 0.34 : 0.25, ease: EASE_OUT }}
         >
           {/* a flash of gold where it was opened from, settling into a faint glow */}
           {!reduce && !mobile && (
@@ -184,8 +190,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
           className={cn(
             "fixed z-50 flex flex-col focus:outline-none data-[state=closed]:pointer-events-none",
             mobile
-              ? // the page is there from the moment the curtain's halves meet, and goes when they meet again
-                cn("inset-0 bg-bg", curtain && run && `sheet-page-${run}`)
+              ? cn("inset-0 bg-bg", rises && "sheet-rise")
               : cn(
                   // clip, not hidden: the gold wave starts at the click, which can be outside the dialog —
                   // an overflow-hidden box that wide gets scrolled sideways by focus, shifting everything left
@@ -195,6 +200,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
                 ),
             className,
           )}
+          data-rise={!rises ? undefined : falls ? "away" : drawn ? "up" : "below"}
           // the zoom grows out of the side it was clicked from
           style={{ transformOrigin: mobile ? undefined : `${origin.x} ${origin.y}`, top: mobile || top === null ? undefined : top }}
           variants={panelMotion}
@@ -229,13 +235,11 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
                 {!description && <Dialog.Description className="sr-only">{title}</Dialog.Description>}
               </div>
               <div className={cn("relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5", header ? "pt-0" : "pt-4", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+1.25rem)]")}>
-                {description && <Dialog.Description className={cn("mb-4 text-sm text-ink-3 [--rise-delay:190ms]", !settled && "rise-once")}>{description}</Dialog.Description>}
-                <div data-sides className={cn("[--rise-delay:220ms]", !settled && "rise-in")}>{children}</div>
+                {description && <Dialog.Description className={"mb-4 text-sm text-ink-3"}>{description}</Dialog.Description>}
+                <div data-sides>{children}</div>
               </div>
               {footer && (
-                <div className={cn("relative z-10 border-t border-line px-5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 [--rise-delay:300ms]", !settled && "rise-in")}>
-                  {footer}
-                </div>
+                <div className="relative z-10 border-t border-line px-5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3">{footer}</div>
               )}
             </>
           ) : (
@@ -262,16 +266,6 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
           )}
         </motion.div>
       </Dialog.Content>
-      {curtain && (
-        <>
-          {/* the curtain, over the page: its halves rest beyond the edges between runs */}
-          <div aria-hidden className={cn("sheet-half sheet-half--top", run && `sheet-run-${run}`)} />
-          <div aria-hidden className={cn("sheet-half sheet-half--bottom", run && `sheet-run-${run}`)} />
-          <div aria-hidden className={cn("sheet-coin", run && `sheet-run-${run}`)}>
-            <CoinMark className="relative h-full w-full" />
-          </div>
-        </>
-      )}
     </Dialog.Portal>
   );
 }

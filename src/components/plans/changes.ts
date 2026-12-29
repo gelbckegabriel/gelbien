@@ -38,13 +38,14 @@ export function installmentChanges(plan: Plan): Mutation[] {
  */
 export function withAccounts(plan: Plan, ds: Dataset, { debtName, owed, loss, today }: { debtName: string; owed: number; /** % it loses in value each year */ loss: number; today: string }): { plan: Plan; changes: Mutation[] } {
   const color = (i: number) => CATEGORY_COLORS[(ds.accounts.length + i) % CATEGORY_COLORS.length];
-  const blank = { institution: "", archived: false, notes: "", depreciation: 0 };
+  // bought about a month before the first payment: with one from before this month, what's owed and owned isn't new
+  const bought = shiftDate(plan.firstDate, -1);
+  const blank = { institution: "", archived: false, notes: "", depreciation: 0, hadBefore: monthOf(bought) < monthOf(today) };
   const debt: Account = { ...blank, id: uid("acc"), name: debtName.slice(0, 80), institution: plan.merchant, type: plan.kind === "mortgage" ? "mortgage" : "loan", color: color(1) };
   const changes: Mutation[] = [];
   const balances = [{ accountId: debt.id, date: today, balance: owed }];
   if (OWNED.includes(plan.kind)) {
-    // what it's worth today: bought about a month before the first payment, it may already have lost some (a car)
-    const bought = shiftDate(plan.firstDate, -1);
+    // what it's worth today: it may already have lost some (a car)
     const worth = loss > 0 && bought < today ? estimatedValue({ depreciation: loss }, { date: bought, balance: plan.price }, today) : plan.price;
     const asset: Account = { ...blank, id: uid("acc"), name: plan.name.slice(0, 80), type: "property", color: color(0), depreciation: round2(loss) };
     changes.push({ op: "upsertAccount", account: asset });

@@ -25,7 +25,7 @@ export const RECORD: Records = {
     id: "", name: "", category: "", amount: 0, cycle: "monthly", billingDay: null, payment: "", status: "active", trialEnd: "", priority: "important",
     notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "", varies: false,
   },
-  accounts: { id: "", name: "", institution: "", type: "other", color: "#6b6a72", archived: false, notes: "", depreciation: 0 },
+  accounts: { id: "", name: "", institution: "", type: "other", color: "#6b6a72", archived: false, notes: "", depreciation: 0, hadBefore: false },
   balances: { accountId: "", date: "", balance: 0 },
   goals: {
     id: "", name: "", icon: "Target", color: "#d9b45f", target: 0, targetDate: "", accountIds: [], saved: 0, monthlyContribution: 0,
@@ -33,9 +33,9 @@ export const RECORD: Records = {
   },
   plans: {
     id: "", kind: "other", name: "", category: "", subcategory: "", merchant: "", payment: "", price: 0, downPayment: 0, rate: 0, count: 1,
-    amortization: "price", firstDate: "", extras: [], prepayments: [], rateChanges: [], accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: "",
+    amortization: "price", firstDate: "", extras: [], prepayments: [], rateChanges: [], accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: "", endedOn: "",
   },
-  moneyIn: { id: "", date: "", amount: 0, kind: "other", from: "", description: "", notes: "", createdAt: "", updatedAt: "" },
+  moneyIn: { id: "", date: "", amount: 0, kind: "other", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [] },
 };
 
 const COLLECTIONS = Object.keys(RECORD) as Collection[];

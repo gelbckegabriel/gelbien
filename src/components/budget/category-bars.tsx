@@ -7,7 +7,8 @@ import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset } from "@/lib/types";
 import { cn, round2 } from "@/lib/utils";
 import { CategoryPeek } from "../category-peek";
-import { CoveredBadge } from "../covered-badge";
+import type { ExtraSource } from "@/lib/money-goes";
+import { ExtraChip } from "../extra-chip";
 import { LILAC } from "../entry-switch";
 import { GuardedLink } from "../shell/unsaved";
 import { Button } from "../ui/button";
@@ -21,7 +22,10 @@ export interface CategoryBarsProps {
   /** installments and loans by category: the icon's card says they're counted apart */
   committedBy: ReadonlyMap<string, number>;
   /** what the month's money in was: "Christmas gift" */
-  sources: string[];
+  /** what money in gave each category this month, in its limit already */
+  given: Record<string, number>;
+  /** the records each category's extra money came from (extraSources) */
+  sources: ReadonlyMap<string, ExtraSource[]>;
   /** the take-home pay: how much of it went to a category so far is said beside its name (the plan says what the limit takes) */
   income: number;
   /** the month is over: nothing is still to come */
@@ -96,7 +100,7 @@ function Legend({ bills, share }: { bills: boolean; share: boolean }) {
   );
 }
 
-function Bars({ ds, month, committedBy, sources, income, past, list, tall }: CategoryBarsProps & { list: BudgetRow[]; tall?: boolean }) {
+function Bars({ ds, month, committedBy, given, sources, income, past, list, tall }: CategoryBarsProps & { list: BudgetRow[]; tall?: boolean }) {
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   return (
     // one that needs a look takes the whole width
@@ -109,7 +113,8 @@ function Bars({ ds, month, committedBy, sources, income, past, list, tall }: Cat
           row={row}
           category={cats.get(row.name) ?? ({ name: row.name, icon: row.icon, color: row.color } as Category)}
           committed={committedBy.get(row.name) ?? 0}
-          sources={sources}
+          given={given[row.name] ?? 0}
+          sources={sources.get(row.name)}
           income={income}
           past={past}
           tall={tall}
@@ -126,6 +131,7 @@ function Bar({
   row,
   category,
   committed,
+  given,
   sources,
   income,
   past,
@@ -137,7 +143,10 @@ function Bar({
   row: BudgetRow;
   category: Category;
   committed: number;
-  sources: string[];
+  /** what money in gave it this month: in its limit already */
+  given: number;
+  /** the money in it has, over its limit or not */
+  sources?: ExtraSource[];
   income: number;
   past: boolean;
   tall?: boolean;
@@ -150,16 +159,13 @@ function Bar({
   const said =
     note === "covered"
       ? t("budget.row.covered")
-      : note === "partly"
-        ? t("budget.row.partly", { amount: f.amount(row.covered) })
-        : note === "over"
-          ? t("budget.row.over")
-          : note === "short"
-            ? t("budget.row.short", { bills })
-            : note === "close" && !past
-              ? t("budget.row.close")
-              : null;
-  const paid = row.covered > 0;
+      : note === "partly" || note === "over"
+        ? t("budget.row.over")
+        : note === "short"
+          ? t("budget.row.short", { bills })
+          : note === "close" && !past
+            ? t("budget.row.close")
+            : null;
 
   return (
     // the icon opens a small card of what went into it; the rest of the bar, its expenses
@@ -176,7 +182,7 @@ function Bar({
       )}
       {/* over the colours: the bar's edge */}
       <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-2xl", limit > 0 ? "border border-line" : "border border-dashed border-line-strong")} />
-      <CategoryPeek ds={ds} month={month} category={category} limit={limit} committed={committed} covered={row.covered} income={income} size="sm" />
+      <CategoryPeek ds={ds} month={month} category={category} limit={limit} committed={committed} covered={row.covered} given={given} income={income} size="sm" />
       <div className="min-w-0 flex-1">
         <p className="line-clamp-3 [overflow-wrap:anywhere] text-[14.5px] leading-snug text-ink">
           <GuardedLink
@@ -194,15 +200,14 @@ function Bar({
               </span>
             </>
           )}
+          {sources && (
+            <>
+              <span className="tracking-[3px]"> </span>
+              <ExtraChip category={row.name} month={month} spent={row.spent} limit={limit} sources={sources} className="relative -top-px" />
+            </>
+          )}
         </p>
-        {said &&
-          (paid ? (
-            <CoveredBadge category={row.name} month={month} spent={row.spent} limit={limit} covered={row.covered} sources={sources}>
-              <span className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-2 underline decoration-ink-3/50 decoration-dotted underline-offset-[3px]">{said}</span>
-            </CoveredBadge>
-          ) : (
-            <p className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-2">{said}</p>
-          ))}
+        {said && <p className="line-clamp-2 [overflow-wrap:anywhere] text-[12.5px] leading-snug text-ink-2">{said}</p>}
       </div>
       <p className="tabular pointer-events-none relative shrink-0 text-right leading-snug">
         {limit > 0 ? (

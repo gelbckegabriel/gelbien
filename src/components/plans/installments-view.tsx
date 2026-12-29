@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ask } from "@/lib/ask";
 import { useMutate } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
-import { installmentsOf, planStanding } from "@/lib/plans";
+import { hasPast, installmentsOf, planStanding, stopped } from "@/lib/plans";
 import type { Dataset, Plan } from "@/lib/types";
 import { useMediaQuery } from "@/lib/use-media";
 import { cn, round2, sum, todayISO } from "@/lib/utils";
@@ -37,11 +37,14 @@ export function InstallmentsView({ ds, open, plan: opened, onClose }: { ds: Data
   const future = parts.filter((p) => p.date > today);
   const paid = parts.length - future.length;
   const counts = plan.status === "active" && standing.owed > 0;
+  // some paid in past months: the rest can be cancelled, and those months keep it. Before that it can go for good.
+  const past = hasPast(plan, ds, today);
+  const canCancel = past && plan.status === "active" && future.length > 0;
 
   const cancelRemaining = async () => {
     if (!(await ask({ icon: XCircle, title: t("plans.cancelConfirm"), detail: plan.name, body: t("plans.cancelBody"), action: t("plans.cancelRemaining"), cancel: t("plans.cancelKeep") }))) return;
     if (future.length) mutate.mutate({ op: "deleteTransactions", ids: future.map((p) => p.id) });
-    mutate.mutate({ op: "upsertPlan", plan: { ...plan, status: "cancelled" } });
+    mutate.mutate({ op: "upsertPlan", plan: stopped(plan, today) });
     toast(t("plans.cancelled"));
     onClose();
   };
@@ -62,17 +65,14 @@ export function InstallmentsView({ ds, open, plan: opened, onClose }: { ds: Data
       </span>
     </span>
   );
-  const footer = (
-    <div className="flex items-center justify-between gap-2">
-      {plan.status === "active" && future.length > 0 && (
-        <Button variant="ghost" className="-ml-2 px-2.5" onClick={cancelRemaining}>
-          <XCircle className="h-4 w-4" /> {t("plans.cancelRemaining")}
-        </Button>
-      )}
-      <Button variant="ghost" className="-mr-2 ml-auto px-2.5 text-bad hover:text-bad" onClick={remove}>
-        <Trash2 className="h-4 w-4" /> {t("common.delete")}
-      </Button>
-    </div>
+  const footer = canCancel ? (
+    <Button variant="ghost" className="-ml-2 px-2.5" onClick={cancelRemaining}>
+      <XCircle className="h-4 w-4" /> {t("plans.cancelRemaining")}
+    </Button>
+  ) : past ? undefined : (
+    <Button variant="ghost" className="-ml-2 px-2.5 text-bad hover:text-bad" onClick={remove}>
+      <Trash2 className="h-4 w-4" /> {t("common.delete")}
+    </Button>
   );
   const body = (
     <>

@@ -9,7 +9,7 @@ import { usePointed } from "@/lib/use-pointed";
 import { useSize } from "@/lib/use-size";
 import { addMonths, clamp, cn, sum } from "@/lib/utils";
 import { ICONS } from "../icons";
-import { CardBody, ChartCard, type CardPart } from "./chart-card";
+import { CardBody, PointCard, type CardPart } from "./chart-card";
 import { GOLD } from "./kit";
 
 /** A commitment on the road */
@@ -205,9 +205,9 @@ export function RoadSteps({ stops, added, said, span, nowMonth, phone, size, sig
         )}
       </div>
       {at !== null && spot && (
-        <ChartCard box={box} at={spot}>
+        <PointCard box={box} at={spot}>
           <CardBody title={f.monthLong(addMonths(nowMonth, at))} total={f.amount(real[at])} parts={partsOf(at)} of={most} written={f.amount} note={noteOf(at)} />
-        </ChartCard>
+        </PointCard>
       )}
       {width > 0 && height > 0 && (
         <>

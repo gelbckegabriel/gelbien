@@ -6,7 +6,9 @@ import { incomeSplit, type IncomeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset, Priority } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
+import { useOver } from "@/lib/use-pointed";
 import { cn } from "@/lib/utils";
+import { CardBody, PointCard } from "./chart-card";
 import { Segmented } from "../ui/form";
 import { MoneyText } from "../ui/misc";
 import { Sweep } from "../ui/sweep";
@@ -36,6 +38,8 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
   const going = months.at(-1)?.partial && (months.at(-1)?.income ?? 0) > 0 ? months.at(-1)! : null;
   const [pick, setPick] = useView("dash.income.month", "last", ["last", "current"] as const);
   const shown = last && !(going && pick === "current") ? last : going;
+  const { box, on, over: point } = useOver<string>();
+  const told = on && months.find((m) => on.key.startsWith(m.month));
   const rate = (m: IncomeMonth) => (m.income > 0 ? m.saved / m.income : 0);
   const name = (key: Priority | "saved") => (key === "saved" ? t("dash.split.saved") : t(`priority.${key}`));
   // more went out than came in: the bar is the spending, the income only part of it
@@ -89,7 +93,22 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
           )}
         </p>
       ) : (
-        <>
+        <div ref={box} className="relative flex flex-1 flex-col">
+          {on && told && (
+            <PointCard box={box} at={on}>
+              <CardBody
+                title={f.monthLong(told.month)}
+                what={told.income > 0 ? t("review.f.in") : t("dash.trend.spent")}
+                total={f.amount(told.income > 0 ? told.income : told.base)}
+                parts={shares(told)
+                  .filter((s) => s.value > 0)
+                  .map((s) => ({ name: name(s.key), amount: s.key === "saved" ? told.saved : told[s.key], color: s.color }))}
+                of={told.base}
+                written={f.amount}
+                note={told.saved < 0 && told.income > 0 ? <span className="text-bad">{t("dash.trend.beyond", { amount: f.amount(-told.saved) })}</span> : told.partial && t("dash.split.soFar")}
+              />
+            </PointCard>
+          )}
           {/* one number and a few words: the share saved, or how far spending went past the income */}
           <p className="mb-5 flex items-baseline gap-2.5">
             <span className={cn("text-[30px] font-semibold leading-none tracking-tight", over ? "text-bad" : "text-gold")}>
@@ -115,15 +134,15 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
               </span>
             )}
           </div>
-          <div className="h-7 overflow-hidden rounded-lg" role="img" aria-label={legend.map((s) => `${name(s.key)} ${f.pct1(s.value)}`).join(", ")}>
+          <div className="h-7 overflow-hidden rounded-lg" {...point(`${shown.month}|big`)} role="img" aria-label={legend.map((s) => `${name(s.key)} ${f.pct1(s.value)}`).join(", ")}>
             <Sweep className="h-full" contentClassName="flex gap-[2px]">
               {shares(shown).map((s) => (s.value > 0 ? <span key={s.key} className="h-full" style={{ width: `${s.value * 100}%`, background: s.color }} /> : null))}
             </Sweep>
           </div>
-          {/* each part's share of the bar (the amounts are in the table, and on hover) */}
+          {/* each part's share of the bar (the amounts are in the table, and in the card of the bar) */}
           <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
             {legend.map((s) => (
-              <li key={s.key} className="flex items-center gap-1.5 text-ink-2" title={f.money(s.amount)}>
+              <li key={s.key} className="flex items-center gap-1.5 text-ink-2">
                 <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: s.color }} />
                 {name(s.key)}
                 <span className="tabular font-semibold text-ink">{f.pct1(s.value)}</span>
@@ -139,9 +158,9 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
               </p>
               <ul className="space-y-1.5">
                 {months.map((m) => (
-                  <li key={m.month} className={cn("flex items-center gap-2.5 text-xs", m.partial && m.month !== shown.month && "opacity-55")} title={m.partial ? t("dash.split.soFar") : undefined}>
+                  <li key={m.month} className={cn("flex items-center gap-2.5 text-xs", m.partial && m.month !== shown.month && "opacity-55")}>
                     <span className={cn("w-9 shrink-0", m.month === shown.month ? "font-semibold text-gold-bright" : "text-ink-3")}>{f.monthShort(m.month)}</span>
-                    <span className="flex h-2.5 min-w-0 flex-1 gap-px overflow-hidden rounded-[3px] bg-white/5">
+                    <span {...point(m.month)} className="flex h-2.5 min-w-0 flex-1 gap-px overflow-hidden rounded-[3px] bg-white/5">
                       {m.base > 0 && shares(m).map((s) => (s.value > 0 ? <span key={s.key} style={{ width: `${s.value * 100}%`, background: s.color }} /> : null))}
                     </span>
                     <span className={cn("tabular w-12 shrink-0 text-right", m.income <= 0 ? "text-ink-3" : m.saved < 0 ? "text-bad" : m.month === shown.month ? "text-gold-bright" : "text-ink-2")}>
@@ -152,7 +171,7 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
               </ul>
             </div>
           )}
-        </>
+        </div>
       )}
     </ChartCard>
   );

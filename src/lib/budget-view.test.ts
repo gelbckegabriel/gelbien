@@ -48,10 +48,11 @@ describe("budgetRows", () => {
   });
 
   it("says when extra money paid for what went over, all of it or a part", () => {
-    const spent = new Map([["A", 260], ["B", 150]]);
-    const { look } = budgetRows({ ...base, categories: cats("A", "B"), limits: { A: 160, B: 100 }, spent, covered: new Map([["A", 100], ["B", 20]]) });
-    // the furthest over comes first
-    expect(look.map((r) => [r.name, r.note, r.left])).toEqual([["A", "covered", -100], ["B", "partly", -50]]);
+    const spent = new Map([["A", 260], ["B", 200]]);
+    const { look, fine } = budgetRows({ ...base, categories: cats("A", "B"), limits: { A: 160, B: 100 }, spent, covered: new Map([["A", 100], ["B", 20]]) });
+    // what it paid for isn't off the budget: only the other one needs a look
+    expect(look.map((r) => [r.name, r.note, r.left])).toEqual([["B", "partly", -100]]);
+    expect(fine.map((r) => [r.name, r.note, r.left])).toEqual([["A", "covered", -100]]);
   });
 
   it("only calls it close when it isn't just bills paid as planned", () => {

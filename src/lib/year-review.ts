@@ -4,7 +4,7 @@
  */
 import { categoryLookup } from "./finance";
 import { OTHER_COLOR } from "./defaults";
-import { netWorthSeries } from "./goals";
+import { netWorthSeries, worthChange } from "./goals";
 import type { Dataset, MoneyInKind } from "./types";
 import { addTo, daysBetween, lastDayOf, monthOf, normalize, pad, round2, sum, todayISO } from "./utils";
 
@@ -68,7 +68,7 @@ export function yearReview(ds: Dataset, year: number, today = todayISO()): YearR
   const calmest = ended.length >= 2 ? [...ended].sort((a, b) => a.spent - b.spent)[0] : null;
 
   const series = netWorthSeries(ds, monthOf(last), 12).filter((p) => p.month.startsWith(`${y}-`));
-  const worth = series.length >= 2 ? { from: series[0].month, change: round2(series[series.length - 1].total - series[0].total), points: series.map((p) => p.total) } : null;
+  const worth = series.length >= 2 ? { from: series[0].month, change: worthChange(ds, lastDayOf(series[0].month), lastDayOf(series[series.length - 1].month))!.change, points: series.map((p) => p.total) } : null;
 
   const ins = (ds.moneyIn ?? []).filter((m) => m.date.startsWith(`${y}-`) && m.date <= last);
   const kinds = new Map<MoneyInKind, number>();

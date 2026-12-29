@@ -1,22 +1,24 @@
 "use client";
 
-import { CalendarDays, CircleAlert, CircleCheck, Receipt, TrendingUp, Wallet } from "lucide-react";
+import { CalendarDays, CircleAlert, CircleCheck, Gift, Receipt, TrendingUp, Wallet } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useId } from "react";
-import type { MonthForecast, MonthSummary } from "@/lib/finance";
+import { extraPlan, usualPlan, type MonthForecast, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
+import type { ExtraSource } from "@/lib/money-goes";
 import { SWEEP } from "@/lib/motion";
 import { cn, sum } from "@/lib/utils";
+import { MonthExtra } from "../extra-chip";
 import { Card } from "../ui/card";
 import { AnimatedNumber, Badge, Delta, fitFont, MoneyText } from "../ui/misc";
 import { Sweep } from "../ui/sweep";
 
 /**
- * The budget as one capsule: spent (gold, red past the budget), the bills still due (hatched) and what's
- * free (the empty track), with a coin where the plan says spending should be by today.
+ * The budget as one capsule: spent (gold, mint what extra money paid for, red past the budget), the bills still due
+ * (hatched) and what's free (the empty track), with a coin where the plan says spending should be by today.
  */
-function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; planToday: number | null }) {
+function BudgetBar({ s, sources, bills, planToday }: { s: MonthSummary; sources: ReadonlyMap<string, ExtraSource[]>; bills: number; planToday: number | null }) {
   const { t, f } = useI18n();
   const budget = s.budgetTotal;
   const spent = Math.max(0, s.total);
@@ -24,26 +26,24 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
   // past the budget the bar stretches to fit, and a line marks where the budget ends
   const scale = Math.max(budget, spent + due);
   const within = Math.min(spent, budget) / scale;
+  const extra = Math.min(within, s.paidByExtra / scale);
   const over = Math.max(0, spent - budget) / scale;
   const cap = budget / scale;
   const plan = planToday === null ? null : Math.min(planToday, scale) / scale;
   const segments = [
-    { key: "spent", width: within, className: "gold-bar" },
+    { key: "spent", width: within - extra, className: "gold-bar" },
+    { key: "extra", width: extra, className: "extra-bar" },
     { key: "over", width: over, className: "bg-bad" },
     { key: "due", width: due / scale, className: "gold-hatch" },
   ].filter((x) => x.width > 0);
   const used = sum(segments, (x) => x.width);
 
   return (
-    <div
-      role="img"
-      aria-label={t("dash.hero.barLabel", { spent: f.money(spent), bills: f.money(due), budget: f.money(budget) })}
-      className={cn("relative", plan !== null ? "mt-11" : "mt-6")}
-    >
+    <div className={cn("relative", plan !== null ? "mt-11" : "mt-6")}>
       {plan !== null && (
         <>
           {/* the label slides with the coin but never past either end of the bar */}
-          <span className="absolute -top-9 whitespace-nowrap text-[10.5px] text-ink-2" style={{ left: `${plan * 100}%`, transform: `translateX(-${plan * 100}%)` }}>
+          <span aria-hidden className="absolute -top-9 whitespace-nowrap text-[10.5px] text-ink-2" style={{ left: `${plan * 100}%`, transform: `translateX(-${plan * 100}%)` }}>
             {t("dash.hero.planToday")}
           </span>
           <motion.span
@@ -57,7 +57,7 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
         </>
       )}
       {cap < 1 && <span className="absolute -top-1 z-[1] h-[30px] w-0.5 -translate-x-1/2 rounded-full bg-bad" style={{ left: `${cap * 100}%` }} />}
-      <div className="h-[22px] rounded-full border border-white/[0.06] bg-[#0b0b0e] p-[3px]">
+      <div role="img" aria-label={[t("dash.hero.barLabel", { spent: f.money(spent), bills: f.money(due), budget: f.money(budget) }), extra > 0 && t("budget.vs.fromExtra", { amount: f.money(s.paidByExtra) })].filter(Boolean).join(", ")} className="h-[22px] rounded-full border border-white/[0.06] bg-[#0b0b0e] p-[3px]">
         {used > 0 && (
           <Sweep delay={0.1} className="h-full min-w-min rounded-full transition-[width] duration-500 ease-out" contentClassName="flex gap-[3px]" style={{ width: `${used * 100}%` }}>
             {/* another month: they make room for each other, a new one from nothing */}
@@ -67,8 +67,19 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
           </Sweep>
         )}
       </div>
+      {extra > 0 && (
+        // over its mint part, inside the capsule's edge (4px): where that money came from. The same as under the bar
+        <MonthExtra
+          sources={sources}
+          planned={usualPlan(s)}
+          paid={s.paidByExtra}
+          mouseOnly
+          className="absolute top-1 h-3.5 min-w-3 rounded-full transition-colors after:absolute after:-inset-x-0.5 after:-inset-y-2 after:content-[''] hover:bg-white/30"
+          style={{ left: `calc(4px + (100% - 8px) * ${within - extra})`, width: `calc((100% - 8px) * ${extra})` }}
+        />
+      )}
       {/* quarters of the budget, the last one where it ends */}
-      <div className="relative mx-[3px] mt-1.5 h-3 text-[10px] text-ink-3/70">
+      <div aria-hidden className="relative mx-[3px] mt-1.5 h-3 text-[10px] text-ink-3/70">
         {[0, 0.25, 0.5, 0.75, 1].map((k) => (
           <span key={k} className="absolute tabular" style={{ left: `${k * cap * 100}%`, transform: `translateX(-${k * 100}%)` }}>
             {k ? f.pct(k) : "0"}
@@ -79,27 +90,28 @@ function BudgetBar({ s, bills, planToday }: { s: MonthSummary; bills: number; pl
   );
 }
 
-function Stat({ icon, label, children, tone }: { icon: React.ReactNode; label: string; children: React.ReactNode; tone?: "good" | "bad" }) {
+function Stat({ icon, label, children, tone, opens }: { icon: React.ReactNode; label: string; children: React.ReactNode; tone?: "good" | "bad" | "extra"; /** it says more when it's pointed at */ opens?: boolean }) {
+  const colour = tone && TONE_TEXT[tone];
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <span className="flex min-w-0 items-center gap-2.5 text-left">
       {/* no room for the icons on a phone */}
-      <span className={cn("hidden h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-white/[0.07] bg-white/[0.04] sm:grid", tone === "good" ? "text-good" : tone === "bad" ? "text-bad" : "text-gold")}>
-        {icon}
+      <span className={cn("hidden h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-white/[0.07] bg-white/[0.04] sm:grid", colour ?? "text-gold")}>{icon}</span>
+      <span className="block min-w-0 flex-1 @container">
+        <span className={cn("block text-[11.5px] leading-tight text-ink-3", opens && OPENS)}>{label}</span>
+        <span className={cn("mt-0.5 block font-semibold tracking-tight", colour ?? "text-ink")}>{children}</span>
       </span>
-      <div className="min-w-0 flex-1 @container">
-        <p className="text-[11.5px] leading-tight text-ink-3">{label}</p>
-        <div className={cn("mt-0.5 font-semibold tracking-tight", tone === "good" ? "text-good" : tone === "bad" ? "text-bad" : "text-ink")}>{children}</div>
-      </div>
-    </div>
+    </span>
   );
 }
+/** a name that says more when it's pointed at, or tapped */
+const OPENS = "underline decoration-ink-3/60 decoration-dotted underline-offset-[3px]";
 
 /** A figure in a stat: its cents drawn smaller, shrunk to its box rather than cut off */
 function StatMoney({ value, format }: { value: number; format: (n: number) => string }) {
   return <AnimatedNumber smallCents value={value} format={format} style={{ fontSize: fitFont(format(value), "17px") }} className="block whitespace-nowrap" />;
 }
 
-const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad" } as const;
+const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad", extra: "text-extra" } as const;
 
 /**
  * The bar's budget as a donut, for a phone: spent from the top (amber when heading over, red once over),
@@ -119,6 +131,8 @@ function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number;
   const scale = Math.max(s.budgetTotal, spent + due);
   const spentLen = (spent / scale) * c;
   const dueLen = (due / scale) * c;
+  // what extra money paid for, at the end of what's spent
+  const extraLen = Math.min(spent, s.paidByExtra) / scale * c;
   const stroke = tone === "bad" ? "var(--color-bad)" : tone === "warn" ? "var(--color-warn)" : `url(#${id}-gold)`;
   return (
     <div className="relative h-[88px] w-[88px] shrink-0">
@@ -153,6 +167,7 @@ function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number;
         <g mask={`url(#${id}-sweep)`} fill="none" strokeWidth="12" className="*:transition-[stroke-dasharray,stroke-dashoffset] *:duration-500 *:ease-out">
           {dueLen > gap * 2 && <circle cx="50" cy="50" r={r} stroke={`url(#${id}-hatch)`} strokeDasharray={`${dueLen - gap * 2} ${c}`} strokeDashoffset={-(spentLen + gap)} />}
           {spentLen > 0 && <circle cx="50" cy="50" r={r} stroke={stroke} strokeDasharray={`${spentLen} ${c}`} />}
+          {extraLen > 0 && <circle cx="50" cy="50" r={r} stroke="var(--color-extra)" strokeDasharray={`${extraLen} ${c}`} strokeDashoffset={-(spentLen - extraLen)} />}
         </g>
       </svg>
       <div className="absolute inset-0 grid place-items-center">
@@ -163,22 +178,23 @@ function BudgetDonut({ s, bills, used, tone }: { s: MonthSummary; bills: number;
 }
 
 /** A line of the donut's key: its swatch, what it is, how much */
-function KeyRow({ swatch, label, value, tone }: { swatch?: string; label: string; value: string; tone?: "good" | "bad" }) {
+function KeyRow({ swatch, label, value, tone, opens }: { /** it says more when it's tapped */ opens?: boolean;  swatch?: string; label: string; value: string; tone?: "good" | "bad" | "extra" }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <span className="flex w-full items-center justify-between gap-3">
       <span className="flex min-w-0 items-center gap-2 text-ink-2">
         <span className={cn("h-2.5 w-2.5 shrink-0 rounded-[3px]", swatch ?? "invisible")} />
-        <span className="truncate">{label}</span>
+        <span className={cn("truncate", opens && cn("pb-0.5", OPENS))}>{label}</span>
       </span>
       <span className={cn("shrink-0 whitespace-nowrap font-medium tabular", tone ? TONE_TEXT[tone] : "text-ink")}>
         <MoneyText text={value} />
       </span>
-    </div>
+    </span>
   );
 }
 
 export function Hero({
   s,
+  sources,
   prevTotal,
   name,
   bills = 0,
@@ -186,6 +202,8 @@ export function Hero({
   planToday = null,
 }: {
   s: MonthSummary;
+  /** the records the month's extra money came from, by category (extraSources) */
+  sources: ReadonlyMap<string, ExtraSource[]>;
   prevTotal: number;
   name?: string;
   /** still to pay this month */
@@ -220,6 +238,15 @@ export function Hero({
           ? { tone: "good" as const, icon: <CircleCheck className="h-3.5 w-3.5" />, text: t("dash.hero.under", { amount: f.money(s.remaining) }), short: t("dash.hero.statusUnder") }
           : null;
   const free = live ? left : s.remaining;
+  const extra = extraPlan(s);
+  const explained = { sources, planned: usualPlan(s), paid: s.paidByExtra };
+  const extraStat = extra > 0 && (
+    <MonthExtra {...explained} className="block min-w-0 rounded-lg">
+      <Stat opens icon={<Gift className="h-4 w-4" />} label={t("dash.extra")} tone="extra">
+        <StatMoney value={extra} format={(n) => `+${f.money(n)}`} />
+      </Stat>
+    </MonthExtra>
+  );
 
   return (
     <Card className="p-6 sm:p-7">
@@ -263,7 +290,12 @@ export function Hero({
                 value={f.money(Math.abs(free))}
                 tone={free >= 0 ? "good" : "bad"}
               />
-              <KeyRow label={t("dash.hero.budget")} value={f.money(s.budgetTotal)} />
+              {extra > 0 && (
+                <MonthExtra {...explained} className="block w-full rounded-md after:absolute after:-inset-x-2 after:-inset-y-1.5 after:content-['']">
+                  <KeyRow opens swatch="bg-extra" label={t("dash.extra")} value={`+${f.money(extra)}`} tone="extra" />
+                </MonthExtra>
+              )}
+              <KeyRow label={t("dash.hero.budget")} value={f.money(usualPlan(s))} />
             </div>
           </div>
           {live && (
@@ -304,7 +336,8 @@ export function Hero({
           />
           {hasBudget ? (
             <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-ink-3">
-              {t("dash.ofBudget", { budget: f.amount(s.budgetTotal) })}
+              {/* with what extra money added to the plan, as the percentage and the bar are: how much that is, under them */}
+              {t(extra > 0 ? "dash.ofBudgetExtra" : "dash.ofBudget", { budget: f.amount(s.budgetTotal) })}
               <Badge tone={used > 1 ? "bad" : used >= 0.85 ? "warn" : "gold"} className="px-2.5 text-xs">
                 {f.pct(used)}
               </Badge>
@@ -326,10 +359,10 @@ export function Hero({
 
         {hasBudget && (
           <>
-            <BudgetBar s={s} bills={live ? bills : 0} planToday={live ? planToday : null} />
+            <BudgetBar s={s} sources={sources} bills={live ? bills : 0} planToday={live ? planToday : null} />
             {/* what's left to work with: only while the month is running (a closed month's result is in the tag) */}
-            {live && (
-              <div className="mt-4 grid grid-cols-3 gap-3">
+            {live ? (
+              <div className={cn("mt-4 grid items-end gap-3", extra > 0 ? "grid-cols-2 gap-y-4 md:grid-cols-4" : "grid-cols-3")}>
                 <Stat icon={<Wallet className="h-4 w-4" />} label={left >= 0 ? t("dash.hero.free") : t("dash.hero.over")} tone={left >= 0 ? "good" : "bad"}>
                   <StatMoney value={Math.abs(left)} format={f.money} />
                 </Stat>
@@ -339,7 +372,10 @@ export function Hero({
                 <Stat icon={<Receipt className="h-4 w-4" />} label={t("dash.hero.billsDue")}>
                   {bills > 0 ? <StatMoney value={bills} format={f.money} /> : <span className="text-[17px] text-ink-3">{t("common.none")}</span>}
                 </Stat>
+                {extraStat}
               </div>
+            ) : (
+              extraStat && <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">{extraStat}</div>
             )}
           </>
         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CalendarRange, Landmark, Percent, Route, Scale, StickyNote, Trash2, TrendingDown } from "lucide-react";
+import { Archive, CalendarDays, CalendarRange, Landmark, Percent, Route, Scale, StickyNote, Trash2, TrendingDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ask } from "@/lib/ask";
@@ -10,7 +10,7 @@ import { summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { readLocalJson, writeLocal } from "@/lib/local";
 import { compareLoans, loanCourse, payingMore, plannedDate, type PayMore } from "@/lib/plan-sim";
-import { extraIn, financed, owedOn, planSchedule, planStanding, shiftDate, yearlySplit } from "@/lib/plans";
+import { extraIn, financed, hasPast, owedOn, planSchedule, planStanding, shiftDate, stopped, yearlySplit } from "@/lib/plans";
 import { LOAN_KINDS, type Amortization, type Dataset, type Mutation, type Plan, type PlanKind, type PrepayMode } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
 import { addMonths, clamp, cn, currentMonth, monthOf, monthsBetween, parseAmount, round2, todayISO, uid } from "@/lib/utils";
@@ -183,6 +183,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
       status: plan?.status ?? ("active" as const),
       notes: notes.trim(),
       createdAt: plan?.createdAt || new Date().toISOString(),
+      endedOn: plan?.endedOn ?? "",
     };
     if (isInst) {
       const total = withInterest && parseAmount(totalIn) > priceValue ? parseAmount(totalIn) : priceValue;
@@ -283,7 +284,18 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const onSave = useSettled(strip, save);
 
   const remove = async () => {
-    if (!plan || !(await ask({ icon: Trash2, title: t("plans.deleteConfirm"), detail: plan.name, body: t("plans.deleteBody"), action: t("common.delete") }))) return;
+    if (!plan) return;
+    // with payments from past months it's stopped instead, like an account that's closed: deleted, it would leave those
+    // months' plans, and its payments would look like overspending in their category
+    if (hasPast(plan, ds)) {
+      const body = `${t("plans.stopBody")}${ds.accounts.some((a) => a.id === plan.accountId && !a.archived) ? ` ${t("plans.stopAccount")}` : ""}`;
+      if (!(await ask({ icon: Archive, tone: "gold", title: t("plans.stopConfirm"), detail: plan.name, body, action: t("plans.stop") }))) return;
+      mutate.mutate({ op: "upsertPlan", plan: stopped(plan) });
+      toast(t("plans.stopped"), { action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "upsertPlan", plan }) } });
+      onClose();
+      return;
+    }
+    if (!(await ask({ icon: Trash2, title: t("plans.deleteConfirm"), detail: plan.name, body: t("plans.deleteBody"), action: t("common.delete") }))) return;
     mutate.mutate({ op: "deletePlan", id: plan.id });
     toast(t("plans.deleted"), {
       action: {

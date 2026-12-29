@@ -3,7 +3,7 @@
 import { BellRing, CalendarPlus, ChevronDown, Landmark, Plus } from "lucide-react";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { balanceHistory, checkInMonths, checkInStatus, latestBalances, netWorth, netWorthSeries, signedBalance } from "@/lib/goals";
+import { balanceHistory, checkInMonths, checkInStatus, latestBalances, netWorth, netWorthSeries, signedBalance, worthChange } from "@/lib/goals";
 import { downloadFile } from "@/lib/files";
 import { monthlyReminderIcs } from "@/lib/ics";
 import { useI18n } from "@/lib/i18n";
@@ -13,8 +13,9 @@ import { useMutate } from "@/lib/data/hooks";
 import { inOrder } from "@/lib/reorder";
 import { useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { cn, currentMonth, monthOf, monthsBetween, round2, sum, todayISO } from "@/lib/utils";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, GOOD, INK, TooltipBox } from "../charts/kit";
+import { addMonths, cn, currentMonth, lastDayOf, monthOf, monthsBetween, round2, sum, todayISO } from "@/lib/utils";
+import { ChartTip } from "../charts/chart-card";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, GOOD, INK } from "../charts/kit";
 import { DayGrid } from "../entry/cells";
 import { Panel } from "../entry/panel";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
@@ -80,7 +81,8 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
   };
   const now = netWorth(ds);
   const first = series[0];
-  const change = first && series.length > 1 ? round2(now.total - first.total) : null;
+  const growth = first && series.length > 1 ? worthChange(ds, lastDayOf(first.month), todayISO()) : null;
+  const change = growth?.change ?? null;
   const checked = checkInMonths(ds.balances);
   const status = checkInStatus(ds);
   const markOf = (m: string): Mark => (checked.has(m) ? "done" : m === currentMonth() ? (status.due ? "due" : "next") : "none");
@@ -128,6 +130,8 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
             {t("nw.assets")} {f.amount(now.assets)} · {t("nw.debts")} {f.amount(now.debts)}
           </span>
         </p>
+        {/* the line goes up by it too, and that isn't growth */}
+        {!!growth?.brought && <p className="mt-0.5 text-[12.5px] text-ink-3">{t("nw.brought", { amount: f.amount(growth.brought) })}</p>}
       </div>
       {series.length === 0 ? (
         <p className="flex flex-1 items-center justify-center py-10 text-center text-sm text-ink-3">{t("nw.empty")}</p>
@@ -156,18 +160,43 @@ export function NetWorthCard({ ds, className }: { ds: Dataset; className?: strin
               <ReferenceLine y={0} stroke={INK.axis} />
               <Tooltip
                 cursor={{ stroke: "#ffffff30" }}
-                content={({ active, payload, label }) => {
+                content={({ active, payload, label, coordinate }) => {
                   if (!active || !payload?.length) return null;
                   const p = payload[0].payload as { assets: number; debts: number; total: number };
+                  const m = String(label);
+                  const before = addMonths(m, -1);
+                  const grew = worthChange(ds, lastDayOf(before), lastDayOf(m))?.change ?? 0;
+                  const mark = markOf(m);
                   return (
-                    <TooltipBox
-                      title={f.monthLong(String(label))}
-                      rows={[
-                        { label: t("nw.total"), value: f.amount(p.total), color: GOLD },
-                        { label: t("nw.assets"), value: f.amount(p.assets) },
-                        { label: t("nw.debts"), value: f.amount(p.debts) },
-                        { label: t("nw.mark.title"), value: markText[markOf(String(label))] },
-                      ]}
+                    <ChartTip
+                      at={coordinate}
+                      value={p.total}
+                      title={f.monthLong(m)}
+                      total={f.amount(p.total)}
+                      parts={p.debts > 0 ? [{ name: t("nw.assets"), amount: p.assets, color: GOOD }, { name: t("nw.debts"), amount: p.debts, color: BAD }] : []}
+                      of={p.assets + p.debts}
+                      written={f.amount}
+                      note={
+                        (grew !== 0 || mark !== "done") && (
+                          <>
+                            {grew !== 0 && (
+                              <p>
+                                <span className={grew > 0 ? "text-good" : "text-bad"}>
+                                  {grew > 0 ? "+" : ""}
+                                  {f.amount(grew)}
+                                </span>{" "}
+                                {t("nw.since", { month: f.monthName(before) })}
+                              </p>
+                            )}
+                            {/* why it didn't move, or may still */}
+                            {mark !== "done" && (
+                              <p>
+                                {t("nw.mark.title")}: {markText[mark]}
+                              </p>
+                            )}
+                          </>
+                        )
+                      }
                     />
                   );
                 }}

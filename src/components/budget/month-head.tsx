@@ -2,7 +2,7 @@
 
 import { CalendarClock, ClipboardCheck, Gauge, Gift, PiggyBank, Receipt } from "lucide-react";
 import type { BillCharge } from "@/lib/bills";
-import type { MonthSummary } from "@/lib/finance";
+import type { Cover, MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { clamp, cn, round2, sum } from "@/lib/utils";
@@ -14,7 +14,11 @@ import { Ink, tightStripes } from "./ink";
 
 export interface MonthHeadProps {
   s: MonthSummary;
+  /** the limits and the commitments, with what extra money added to them (`fromExtra` of it) */
   planned: number;
+  fromExtra: number;
+  /** of what was spent, what extra money paid for (paidByExtra) */
+  paid: number;
   net: number;
   /** spending the plan doesn't cover: categories without a limit */
   unplanned: number;
@@ -22,7 +26,9 @@ export interface MonthHeadProps {
   committed: BillCharge[];
   /** money in this month, what of it covers overspending and what's saved (coverOverspending) */
   extra: number;
-  cover: { used: number; saved: number };
+  cover: Cover;
+  /** what it was said to go to, by category: in `planned` already */
+  given: Record<string, number>;
   /** spending on plan by day, cumulative (expectedPace) */
   paceByDay: number[];
   /** to where the plan is made */
@@ -41,12 +47,16 @@ interface Fact {
 /**
  * How the month is going against the plan. The card is the bar: filled by what's spent, striped by the bills
  * still to pay, with a line where today is at the planned pace. What's free to spend is written on it, and
- * what's behind that under it (spent, bills, pace, extra money, and what was saved once the month is over).
+ * what's behind that under it (spent, bills, pace, extra money, and what was saved once the month is over). What extra money
+ * paid for is mint, and never "over the plan": the plan is the usual one plus that.
  */
-export function MonthHead({ s, planned, net, unplanned, committed, extra, cover, paceByDay, onPlan }: MonthHeadProps) {
+export function MonthHead({ s, planned, fromExtra, paid, net, unplanned, committed, extra, cover, given, paceByDay, onPlan }: MonthHeadProps) {
   const { t, f } = useI18n();
   const openReview = useUi((st) => st.openReview);
   const spent = s.total;
+  const gifts = Object.entries(given);
+  const some = (names: string[]) => `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`;
+  const overs = some([...cover.covered.keys()]);
   const bills = round2(sum(committed, (c) => c.sub.amount));
   // what's free once the bills still to pay are set aside
   const left = round2(planned - spent - bills);
@@ -94,7 +104,8 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
         </FactIcon>
       ),
       label: t("budget.vs.spent"),
-      note: `${t("budget.vs.ofPlan", { pct: f.pct(spent / planned) })}${unplanned > 0 ? ` · ${t("budget.vs.noLimit", { amount: f.amount(unplanned) })}` : ""}`,
+      // how much of it didn't come out of the income says more than its share of the plan, which the card is
+      note: `${paid > 0 ? t("budget.vs.fromExtra", { amount: f.amount(paid) }) : t("budget.vs.ofPlan", { pct: f.pct(spent / planned) })}${unplanned > 0 ? ` · ${t("budget.vs.noLimit", { amount: f.amount(unplanned) })}` : ""}`,
       value: f.amount(spent),
     });
   if (bills > 0)
@@ -107,7 +118,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
         </FactIcon>
       ),
       label: t("budget.vs.bills"),
-      note: `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`,
+      note: some(names),
       value: f.amount(bills),
     });
   if (expected !== null)
@@ -132,12 +143,14 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
         </FactIcon>
       ),
       label: t("dash.extra"),
-      note:
-        cover.used > 0 && cover.saved > 0
-          ? t("budget.vs.extraSplit", { covers: f.amount(cover.used), saved: f.amount(cover.saved) })
-          : cover.used > 0
-            ? t("budget.vs.extraAllCovers")
-            : t("budget.vs.extraAllSaved"),
+      // what it was for (how much is on each of them), and what the rest of it did
+      note: [
+        gifts.length > 0 && t("budget.vs.extraFor", { names: some(gifts.map(([name]) => name)) }),
+        cover.used > 0 && (gifts.length || cover.saved > 0 ? t("budget.vs.extraCovers", { amount: f.amount(cover.used), names: overs }) : t("budget.vs.extraAllCovers", { names: overs })),
+        cover.saved > 0 && (gifts.length || cover.used > 0 ? t("in.goes.savedPart", { amount: f.amount(cover.saved) }) : t("budget.vs.extraAllSaved")),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       value: `+${f.amount(extra)}`,
       tone: "text-extra",
     });
@@ -150,7 +163,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
         </FactIcon>
       ),
       label: t("in.split.saved"),
-      note: planned > 0 ? t("budget.vs.savedNote", { planned: f.amount(round2(net - planned)) }) : undefined,
+      note: planned > 0 ? t("budget.vs.savedNote", { planned: f.amount(round2(net + fromExtra - planned)) }) : undefined,
       value: f.amount(saved),
       tone: saved < 0 ? "text-bad" : "text-gold-bright",
     });
@@ -159,7 +172,7 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
     <Section title={t("budget.vs.title")} note={subtitle} keepNote>
       <RiseSection className="relative isolate overflow-hidden rounded-[1.375rem] bg-surface @container">
         <div className="relative overflow-hidden">
-          {compare && <Ink color="var(--color-good)" billColor="var(--color-gold)" limit={planned} spent={spent} bills={bills} line={4} />}
+          {compare && <Ink color="var(--color-good)" billColor="var(--color-gold)" limit={planned} spent={spent} extra={paid} bills={bills} line={4} />}
           <div className="relative px-5 pb-5 pt-5 @[44rem]:px-6">
             {mark !== null && (
               <span title={t("budget.vs.todayMarker")} className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-linear-to-b from-transparent via-ink/60 to-ink" style={{ left: `${mark}%` }}>
@@ -170,7 +183,8 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
               </span>
             )}
             {status && (
-              <Badge tone={status.tone} className="absolute right-3.5 top-4 @[44rem]:right-6 @[44rem]:top-5">
+              // readable over any of the colours
+              <Badge tone={status.tone} className="absolute bg-[#111114cc] right-3.5 top-4 @[44rem]:right-6 @[44rem]:top-5">
                 {status.text}
               </Badge>
             )}
@@ -183,7 +197,12 @@ export function MonthHead({ s, planned, net, unplanned, committed, extra, cover,
                 style={{ fontSize: fitFont(f.amount(headline.value), "3rem") }}
                 className={cn("mt-0.5 block whitespace-nowrap font-semibold leading-[1.1] tracking-tight", compare && left < 0 ? "text-bad" : "text-ink")}
               />
-              {compare && <p className="mt-1 text-[13px] text-ink-2">{t("budget.vs.ofPlanned", { amount: f.amount(planned) })}</p>}
+              {compare && (
+                <p className="mt-1 text-[13px] text-ink-2">
+                  {t("budget.vs.ofPlanned", { amount: f.amount(round2(planned - fromExtra)) })}
+                  {fromExtra > 0 && <span className="whitespace-nowrap text-extra"> {t("budget.vs.plusExtra", { amount: f.amount(fromExtra) })}</span>}
+                </p>
+              )}
               {!(planned > 0) && (
                 <div className="mt-2 space-y-3">
                   <p className="text-[13px] text-ink-3">{t("budget.vs.noPlan", { month })}</p>

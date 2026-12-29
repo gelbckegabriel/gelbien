@@ -19,7 +19,8 @@ import type { Category, Dataset, PaymentStyle } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useMediaQuery } from "@/lib/use-media";
-import { addTo, cn, normalize, uid } from "@/lib/utils";
+import { limitsWithout } from "@/lib/plan-months";
+import { addTo, cn, currentMonth, normalize, uid } from "@/lib/utils";
 
 // order-insensitive, so a re-keyed map (after a translation) doesn't read as an unsaved change
 const stylesKey = (st: Record<string, PaymentStyle>) => JSON.stringify(Object.keys(st).sort().map((k) => [k, st[k].icon, st[k].color]));
@@ -67,8 +68,10 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
       if (tx.subcategory) addTo(byCategory, `${tx.category}\n${tx.subcategory}`, 1);
       if (tx.payment) addTo(byPayment, tx.payment, 1);
     }
+    // money in that went to it counts as using it too
+    for (const m of ds.moneyIn) for (const g of m.goes) if (g.category) addTo(byCategory, g.category, 1);
     return [byCategory, byPayment];
-  }, [ds.transactions]);
+  }, [ds.transactions, ds.moneyIn]);
 
   const strip = (list: Draft[]) => list.map((c) => ({ name: c.name.trim(), color: c.color, icon: c.icon, subcategories: subNames(c), archived: c.archived }));
   const dirty = JSON.stringify(strip(cats)) !== JSON.stringify(strip(initialCats)) || paymentsDirty;
@@ -123,6 +126,9 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
       stashDraft("config:payments", payments);
     };
     mutate.mutate({ op: "saveCategories", categories, renames, subRenames }, { onFailure });
+    // one that's gone (nothing was ever spent on it) leaves the plan too, from this month on
+    const gone = ds.categories.map((c) => c.name).filter((name) => !clean.some((c) => c.original === name));
+    for (const plan of limitsWithout(ds.budgets, currentMonth(), gone)) mutate.mutate({ op: "saveBudget", ...plan, income: null });
     if (paymentsDirty) {
       const { paymentRenames, ...settings } = paymentsOut;
       mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, ...settings }, paymentRenames }, { onFailure });

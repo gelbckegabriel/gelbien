@@ -456,14 +456,32 @@ export function planAmountIn(p: Plan, month: string, ds: PlanData): number {
  * made from the month's money counts as planned too (`extra`): it was decided, not overspent.
  */
 export function commitmentsIn(ds: Partial<Pick<Dataset, "plans">> & PlanData, month: string): { planned: number; paid: number; extra: number } {
-  // a cancelled purchase keeps the installments already paid, and those still count
-  const counts = (p: Plan) => p.kind === "installments" || (p.status === "active" && month >= monthOf(trackedFrom(p)));
-  const planned = sum((ds.plans ?? []).filter(counts), (p) => dueIn(p, month, ds));
   const paysPlan = planPaymentTest(ds.plans);
   const payments = ds.transactions.filter((t) => monthOf(t.date) === month && paysPlan(t));
+  const counts = (p: Plan) => {
+    // a cancelled purchase keeps the installments already paid, and those still count
+    if (p.kind === "installments") return true;
+    if (month < monthOf(trackedFrom(p))) return false;
+    // one that was stopped was still due in the months before, and in that one if it was paid
+    return p.status === "active" || (!!p.endedOn && (month < monthOf(p.endedOn) || (month === monthOf(p.endedOn) && payments.some((t) => t.billId === p.id))));
+  };
+  const planned = sum((ds.plans ?? []).filter(counts), (p) => dueIn(p, month, ds));
   const extra = sum(payments.filter(isExtraPayment), (t) => t.amount);
   return { planned: round2(planned + extra), paid: round2(sum(payments, (t) => t.amount)), extra: round2(extra) };
 }
+
+/**
+ * Whether a commitment had payments before this month: stopping it then keeps it, for those months' plans and net worth
+ * (deleting it would rewrite them). Without any, it can go for good.
+ */
+export function hasPast(p: Plan, ds: PlanData, today = todayISO()): boolean {
+  const start = `${monthOf(today)}-01`;
+  const paid = p.kind === "installments" ? installmentsOf(p, ds.transactions) : loanPayments(p, planSchedule(p, ds.settings?.currency), ds.transactions, today).by;
+  return paid.some((t) => t && t.date < start);
+}
+
+/** A commitment stopped today */
+export const stopped = (p: Plan, today = todayISO()): Plan => ({ ...p, status: "cancelled", endedOn: today });
 
 /** The expenses of an installment plan, by date */
 export function installmentsOf(p: Pick<Plan, "id">, transactions: Transaction[]): Transaction[] {
@@ -518,19 +536,23 @@ export function planBill(p: Plan, pay: PlanPayment, count: number): Subscription
 
 /** A loan's payments due between `from` and `to` (inclusive), as bills */
 export function planCharges(p: Plan, from: string, to: string, currency = ""): { sub: Subscription; date: string; plan: Plan }[] {
-  // only a loan still running: installments log themselves
-  if (p.kind === "installments" || p.status !== "active") return [];
+  // installments log themselves; a loan that was stopped had payments until then
+  if (p.kind === "installments" || (p.status !== "active" && !p.endedOn)) return [];
+  if (p.endedOn && p.endedOn < to) to = p.endedOn;
   const schedule = planSchedule(p, currency);
   const start = trackedFrom(p);
   return schedule.filter((s) => s.date >= from && s.date <= to && s.date >= start).map((s) => ({ sub: planBill(p, s, schedule.length), date: s.date, plan: p }));
 }
 
-/** Installments still to pay on `asOf` that count as a debt in net worth (from plans bought by then) */
+/** Installments still to pay on `asOf` that count as a debt in net worth (from plans bought by then, and not cancelled yet) */
 export function installmentsOwed(ds: Partial<Pick<Dataset, "plans" | "transactions">>, asOf = todayISO()): number {
   let owed = 0;
   for (const p of ds.plans ?? []) {
-    if (p.kind !== "installments" || p.status !== "active" || !p.countAsDebt || (p.createdAt && p.createdAt.slice(0, 10) > asOf)) continue;
+    const running = p.status === "active" || asOf < p.endedOn;
+    if (p.kind !== "installments" || !running || !p.countAsDebt || (p.createdAt && p.createdAt.slice(0, 10) > asOf)) continue;
     for (const t of ds.transactions ?? []) if (t.billId === p.id && t.date > asOf) owed += t.amount;
+    // the ones that were to come when the rest was cancelled were owed until then; their expenses are gone
+    if (p.status !== "active") owed += sum(planSchedule(p).filter((pay) => pay.date > p.endedOn), (pay) => pay.amount);
   }
   return round2(owed);
 }

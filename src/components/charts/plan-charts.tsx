@@ -1,11 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useI18n } from "@/lib/i18n";
 import { coursePoints, monthTicks, niceTicks, thin, type Course } from "@/lib/plot";
 import { useSize } from "@/lib/use-size";
+import { usePointed } from "@/lib/use-pointed";
 import { addMonths, clamp, cn } from "@/lib/utils";
-import { GOLD, INK, TooltipBox, type TooltipRow } from "./kit";
+import { CardBody, PointCard, type CardBodyProps, type CardRow } from "./chart-card";
+import { GOLD, INK } from "./kit";
 
 /** What pays the loan itself down is gold (it becomes yours); interest is blue — a pair that stays apart for colour-blind eyes */
 export const PRINCIPAL_COLOR = GOLD;
@@ -63,15 +65,15 @@ export function CourseChart({
   span?: number;
   /** months with a dot on the line: the check-ins */
   dots?: number[];
-  /** what to say about a month, pointing at it */
-  rows: (at: number) => TooltipRow[];
+  /** what to say about a month, pointing at it: what the line comes to first */
+  rows: (at: number) => CardRow[];
   ariaLabel: string;
   className?: string;
 }) {
   const { f } = useI18n();
   const id = useId();
   const [box, { width, height }] = useSize<HTMLDivElement>();
-  const [at, setAt] = useState<number | null>(null);
+  const { at, setAt, leave } = usePointed(box);
 
   const ends = [now.done ?? now.values.length - 1, was ? (was.done ?? was.values.length - 1) : 0, ...marks.filter((m) => m.quiet).map((m) => m.at)];
   const months = span ?? Math.max(12, ...ends);
@@ -90,6 +92,10 @@ export function CourseChart({
   const line = draw(now);
   const before = was && draw(was);
   const base = y(0);
+
+  const [said, ...others] = at === null ? [] : rows(at);
+  // the first month of one with no date yet has no name
+  const dated = at !== 0 || start === addMonths(start, 0);
 
   const point = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -112,8 +118,7 @@ export function CourseChart({
       aria-label={ariaLabel}
       onPointerMove={point}
       onPointerDown={point}
-      onPointerLeave={() => setAt(null)}
-      onBlur={() => setAt(null)}
+      {...leave}
       onKeyDown={keys}
       className={cn("relative touch-pan-y rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-gold/60", className)}
     >
@@ -178,23 +183,12 @@ export function CourseChart({
           {at !== null && <line x1={x(at)} x2={x(at)} y1={TOP - 4} y2={base} stroke="#ffffff40" />}
         </svg>
       )}
-      {at !== null && width > 0 && (
-        <Tip x={x(at)} width={width} top={goal > 0 ? 34 : 6}>
-          <TooltipBox title={at === 0 && start !== addMonths(start, at) ? undefined : f.monthLong(addMonths(start, at))} rows={rows(at)} />
-        </Tip>
+      {said && at !== null && width > 0 && (
+        // over the line, or over the axis once it's paid off
+        <PointCard box={box} at={{ x: x(at), y: y(now.values[Math.min(at, now.values.length - 1)] ?? 0) }}>
+          <CardBody title={dated ? f.monthLong(addMonths(start, at)) : said.label} what={dated ? said.label : undefined} total={said.value} rows={others} />
+        </PointCard>
       )}
-    </div>
-  );
-}
-
-/** Beside what's pointed at, on the side with room */
-function Tip({ x, width, top, children }: { x: number; width: number; top: number; children: React.ReactNode }) {
-  const left = x > width / 2;
-  // a narrow chart has no room on either side: it slides along with the point, always inside
-  const beside = width < 460 ? { left: x, transform: `translateX(-${Math.round((x / width) * 100)}%)` } : left ? { right: width - x + 12 } : { left: x + 12 };
-  return (
-    <div className="pointer-events-none absolute z-10 w-max max-w-[15rem]" style={{ top, ...beside }}>
-      {children}
     </div>
   );
 }
@@ -232,10 +226,10 @@ export interface SplitYear {
  * Where each year's payments go: paying the loan down, or interest (early on, mostly interest). `years` are
  * the loan's as it is now, so the ones that go away by paying more show as empty.
  */
-export function SplitChart({ data, years, rows, ariaLabel, className }: { data: SplitYear[]; years: SplitYear[]; rows: (year: string) => TooltipRow[]; ariaLabel: string; className?: string }) {
+export function SplitChart({ data, years, card, ariaLabel, className }: { data: SplitYear[]; years: SplitYear[]; card: (year: string) => CardBodyProps; ariaLabel: string; className?: string }) {
   const { f } = useI18n();
   const [box, { width, height }] = useSize<HTMLDivElement>();
-  const [at, setAt] = useState<number | null>(null);
+  const { at, setAt, leave } = usePointed(box);
   const by = new Map(data.map((y) => [y.year, y]));
   // paying less each month can also make it longer
   const all = [...new Set([...years.map((y) => y.year), ...data.map((y) => y.year)])].sort();
@@ -272,8 +266,7 @@ export function SplitChart({ data, years, rows, ariaLabel, className }: { data: 
       aria-label={ariaLabel}
       onPointerMove={point}
       onPointerDown={point}
-      onPointerLeave={() => setAt(null)}
-      onBlur={() => setAt(null)}
+      {...leave}
       onKeyDown={keys}
       className={cn("relative touch-pan-y rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-gold/60", className)}
     >
@@ -309,9 +302,9 @@ export function SplitChart({ data, years, rows, ariaLabel, className }: { data: 
         </svg>
       )}
       {at !== null && width > 0 && (
-        <Tip x={LEFT + band * (at + 0.5)} width={width} top={6}>
-          <TooltipBox title={all[at]} rows={rows(all[at])} />
-        </Tip>
+        <PointCard box={box} at={{ x: LEFT + band * (at + 0.5), y: y((by.get(all[at])?.principal ?? 0) + (by.get(all[at])?.interest ?? 0)) }}>
+          <CardBody {...card(all[at])} />
+        </PointCard>
       )}
     </div>
   );

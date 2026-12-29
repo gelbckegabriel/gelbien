@@ -1,5 +1,5 @@
 import type { MoneyIn, Priority, Transaction } from "./types";
-import { addTo, dayOf, daysInMonth, monthOf, normalize, round2 } from "./utils";
+import { addTo, dayOf, daysInMonth, monthOf, normalize, round2, sum } from "./utils";
 
 /** What's picked in each filter. Several in one add up (either category); across filters they narrow (and that priority). */
 export interface Picked {
@@ -9,6 +9,14 @@ export interface Picked {
   priorities: Priority[];
   payments: string[];
 }
+
+/**
+ * Money in, picked in the same list as the categories: it isn't one (no category is called that), but it's one more thing
+ * the list can be narrowed to, alone or with some of them.
+ */
+export const MONEY_IN = "\nin";
+/** Only money in: no expense is listed */
+export const onlyMoneyIn = (p: Picked) => p.categories.length === 1 && p.categories[0] === MONEY_IN;
 
 export const NOTHING_PICKED: Picked = { categories: [], subcategories: [], priorities: [], payments: [] };
 
@@ -78,7 +86,7 @@ export function expenseList(transactions: Transaction[], { q, categories, subcat
   const keyOf = (tx: Transaction) => subKey(tx.category, tx.subcategory);
   const matchingSubs = totalsBy(others, keyOf);
   const allSubs = byValue(totalsBy(scope, keyOf));
-  const listed = withPicked(byValue(totalsBy(scope, (tx) => tx.category)), categories);
+  const listed = withPicked(byValue(totalsBy(scope, (tx) => tx.category)), categories.filter((c) => c !== MONEY_IN));
   const own = (keys: string[], category: string) => keys.filter((k) => k.startsWith(subKey(category, "")));
   const narrowed = new Set(categories.filter((c) => own(subcategories, c).length > 0));
   const isPicked = (tx: Transaction) => categories.includes(tx.category) && (!narrowed.has(tx.category) || subcategories.includes(keyOf(tx)));
@@ -100,12 +108,18 @@ export function expenseList(transactions: Transaction[], { q, categories, subcat
 }
 
 /**
- * The money in listed with them. It has no category, priority or payment method, so picking any of those
- * leaves it out. `kind` names its kind, to search by it.
+ * The money in listed with them. It has no category, priority or payment method, so picking any of those leaves it out,
+ * unless it's picked too. `kind` names its kind, to search by it.
  */
 export function listedMoneyIn(moneyIn: MoneyIn[], filters: ExpenseFilters, kind: (m: MoneyIn) => string): MoneyIn[] {
-  if (countPicked(filters) > 0) return [];
+  if (countPicked(filters) > 0 && !filters.categories.includes(MONEY_IN)) return [];
   return moneyIn.filter((m) => within(m.date, filters) && (!filters.q || normalize(`${m.description} ${m.from} ${m.notes} ${kind(m)}`).includes(filters.q)));
+}
+
+/** What picking it adds; null when there's none to pick in the month (or year, or all time) */
+export function moneyInChoice(moneyIn: MoneyIn[], { q, categories, ...period }: ExpenseFilters, kind: (m: MoneyIn) => string): number | null {
+  if (!categories.includes(MONEY_IN) && !moneyIn.some((m) => within(m.date, period))) return null;
+  return round2(sum(listedMoneyIn(moneyIn, { ...period, q, categories: [MONEY_IN], subcategories: [], priorities: [], payments: [] }, kind), (m) => m.amount));
 }
 
 function totalsBy(txs: Transaction[], key: (tx: Transaction) => string) {
@@ -120,14 +134,14 @@ const byValue = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1]
 const withPicked = (names: string[], picked: string[]) => [...names, ...picked.filter((x) => !names.includes(x))];
 
 /** What was spent on each day of the month, first to last. */
-export function dailyTotals(rows: Transaction[], month: string): number[] {
+export function dailyTotals(rows: { date: string; amount: number }[], month: string): number[] {
   const out = Array.from({ length: daysInMonth(month) }, () => 0);
   for (const tx of rows) if (monthOf(tx.date) === month) out[dayOf(tx.date) - 1] += tx.amount;
   return out.map(round2);
 }
 
 /** What was spent in each month of the year, January to December. */
-export function monthlyTotals(rows: Transaction[], year: string): number[] {
+export function monthlyTotals(rows: { date: string; amount: number }[], year: string): number[] {
   const out = Array.from({ length: 12 }, () => 0);
   for (const tx of rows) if (tx.date.startsWith(`${year}-`)) out[Number(tx.date.slice(5, 7)) - 1] += tx.amount;
   return out.map(round2);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTHING_PICKED, subKey } from "./expense-list";
+import { MONEY_IN, NOTHING_PICKED, subKey } from "./expense-list";
 import { makeFormatters, translate, type TFn } from "./i18n";
 import { buildStatement, periodName } from "./statement";
 import type { Category, Locale, MoneyIn, Transaction } from "./types";
@@ -50,6 +50,29 @@ describe("buildStatement", () => {
     expect(s.total).toMatchObject({ amount: "$10.00", note: "1 expense in 1 category" });
     expect(s.moneyIn).toMatchObject({ amount: "+$200.00", rows: [{ title: "Christmas gift", merchant: "Grandma", payment: "Gift", amount: "+$200.00" }] });
     expect(buildStatement({ ...base, rows: [] }).moneyIn).toBeNull();
+  });
+
+  it("is about money in when only that was picked, by its kinds", () => {
+    const sold = { ...gift, id: "s", date: "2026-12-20", amount: 50, kind: "sold", from: "", description: "Old bike" } as MoneyIn;
+    const s = buildStatement({ ...base, rows: [], ins: [sold, gift], picked: { ...NOTHING_PICKED, categories: [MONEY_IN] } });
+    expect(s.title).toBe("Money in statement");
+    expect(s.total).toEqual({ label: "Total that came in", amount: "+$250.00", note: "2 entries of money in" });
+    expect(s.categories.map((c) => [c.name, c.look.icon, c.amount, c.share])).toEqual([
+      ["Gift", "Gift", "+$200.00", "80%"],
+      ["Sold something", "Tag", "+$50.00", "20%"],
+    ]);
+    expect(s.categories[0].rows).toEqual([{ date: "Dec 14", title: "Christmas gift", merchant: "Grandma", payment: "", amount: "+$200.00", positive: true }]);
+    expect([s.strip.values[13], s.strip.values[19]]).toEqual([200, 50]);
+    expect(s.facts.map((x) => x.value)).toEqual(["2", "Dec 14"]);
+    expect(s.moneyIn).toBeNull();
+    expect(s.only).toContain("Money in");
+  });
+
+  it("keeps money in apart when it's picked with categories", () => {
+    const s = buildStatement({ ...base, rows: [tx({ amount: 10 })], ins: [gift], picked: { ...NOTHING_PICKED, categories: ["Eating out", MONEY_IN] } });
+    expect(s.total.amount).toBe("$10.00");
+    expect(s.moneyIn?.amount).toBe("+$200.00");
+    expect(s.only).toContain("Eating out, Money in");
   });
 
   it("says which filters were on", () => {

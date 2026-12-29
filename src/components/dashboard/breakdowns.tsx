@@ -4,20 +4,21 @@ import { AlertTriangle, CircleCheck, Infinity as InfinityIcon, Paperclip, Repeat
 import { motion } from "motion/react";
 import Link from "next/link";
 import { COMMITMENTS_STYLE } from "@/lib/defaults";
-import { monthCover, type MonthSummary } from "@/lib/finance";
+import type { MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
+import type { ExtraSource } from "@/lib/money-goes";
 import { growX } from "@/lib/motion";
 import type { Dataset, PaymentStyle } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { cn, round2 } from "@/lib/utils";
 import { ChartCard, DataTable, GOLD } from "../charts/kit";
-import { CoveredBadge, CoveredHatch } from "../covered-badge";
+import { CoveredHatch, ExtraChip } from "../extra-chip";
 import { CategoryIcon } from "../icons";
 import { PaymentIcon } from "../pickers";
 import { Card, CardHeader } from "../ui/card";
 import { Badge, Progress, STATUS_TONE } from "../ui/misc";
 
-export function BudgetBars({ summary, extraNames, className }: { summary: MonthSummary; /** what the month's money in was */ extraNames: string[]; className?: string }) {
+export function BudgetBars({ summary, sources, className }: { summary: MonthSummary; /** the records each category's extra money came from */ sources: ReadonlyMap<string, ExtraSource[]>; className?: string }) {
   const { t, f } = useI18n();
   // the Commitments line first (installments and loans: due vs. paid), then each category against its limit
   const { planned, paid } = summary.commitments;
@@ -29,7 +30,7 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
     ...summary.byCategory.filter((c) => c.budget > 0 || c.own > 0).sort((a, b) => b.own - a.own || b.budget - a.budget),
   ];
   // overspending the month's money in paid for (as on the Budget page): covered, not a warning
-  const { covered } = monthCover(summary);
+  const { covered } = summary.cover;
   const isCovered = (c: (typeof rows)[number]) => c.status === "over" && (covered.get(c.name) ?? 0) >= round2(c.own - c.budget);
   return (
     // two columns of categories when the card itself is wide enough (it's half the row on big screens)
@@ -59,20 +60,9 @@ export function BudgetBars({ summary, extraNames, className }: { summary: MonthS
               <div className="flex items-center justify-between gap-2 text-[13px]">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-ink-2">{c.name}</span>
-                  {/* only when it says something: a green bar already reads "on track" */}
-                  {isCovered(c) ? (
-                    <CoveredBadge
-                      category={c.name}
-                      month={summary.month}
-                      spent={c.own}
-                      limit={c.budget}
-                      covered={covered.get(c.name) ?? 0}
-                      sources={extraNames}
-                      badgeClassName="px-1.5 py-0 text-[10px]"
-                      iconClassName="@[19rem]:hidden"
-                      labelClassName="sr-only @[19rem]:not-sr-only"
-                    />
-                  ) : c.status !== "within" && (
+                  <ExtraChip category={c.name} month={summary.month} spent={c.own} limit={c.budget} sources={sources.get(c.name)} className="text-[10px]" amountClassName={c.status !== "within" && !isCovered(c) ? "sr-only @[25rem]:not-sr-only" : "sr-only @[19rem]:not-sr-only"} />
+                  {/* only when it says something: a green bar already reads "on track", and what extra money paid for isn't a warning */}
+                  {c.status !== "within" && !isCovered(c) && (
                     <span title={t(`budgetStatus.${c.status}`)} className="shrink-0">
                       <Badge tone={c.status === "none" ? "neutral" : STATUS_TONE[c.status]} className="px-1.5 py-0 text-[10px]">
                         {c.status === "none" ? (

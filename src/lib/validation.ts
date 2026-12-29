@@ -8,6 +8,7 @@ import {
   ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, LOCALE_IDS, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES,
   type Dataset, type Mutation,
 } from "./types";
+import { EVERY_MONTH, ONWARDS } from "./plan-months";
 import { ISO_DATE, ISO_MONTH } from "./utils";
 
 const text = (max: number) => z.string().max(max);
@@ -16,8 +17,8 @@ const isoDate = z.string().regex(ISO_DATE);
 const isoMonth = z.string().regex(ISO_MONTH);
 const orNone = <T extends z.ZodType>(schema: T) => z.union([schema, z.literal("")]);
 const money = z.number().finite().gte(-1e9).lte(1e9);
-/** Budgets and income: a month, or "default" for every month */
-const budgetMonth = z.union([z.literal("default"), isoMonth]);
+/** Budgets and income: a month, every month from one on, or every month (plan-months.ts) */
+const budgetMonth = z.union([z.literal(EVERY_MONTH), isoMonth, z.string().regex(ONWARDS)]);
 
 const transactionSchema = z.object({
   id,
@@ -103,6 +104,7 @@ const accountSchema = z.object({
   archived: z.boolean(),
   notes: text(1000),
   depreciation: z.number().min(0).max(100).default(0),
+  hadBefore: z.boolean().default(false),
 });
 
 const balanceSchema = z.object({ accountId: id, date: isoDate, balance: money });
@@ -150,6 +152,7 @@ const planSchema = z.object({
   status: z.enum(PLAN_STATUSES),
   notes: text(2000),
   createdAt: text(40),
+  endedOn: orNone(isoDate).default(""),
 });
 
 const moneyInSchema = z.object({
@@ -162,6 +165,7 @@ const moneyInSchema = z.object({
   notes: text(2000),
   createdAt: text(40),
   updatedAt: text(40),
+  goes: z.array(z.object({ category: text(120), amount: money.gt(0) })).max(50).default([]),
 });
 
 /** A full dataset (also the JSON backup format). */

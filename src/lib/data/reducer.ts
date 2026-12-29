@@ -1,3 +1,4 @@
+import { limitsToKeep, replaces } from "../plan-months";
 import { inOrder } from "../reorder";
 import type { Dataset, Mutation } from "../types";
 import { byDate, newestFirst } from "../utils";
@@ -56,13 +57,14 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
         budgets: ds.budgets.map((b) => ({ ...b, category: rename(b.category) })),
         subscriptions: ds.subscriptions.map(renamed),
         plans: ds.plans.map(renamed),
+        moneyIn: ds.moneyIn.map((m) => (m.goes.length ? { ...m, goes: m.goes.map((g) => ({ ...g, category: rename(g.category) })) } : m)),
       };
     }
     case "saveBudget": {
       const { month, lines, income, clearIncome } = m;
-      const budgets = [...ds.budgets.filter((b) => b.month !== month), ...lines.filter((l) => l.amount > 0)];
-      let incomes = clearIncome ? ds.incomes.filter((i) => i.month !== month) : ds.incomes;
-      if (income) incomes = [...incomes.filter((i) => i.month !== income.month), income];
+      const budgets = [...ds.budgets.filter((b) => !replaces(month, b.month)), ...limitsToKeep(month, lines)];
+      let incomes = clearIncome ? ds.incomes.filter((i) => !replaces(month, i.month)) : ds.incomes;
+      if (income) incomes = [...incomes.filter((i) => !replaces(income.month, i.month)), income];
       return { ...ds, budgets, incomes };
     }
     case "upsertSubscription":

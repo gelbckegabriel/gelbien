@@ -117,11 +117,11 @@ describe("applyMutation", () => {
       {
         range: `${TABS.accounts.title}!A2`,
         values: [
-          ["c", "Cash", "", "cash", "", "", "", ""],
-          ["b", "Car", "", "property", "#222222", false, "", 15],
-          ["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0],
-          ["new", "Added elsewhere", "", "cash", "", "", "", ""],
-          ["", "", "", "", "", "", "", ""],
+          ["c", "Cash", "", "cash", "", "", "", "", ""],
+          ["b", "Car", "", "property", "#222222", false, "", 15, ""],
+          ["a", "Chequing", "Neo", "chequing", "#111111", false, "mine", 0, ""],
+          ["new", "Added elsewhere", "", "cash", "", "", "", "", ""],
+          ["", "", "", "", "", "", "", "", ""],
         ],
       },
     ]);

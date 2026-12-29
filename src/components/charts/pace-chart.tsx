@@ -6,7 +6,8 @@ import type { Dataset } from "@/lib/types";
 import { paceSeries, type MonthForecast } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { addMonths, cn, pad } from "@/lib/utils";
-import { axisProps, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, INK, Legend, TooltipBox, type TooltipRow } from "./kit";
+import { ChartTip } from "./chart-card";
+import { axisProps, ChartArea, ChartCard, DataTable, FOLLOWS, GOLD, INK, Legend } from "./kit";
 
 const LAST = "#5b5953";
 
@@ -17,15 +18,12 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
   const ahead = new Map(fc?.path.map((p) => [p.day, p]));
   const data = paceSeries(ds, month).map((d) => {
     const p = ahead.get(d.day);
-    return { ...d, forecast: p?.value ?? null, band: p ? [p.low, p.high] : null };
+    return { ...d, forecast: p?.value ?? null, band: p ? ([p.low, p.high] as const) : null };
   });
   const hasPace = data.some((d) => d.pace !== null);
   const lastLabel = `${t("dash.pace.last")} (${f.monthShort(addMonths(month, -1))})`;
   const endDay = data.length;
   const over = fc && budget > 0 ? fc.end - budget : null;
-  const label = (key: string) =>
-    key === "actual" ? t("dash.pace.actual") : key === "pace" ? t("dash.pace.budget") : key === "forecast" ? t("dash.pace.forecast") : lastLabel;
-  const color = (key: string) => (key === "actual" || key === "forecast" ? GOLD : key === "pace" ? INK.secondary : LAST);
 
   return (
     <ChartCard viewKey="dash.pace"
@@ -100,25 +98,30 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
             <YAxis {...axisProps} width={56} tickFormatter={(v: number) => f.moneyCompact(v)} />
             <Tooltip
               cursor={{ stroke: "#ffffff30", strokeWidth: 1 }}
-              content={({ active, payload, label: day }) =>
-                active && payload?.length ? (
-                  <TooltipBox
-                    title={f.dayLong(`${month}-${pad(Number(day))}`)}
-                    rows={payload
-                      .filter((p) => p.value !== null && p.value !== undefined && p.dataKey !== "band")
-                      .map((p): TooltipRow => ({ label: label(String(p.dataKey)), value: f.money(Number(p.value)), color: color(String(p.dataKey)) }))
-                      .concat(
-                        // the likely range, once the forecast has spread out
-                        payload
-                          .filter((p) => p.dataKey === "band" && Array.isArray(p.value) && p.value[1] > p.value[0])
-                          .map((p) => {
-                            const [low, high] = p.value as unknown as [number, number];
-                            return { label: t("dash.fc.range"), value: `${f.amount(low)} – ${f.amount(high)}` };
-                          }),
-                      )}
+              content={({ active, payload, label: day, coordinate }) => {
+                if (!active || !payload?.length) return null;
+                const d = payload[0].payload as (typeof data)[number];
+                // up to today what was spent, then where it's heading
+                const spent = d.actual ?? d.forecast;
+                const main = spent ?? d.pace ?? d.last;
+                if (main === null) return null;
+                return (
+                  <ChartTip
+                    at={coordinate}
+                    value={main}
+                    title={f.day(`${month}-${pad(Number(day))}`)}
+                    what={d.actual !== null ? undefined : t(d.forecast !== null ? "dash.pace.forecast" : d.pace !== null ? "dash.pace.budget" : "dash.pace.last")}
+                    total={f.amount(main)}
+                    rows={[
+                      // the likely range, once the forecast has spread out
+                      ...(d.actual === null && d.band && d.band[1] > d.band[0] ? [{ label: t("dash.fc.range"), value: `${f.amount(d.band[0])} – ${f.amount(d.band[1])}` }] : []),
+                      ...(d.pace !== null && spent !== null ? [{ label: t("dash.pace.budget"), value: f.amount(d.pace), color: INK.secondary }] : []),
+                      // what was spent by then last month says nothing about a forecast
+                      ...(d.last !== null && d.actual !== null ? [{ label: lastLabel, value: f.amount(d.last), color: LAST }] : []),
+                    ]}
                   />
-                ) : null
-              }
+                );
+              }}
             />
             <Line type="monotone" dataKey="last" stroke={LAST} strokeWidth={1.5} dot={false} activeDot={false} isAnimationActive={false} animationDuration={900} />
             {hasPace && <Line isAnimationActive={false} type="linear" dataKey="pace" stroke={INK.secondary} strokeWidth={1.5} strokeOpacity={0.7} dot={false} activeDot={false} animationDuration={900} />}

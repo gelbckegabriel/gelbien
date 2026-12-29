@@ -73,7 +73,8 @@ export const MONEY_IN_KINDS: MoneyInKind[] = ["gift", "sideJob", "sold", "cashba
 
 /**
  * Money that came in outside the planned income: a gift, a side job, something sold. It's extra for the
- * month it's dated in — it covers that month's overspending first, and what's left is saved. Never spending.
+ * month it's dated in: it covers that month's overspending first, and what's left is saved, unless it's said where it
+ * goes. Never spending.
  */
 export interface MoneyIn {
   id: string;
@@ -88,6 +89,14 @@ export interface MoneyIn {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  /** where it goes, adding up to the amount; empty: by itself (see money-goes.ts) */
+  goes: MoneyGoes[];
+}
+
+/** A part of some money in, and the category it's for ("": to be saved) */
+export interface MoneyGoes {
+  category: string;
+  amount: number;
 }
 
 export interface Category {
@@ -99,7 +108,7 @@ export interface Category {
   archived: boolean;
 }
 
-/** month is "default" (applies to every month) or a YYYY-MM override */
+/** month: a YYYY-MM of its own, every month from one on ("2026-12+"), or "default", every month (see plan-months.ts) */
 export interface BudgetLine {
   month: string;
   category: string;
@@ -174,6 +183,8 @@ export interface Account {
    * estimate; net worth only ever counts the values recorded.
    */
   depreciation: number;
+  /** It was there before it was added here: the balance it came with isn't growth (see worthChange) */
+  hadBefore: boolean;
 }
 
 /** Balance of one account on one date. Credit accounts store what you owe as a positive number. */
@@ -249,6 +260,8 @@ export interface Plan {
   status: PlanStatus;
   notes: string;
   createdAt: string;
+  /** when it was stopped (YYYY-MM-DD, "" while it runs): the months before keep it in their plan and in net worth */
+  endedOn: string;
 }
 
 export interface Goal {
@@ -319,7 +332,7 @@ export type Mutation =
       /** Subcategory renames, keyed by the category's name before this save */
       subRenames?: { category: string; from: string; to: string }[];
     }
-  /** Replaces every budget line for `month`; upserts `income`; `clearIncome` drops that month's income override. */
+  /** Replaces every budget line for `month`, and what was planned to start later when it's one that goes on; `income` the same; `clearIncome` drops that month's own income. */
   | { op: "saveBudget"; month: string; lines: BudgetLine[]; income: IncomeLine | null; clearIncome?: boolean }
   | { op: "upsertSubscription"; sub: Subscription }
   | { op: "deleteSubscription"; id: string }

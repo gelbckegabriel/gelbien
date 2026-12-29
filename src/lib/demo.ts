@@ -260,19 +260,19 @@ function demoPlans({ nowMonth, categories, pays, tri, created }: Setting): { car
     id: "plan_car", kind: "carLoan", name: tri(["Financiamento do carro", "Car loan", "Prêt auto"]), category: categories[4].name, subcategory: "",
     merchant: "Toyota Financial", payment: pays[4] ?? pays[0], price: 34000, downPayment: 6000, rate: 6.49, count: 60, amortization: "price",
     firstDate: `${addMonths(nowMonth, -14)}-15`, extras: [], prepayments: [{ month: addMonths(nowMonth, -4), amount: 1500, mode: "shorten" }], rateChanges: [],
-    accountId: "acc_carloan", countAsDebt: true, status: "active", notes: "", createdAt: created,
+    accountId: "acc_carloan", countAsDebt: true, status: "active", notes: "", createdAt: created, endedOn: "",
   };
   const sofaDate = `${addMonths(nowMonth, -2)}-08`;
   const sofa: Plan = {
     id: "plan_sofa", kind: "installments", name: tri(["Sofá", "Sofa", "Canapé"]), category: categories[7].name, subcategory: categories[7].subcategories[0], merchant: "Structube",
     payment: pays[0], price: 1499.9, downPayment: 0, rate: 0, count: 10, amortization: "price", firstDate: sofaDate, extras: [], prepayments: [], rateChanges: [],
-    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${sofaDate}T12:00:00.000Z`,
+    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${sofaDate}T12:00:00.000Z`, endedOn: "",
   };
   const phoneDate = `${addMonths(nowMonth, -5)}-12`;
   const phone: Plan = {
     id: "plan_phone", kind: "installments", name: "iPhone 16", category: categories[6].name, subcategory: categories[6].subcategories[6], merchant: "Apple",
     payment: pays[0], price: 1199, downPayment: 0, rate: 0, count: 12, amortization: "price", firstDate: phoneDate, extras: [], prepayments: [], rateChanges: [],
-    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${phoneDate}T12:00:00.000Z`,
+    accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: `${phoneDate}T12:00:00.000Z`, endedOn: "",
   };
   return { car, sofa, phone };
 }
@@ -294,12 +294,12 @@ function installmentsPaid({ nextId }: Setting, p: Plan): Transaction[] {
 function demoAccounts({ nowMonth, startMonth, settings, tri, rand }: Setting, car: Plan): { accounts: Account[]; balances: BalanceSnapshot[] } {
   const bought = `${addMonths(nowMonth, -15)}-20`;
   const accounts: Account[] = [
-    { id: "acc_neo", name: tri(["Poupança (HISA)", "Savings (HISA)", "Épargne (CÉIE)"]), institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0 },
-    { id: "acc_chq", name: tri(["Conta corrente", "Chequing", "Compte chèques"]), institution: "Scotiabank", type: "chequing", color: "#3987e5", archived: false, notes: "", depreciation: 0 },
-    { id: "acc_visa", name: "Visa", institution: "Scotiabank", type: "credit", color: "#e0707a", archived: false, notes: "", depreciation: 0 },
-    { id: "acc_tfsa", name: tri(["TFSA", "TFSA", "CELI"]), institution: "Wealthsimple", type: "investment", color: "#9085e9", archived: false, notes: "", depreciation: 0 },
-    { id: "acc_car", name: "Toyota Corolla", institution: "", type: "property", color: "#c98500", archived: false, notes: "", depreciation: 15 },
-    { id: "acc_carloan", name: tri(["Financiamento do carro — empréstimo", "Car loan — loan", "Prêt auto — prêt"]), institution: "Toyota Financial", type: "loan", color: "#d55181", archived: false, notes: "", depreciation: 0 },
+    { id: "acc_neo", name: tri(["Poupança (HISA)", "Savings (HISA)", "Épargne (CÉIE)"]), institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0, hadBefore: false },
+    { id: "acc_chq", name: tri(["Conta corrente", "Chequing", "Compte chèques"]), institution: "Scotiabank", type: "chequing", color: "#3987e5", archived: false, notes: "", depreciation: 0, hadBefore: false },
+    { id: "acc_visa", name: "Visa", institution: "Scotiabank", type: "credit", color: "#e0707a", archived: false, notes: "", depreciation: 0, hadBefore: false },
+    { id: "acc_tfsa", name: tri(["TFSA", "TFSA", "CELI"]), institution: "Wealthsimple", type: "investment", color: "#9085e9", archived: false, notes: "", depreciation: 0, hadBefore: false },
+    { id: "acc_car", name: "Toyota Corolla", institution: "", type: "property", color: "#c98500", archived: false, notes: "", depreciation: 15, hadBefore: false },
+    { id: "acc_carloan", name: tri(["Financiamento do carro — empréstimo", "Car loan — loan", "Prêt auto — prêt"]), institution: "Toyota Financial", type: "loan", color: "#d55181", archived: false, notes: "", depreciation: 0, hadBefore: false },
   ];
   const balances: BalanceSnapshot[] = [];
   for (let i = 0; i < 12; i++) {
@@ -353,5 +353,5 @@ function demoMoneyIn({ today, nowMonth, li }: Setting): MoneyIn[] {
     { date: `${addMonths(nowMonth, -5)}-09`, amount: 120, kind: "sold" as const, from: ["Marketplace", "Marketplace", "Marketplace"], d: ["Bicicleta velha", "Old bike", "Vieux vélo"] },
   ]
     .filter((m) => m.date <= today)
-    .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date) }));
+    .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date), goes: [] }));
 }

@@ -12,7 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import type { Course } from "@/lib/plot";
 import { ACCOUNT_TYPES, DEBT_TYPES, isDebt, type Account, type AccountType, type Dataset } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, clamp, currentMonth, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addMonths, clamp, currentMonth, monthOf, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 import { DataTable, GOLD, GOOD } from "../charts/kit";
 import { CourseChart, CourseSpark, WAS_COLOR } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
@@ -71,6 +71,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const [notes, setNotes] = useState(account?.notes ?? "");
   const [noting, setNoting] = useState(!!account?.notes);
   const [depreciation, setDepreciation] = useState(account?.depreciation ? String(account.depreciation) : "");
+  const [hadBefore, setHadBefore] = useState(account?.hadBefore ?? true);
   const [turned, setTurned] = useState(false);
   const [asTable, setAsTable] = useView("acc.chart.table", "chart", ["chart", "table"] as const);
 
@@ -96,6 +97,9 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const loan = account && owe ? ds.plans.find((p) => p.accountId === account.id && p.status === "active") : undefined;
   const standing = loan ? planStanding(loan, ds) : null;
   const ahead = standing && !standing.done ? { paidOff: standing.end } : last || typed !== null ? accountAhead({ type, depreciation: depValue }, current, history.monthly, now) : null;
+  // added when there was a history already: was its money there before, or is it new?
+  const since = monthOf(history.first?.date ?? todayISO());
+  const joined = ds.balances.some((b) => b.accountId !== account?.id && monthOf(b.date) < since);
   const stale = !!account && checkInStatus(ds).stale.some((a) => a.id === account.id);
 
   const save = async () => {
@@ -110,6 +114,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
       notes: notes.trim(),
       // only something you own can lose value (a car); anything else keeps what's recorded
       depreciation: depValue,
+      hadBefore: joined && hadBefore,
     };
     const writes = [mutate.save({ op: "upsertAccount", account: next })];
     const closing = archived && !account?.archived;
@@ -206,12 +211,16 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
 
   const extras: Extra[] = [
     { key: "note", label: t("form.x.note"), icon: <StickyNote strokeWidth={1.8} />, on: noting || !!notes.trim(), onToggle: () => setNoting((v) => !v) },
+    ...(joined ? [{ key: "had", label: t("acc.had"), icon: <History strokeWidth={1.8} />, on: hadBefore, onToggle: () => setHadBefore((v) => !v) }] : []),
     ...(account ? [{ key: "closed", label: t("acc.archived"), icon: <Archive strokeWidth={1.8} />, on: archived, onToggle: () => setArchived((v) => !v) }] : []),
   ];
   const details = (
     <>
       <Detail wide={wide} show={noting} title={t("goals.f.notes")}>
         <Textarea value={notes} aria-label={t("goals.f.notes")} placeholder={t("form.notesPh")} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
+      </Detail>
+      <Detail wide={wide} show={joined && hadBefore} title={t("acc.had")}>
+        <p className="text-[13px] leading-relaxed text-ink-3">{t("acc.hadHint")}</p>
       </Detail>
       <Detail wide={wide} show={archived && !account?.archived} title={t("acc.archived")}>
         <p className="text-[13px] leading-relaxed text-ink-3">{t("acc.closedHint")}</p>

@@ -2,24 +2,32 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
+/** What's pointed at goes once something else is touched, or the page scrolls */
+function useRelease(box: RefObject<HTMLElement | null>, on: boolean, off: () => void) {
+  const latest = useRef(off);
+  useEffect(() => {
+    latest.current = off;
+  });
+  useEffect(() => {
+    if (!on) return;
+    const go = () => latest.current();
+    const elsewhere = (e: PointerEvent) => !box.current?.contains(e.target as Node) && go();
+    window.addEventListener("scroll", go, { capture: true, passive: true });
+    window.addEventListener("pointerdown", elsewhere, true);
+    return () => {
+      window.removeEventListener("scroll", go, true);
+      window.removeEventListener("pointerdown", elsewhere, true);
+    };
+  }, [on, box]);
+}
+
 /**
  * What's pointed at on a chart (an index), or nothing. A mouse says it as it goes over it; a finger's stays once it's
  * lifted, until something else is touched or the page scrolls: a tap would only flash it.
  */
 export function usePointed(box: RefObject<HTMLElement | null>) {
   const [at, setAt] = useState<number | null>(null);
-  const on = at !== null;
-  useEffect(() => {
-    if (!on) return;
-    const off = () => setAt(null);
-    const elsewhere = (e: PointerEvent) => !box.current?.contains(e.target as Node) && off();
-    window.addEventListener("scroll", off, { capture: true, passive: true });
-    window.addEventListener("pointerdown", elsewhere, true);
-    return () => {
-      window.removeEventListener("scroll", off, true);
-      window.removeEventListener("pointerdown", elsewhere, true);
-    };
-  }, [on, box]);
+  useRelease(box, at !== null, () => setAt(null));
   return {
     at,
     setAt,
@@ -28,6 +36,32 @@ export function usePointed(box: RefObject<HTMLElement | null>) {
       onBlur: () => setAt(null),
     },
   };
+}
+
+/**
+ * The same for a chart made of elements (a day, a cell, a bar): each one says which it is with `over`, and `on` is the
+ * one pointed at, with the middle of its top in the box, for a PointCard (of what's marked `data-top` in it, when the
+ * element is roomier than what's drawn).
+ */
+export function useOver<K extends string | number>() {
+  const box = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState<{ key: K; x: number; y: number } | null>(null);
+  useRelease(box, on !== null, () => setOn(null));
+  const over = (key: K) => {
+    const show = (e: React.SyntheticEvent<HTMLElement>) => {
+      const chart = box.current?.getBoundingClientRect();
+      const r = (e.currentTarget.querySelector("[data-top]") ?? e.currentTarget).getBoundingClientRect();
+      if (chart) setOn({ key, x: r.left - chart.left + r.width / 2, y: r.top - chart.top });
+    };
+    return {
+      onPointerEnter: show,
+      onPointerDown: show,
+      onPointerLeave: (e: React.PointerEvent) => e.pointerType !== "touch" && setOn(null),
+      onFocus: (e: React.FocusEvent<HTMLElement>) => e.currentTarget.matches(":focus-visible") && show(e),
+      onBlur: () => setOn(null),
+    };
+  };
+  return { box, on, over };
 }
 
 /**

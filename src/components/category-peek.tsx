@@ -1,6 +1,7 @@
 "use client";
 
 import { Popover } from "radix-ui";
+import { useState } from "react";
 import { REST_COLOR } from "@/lib/defaults";
 import { budgetStatus, subcategorySpend } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
@@ -10,10 +11,11 @@ import { LILAC } from "./entry-switch";
 import { CategoryIcon } from "./icons";
 import { STATUS_TONE } from "./ui/misc";
 import { Sweep } from "./ui/sweep";
+import { TapAway } from "./ui/tap-away";
 
 const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad", gold: "text-gold" } as const;
 // the category's own colour, fainter for each smaller subcategory
-const SHADES = ["ff", "c8", "9a", "72", "52", "3a"];
+export const SHADES = ["ff", "c8", "9a", "72", "52", "3a"];
 const TOP = SHADES.length;
 
 /**
@@ -27,6 +29,7 @@ export function CategoryPeek({
   limit,
   committed,
   covered = 0,
+  given = 0,
   income,
   size,
   className,
@@ -40,6 +43,8 @@ export function CategoryPeek({
   committed: number;
   /** what the month's money in paid of its overspending (coverOverspending) */
   covered?: number;
+  /** what money in gave it this month: in `limit` already */
+  given?: number;
   /** the take-home pay, for the share of it the limit takes (or what was spent, without one); 0 when it isn't set */
   income: number;
   /** the icon's */
@@ -47,8 +52,10 @@ export function CategoryPeek({
   className?: string;
 }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <TapAway open={open} onClose={() => setOpen(false)} />
       <Popover.Trigger
         aria-label={t("budget.peek.open", { category: category.name })}
         className={cn(
@@ -67,11 +74,11 @@ export function CategoryPeek({
           align="start"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-[min(17rem,calc(100vw-1.5rem))] origin-[var(--radix-popover-content-transform-origin)] rounded-2xl border border-line-strong bg-[#16161b] p-3.5 shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
+          className="z-[80] w-[min(17rem,calc(100vw-1.5rem))] origin-[var(--radix-popover-content-transform-origin)] rounded-2xl border border-line-strong bg-[#16161b] p-3.5 shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
         >
           <Popover.Arrow width={14} height={7} className="fill-[#16161b]" />
           {/* only worked out while it's open */}
-          <PeekBody ds={ds} month={month} category={category} limit={limit} committed={committed} covered={covered} income={income} />
+          <PeekBody ds={ds} month={month} category={category} limit={limit} committed={committed} covered={covered} given={given} income={income} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -85,6 +92,7 @@ function PeekBody({
   limit,
   committed,
   covered,
+  given,
   income,
 }: {
   ds: Pick<Dataset, "transactions" | "plans" | "settings">;
@@ -93,6 +101,7 @@ function PeekBody({
   limit: number;
   committed: number;
   covered: number;
+  given: number;
   income: number;
 }) {
   const { t, f } = useI18n();
@@ -122,7 +131,7 @@ function PeekBody({
   return (
     <div className="text-xs">
       <div className="flex items-baseline justify-between gap-3">
-        <p className="truncate text-sm font-medium text-ink">{category.name}</p>
+        <p className="min-w-0 text-sm font-medium leading-snug text-ink [overflow-wrap:anywhere]">{category.name}</p>
         {limit > 0 ? (
           <span className={cn("shrink-0 whitespace-nowrap font-medium", TONE_TEXT[STATUS_TONE[status]])}>
             {spent > limit ? t("budget.peek.over", { amount: f.amount(round2(spent - limit)) }) : t("budget.peek.left", { amount: f.amount(round2(limit - spent)) })}
@@ -154,9 +163,10 @@ function PeekBody({
 
           <ul className="mt-3 space-y-1.5">
             {listed.map((s, i) => (
-              <li key={`${s.name}|${i}`} className="flex items-center gap-2">
+              <li key={`${s.name}|${i}`} className="flex items-baseline gap-2">
+                {/* a long name goes on to another line, it's never cut */}
                 <span className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: s.amount > 0 ? color(i, "rest" in s) : "transparent", boxShadow: s.amount > 0 ? undefined : `inset 0 0 0 1px ${category.color}80` }} />
-                <span className={cn("min-w-0 flex-1 truncate", s.name ? "text-ink-2" : "italic text-ink-3")}>{s.name || t("budget.peek.noSub")}</span>
+                <span className={cn("min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]", s.name ? "text-ink-2" : "italic text-ink-3")}>{s.name || t("budget.peek.noSub")}</span>
                 <span className={cn("tabular shrink-0 whitespace-nowrap", s.amount < 0 ? "text-good" : "text-ink")}>{f.amount(s.amount)}</span>
               </li>
             ))}
@@ -164,7 +174,7 @@ function PeekBody({
         </>
       )}
 
-      {(count > 0 || share || committed > 0 || covered > 0) && (
+      {(count > 0 || share || committed > 0 || covered > 0 || given > 0) && (
         <div className="mt-3 space-y-0.5 border-t border-line/60 pt-2.5 text-[11px] text-ink-3">
           {count > 0 && (
             <p>
@@ -173,6 +183,7 @@ function PeekBody({
             </p>
           )}
           {share && <p style={{ color: LILAC }}>{share}</p>}
+          {given > 0 && <p className="text-extra">{t("budget.peek.given", { amount: f.amount(given) })}</p>}
           {covered > 0 && <p className="text-extra">{t("budget.coveredBy", { amount: f.amount(covered) })}</p>}
           {committed > 0 && <p>{t("budget.peek.committed", { amount: f.amount(committed) })}</p>}
         </div>

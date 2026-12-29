@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CardBody, PointCard } from "@/components/charts/chart-card";
 import { GOLD, GOLD_RAMP, rampIndex } from "@/components/charts/kit";
 import { useI18n } from "@/lib/i18n";
+import { useSize } from "@/lib/use-size";
 import { cn, currentMonth, pad, todayISO } from "@/lib/utils";
 
 const EMPTY = "#ffffff0f";
@@ -10,6 +12,8 @@ const FUTURE = "#ffffff08";
 
 interface StripProps {
   totals: number[];
+  /** what came in, not what was spent */
+  came?: boolean;
   color?: string;
   onPick?: (key: string) => void;
 }
@@ -21,7 +25,7 @@ export function DayStrip({ month, ...props }: StripProps & { month: string }) {
   const now = keys.indexOf(todayISO());
   const today = middle(now, keys.length);
   return (
-    <Strip {...props} label={t("exp.days")} keys={keys} current={todayISO()} nameOf={f.day}>
+    <Strip {...props} label={t(props.came ? "exp.daysIn" : "exp.days")} keys={keys} current={todayISO()} nameOf={f.day}>
       {/* today's label takes the place of the first or last day's when it's beside it */}
       {!(now >= 0 && today < 18) && <span className="absolute left-0">1</span>}
       {now >= 0 && (
@@ -43,7 +47,7 @@ export function YearStrip({ year, ...props }: StripProps & { year: string }) {
   const keys = props.totals.map((_, i) => `${year}-${pad(i + 1)}`);
   const now = currentMonth();
   return (
-    <Strip {...props} bars label={t("exp.months")} keys={keys} current={now} nameOf={f.monthLong}>
+    <Strip {...props} bars label={t(props.came ? "exp.monthsIn" : "exp.months")} keys={keys} current={now} nameOf={f.monthLong}>
       {keys.map((m, i) => (
         <span key={m} className={cn("absolute w-8 -translate-x-1/2 text-center", m === now && "text-ink-2")} style={{ left: `${middle(i, keys.length)}%` }}>
           <span className="sm:hidden">{f.monthShort(m).slice(0, 1)}</span>
@@ -69,6 +73,7 @@ function Strip({
   current,
   nameOf,
   color,
+  came,
   bars,
   onPick,
   children,
@@ -86,6 +91,7 @@ function Strip({
 }) {
   const { t, f } = useI18n();
   const [active, setActive] = useState<number | null>(null);
+  const [box, { width }] = useSize<HTMLDivElement>();
   const cameDown = useRef(-1);
   const count = totals.length;
   const max = Math.max(...totals, 0);
@@ -95,7 +101,8 @@ function Strip({
     if (level === 0) return EMPTY;
     return color ? `color-mix(in srgb, ${color} ${16 + level * 14}%, transparent)` : GOLD_RAMP[level];
   };
-  const label = (i: number) => `${nameOf(keys[i])} · ${totals[i] === 0 ? t("exp.days.none") : f.money(totals[i])}`;
+  const none = t(came ? "exp.days.noneIn" : "exp.days.none");
+  const label = (i: number) => `${nameOf(keys[i])} · ${totals[i] === 0 ? none : f.money(totals[i])}`;
   const under = (e: React.PointerEvent) => {
     const box = e.currentTarget.getBoundingClientRect();
     return Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * count)));
@@ -104,15 +111,11 @@ function Strip({
   const start = () => (now >= 0 ? now : Math.max(0, totals.findLastIndex((v) => v !== 0)));
 
   return (
-    <div className="relative select-none">
-      {active !== null && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute bottom-full z-10 mb-2 whitespace-nowrap rounded-lg border border-line-strong bg-surface-3 px-2.5 py-1 text-xs font-medium tabular-nums text-ink shadow-xl shadow-black/50"
-          style={at(middle(active, count))}
-        >
-          {label(active)}
-        </div>
+    <div ref={box} className="relative select-none">
+      {active !== null && width > 0 && (
+        <PointCard box={box} at={{ x: (middle(active, count) / 100) * width, y: 0 }}>
+          <CardBody title={nameOf(keys[active])} total={totals[active] === 0 ? none : `${came ? "+" : ""}${f.amount(totals[active])}`} />
+        </PointCard>
       )}
       <div
         role="slider"

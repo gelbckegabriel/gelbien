@@ -6,7 +6,8 @@ import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { round2 } from "@/lib/utils";
-import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, Legend, TooltipBox } from "./kit";
+import { ChartTip } from "./chart-card";
+import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, Legend } from "./kit";
 
 export function TrendChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
   const { t, f } = useI18n();
@@ -66,20 +67,35 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
             <ReferenceLine y={0} stroke={INK.axis} />
             <Tooltip
               cursor={{ fill: "#ffffff08" }}
-              content={({ active, payload, label }) =>
-                active && payload?.length ? (
-                  <TooltipBox
+              content={({ active, payload, label, coordinate }) => {
+                if (!active || !payload?.length) return null;
+                const d = payload[0].payload as (typeof data)[number];
+                const came = d.net + d.extra;
+                return (
+                  <ChartTip
+                    at={coordinate}
+                    value={Math.max(came, d.spent, d.saved)}
                     title={f.monthLong(String(label))}
-                    rows={payload
-                      .filter((p) => p.dataKey !== "extra" || Number(p.value) > 0)
-                      .map((p) => ({
-                        ...series[p.dataKey as keyof typeof series],
-                        value: `${p.dataKey === "extra" ? "+" : ""}${f.money(Number(p.value))}`,
-                        kind: p.dataKey === "saved" ? "line" : "rect",
-                      }))}
+                    what={came > 0 ? t("review.f.in") : t("dash.trend.spent")}
+                    total={f.amount(came > 0 ? came : d.spent)}
+                    parts={came > 0 ? [{ name: t("dash.trend.spent"), amount: d.spent, color: BAD }, ...(d.saved > 0 ? [{ name: t("dash.trend.saved"), amount: d.saved, color: GOLD }] : [])] : []}
+                    of={Math.max(came, d.spent)}
+                    written={f.amount}
+                    note={
+                      (d.extra > 0 || (came > 0 && d.saved < 0)) && (
+                        <>
+                          {came > 0 && d.saved < 0 && <p className="text-bad">{t("dash.trend.beyond", { amount: f.amount(-d.saved) })}</p>}
+                          {d.extra > 0 && (
+                            <p>
+                              <span className="text-extra">+{f.amount(d.extra)}</span> {t("dash.extra").toLowerCase()}
+                            </p>
+                          )}
+                        </>
+                      )
+                    }
                   />
-                ) : null
-              }
+                );
+              }}
             />
             {hasIncome && (
               <Bar

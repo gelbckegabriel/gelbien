@@ -58,9 +58,9 @@ function Review({ ds, month, open, onClose }: { ds: Dataset; month: string; open
   const save = () => {
     const plan = planWith(ds, next.month, changes, only);
     mutate.mutate({ op: "saveBudget", month: plan.month, lines: plan.lines, income: null });
-    toast.success(plan.month === "default" ? t("budget.saved") : t("review.savedPlan", { month: f.monthName(next.month) }), {
+    toast.success(plan.month === next.month ? t("review.savedPlan", { month: f.monthName(next.month) }) : t("budget.saved"), {
       description: changes.map((c) => `${c.category} ${f.amount(c.to)}`).join(" · "),
-      action: { label: t("common.undo"), onClick: () => mutate.mutate({ op: "saveBudget", month: plan.month, lines: plan.before, income: null }) },
+      action: { label: t("common.undo"), onClick: () => plan.undo.forEach((was) => mutate.mutate({ op: "saveBudget", ...was, income: null })) },
     });
     onClose();
   };

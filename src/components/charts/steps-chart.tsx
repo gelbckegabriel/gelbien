@@ -5,7 +5,7 @@ import { stepsDown } from "@/lib/plot";
 import { usePointed } from "@/lib/use-pointed";
 import { useSize } from "@/lib/use-size";
 import { cn, monthOf } from "@/lib/utils";
-import { CardBody, ChartCard } from "./chart-card";
+import { CardBody, PointCard } from "./chart-card";
 
 /**
  * What's left of a purchase in installments, a step down for each: the ones paid filled in, the ones to come dashed,
@@ -59,7 +59,7 @@ export function StepsChart({ parts, paid, color, ariaLabel, className }: { parts
         </svg>
       )}
       {at !== null && width > 0 && (
-        <ChartCard box={box} at={{ x: (x(at) + x(at + 1)) / 2, y: y(left[at]) }} className="w-52">
+        <PointCard box={box} at={{ x: (x(at) + x(at + 1)) / 2, y: y(left[at]) }}>
           <CardBody
             title={f.monthLong(monthOf(parts[at].date))}
             total={f.amount(parts[at].amount)}
@@ -70,7 +70,7 @@ export function StepsChart({ parts, paid, color, ariaLabel, className }: { parts
               </>
             }
           />
-        </ChartCard>
+        </PointCard>
       )}
     </div>
   );

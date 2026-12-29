@@ -3,7 +3,7 @@
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { PRIORITY_COLORS } from "@/components/charts/kit";
+import { EXTRA, PRIORITY_COLORS } from "@/components/charts/kit";
 import { CategoryIcon } from "@/components/icons";
 import { PaymentIcon } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Input, Segmented } from "@/components/ui/form";
 import { ColorDot } from "@/components/ui/misc";
 import { REST_COLOR } from "@/lib/defaults";
-import { countPicked, type Picked, type SubcategoryChoices } from "@/lib/expense-list";
+import { countPicked, MONEY_IN, onlyMoneyIn, type Picked, type SubcategoryChoices } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { PRIORITIES, type Category, type PaymentStyle } from "@/lib/types";
@@ -26,6 +26,8 @@ export interface FilterProps {
   onSort: (sort: "date" | "amount") => void;
   /** the ones to choose from, each with what picking it adds */
   categories: { name: string; total: number }[];
+  /** what came in, to pick with them; null when there's none */
+  moneyIn: number | null;
   /** for each category picked, what it can be narrowed to */
   subcategories: SubcategoryChoices[];
   payments: string[];
@@ -176,47 +178,68 @@ function SubcategoryRows({ big, category, color, options, picked, onToggle }: { 
   );
 }
 
+/** A line of the list: an icon, a name and what it adds up to. Gold runs across it from the icon when it's picked. */
+function PickRow({ big, active, icon, name, amount, dim, onClick, className }: { big?: boolean; active: boolean; icon: React.ReactNode; name: string; amount: string; dim: boolean; onClick: () => void; /** of the amount */ className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "group/cat relative flex w-full items-center rounded-lg text-left outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
+        big ? "h-11 gap-3 rounded-xl px-2.5 text-[15px]" : "h-8 gap-2.5 px-2 text-[13px]",
+        active ? "text-gold-bright" : "text-ink hover:bg-white/5",
+        // nothing under the other filters
+        dim && !active && "opacity-45",
+      )}
+    >
+      <span aria-hidden className={cn("absolute inset-0 origin-left rounded-[inherit] bg-gold-soft transition-[opacity,scale] duration-300 ease-out motion-reduce:transition-none", active ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0")} />
+      <span className="relative transition-[scale] duration-200 ease-out group-hover/cat:scale-110 group-hover/cat:motion-safe:animate-wiggle">{icon}</span>
+      <span className="relative min-w-0 flex-1 truncate">{name}</span>
+      <span className={cn("relative tabular-nums", !active && "text-ink-2", className)}>{amount}</span>
+    </button>
+  );
+}
+
 /**
  * The categories, each with what it adds up to: the month's summary, and picking some filters by them. One that's picked
- * opens its subcategories right under it. `big`: for a thumb.
+ * opens its subcategories right under it. Money in is the last one, apart from what was spent. `big`: for a thumb.
  */
 function CategoryRows({ big, ...p }: PickProps & { big?: boolean }) {
   const { t, f } = useI18n();
   const choices = new Map(p.subcategories.map((c) => [c.category, c.options]));
-  if (p.categories.length === 0) return null;
+  if (p.categories.length === 0 && p.moneyIn === null) return null;
+  const size = big ? "h-8 w-8 rounded-[10px]" : "h-6 w-6";
   return (
     <Group label={t("exp.col.category")}>
       <ul className={big ? "-mx-2.5" : "-mx-2"}>
         {p.categories.map(({ name, total }) => {
-          const active = p.picked.categories.includes(name);
           const look = p.looks.get(name);
           return (
-            <Category key={name} follow={big} open={choices.has(name)} head={
-              <button
-                type="button"
-                aria-pressed={active}
-                onClick={() => p.onToggle("categories", name)}
-                className={cn(
-                  "group/cat relative flex w-full items-center rounded-lg text-left outline-none transition-[color,background-color,scale] duration-200 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:transition-none",
-                  big ? "h-11 gap-3 rounded-xl px-2.5 text-[15px]" : "h-8 gap-2.5 px-2 text-[13px]",
-                  active ? "text-gold-bright" : "text-ink hover:bg-white/5",
-                  // nothing under the other filters
-                  total === 0 && !active && "opacity-45",
-                )}
-              >
-                {/* gold runs across it from the icon */}
-                <span aria-hidden className={cn("absolute inset-0 origin-left rounded-[inherit] bg-gold-soft transition-[opacity,scale] duration-300 ease-out motion-reduce:transition-none", active ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0")} />
-                <span className="relative transition-[scale] duration-200 ease-out group-hover/cat:scale-110 group-hover/cat:motion-safe:animate-wiggle">
-                  <CategoryIcon icon={look?.icon ?? "Package"} color={look?.color ?? REST_COLOR} size="sm" className={big ? "h-8 w-8 rounded-[10px]" : "h-6 w-6"} />
-                </span>
-                <span className="relative min-w-0 flex-1 truncate">{name}</span>
-                <span className={cn("relative tabular-nums", !active && "text-ink-2")}>{f.money(total)}</span>
-              </button>
-            }>
+            <Category
+              key={name}
+              follow={big}
+              open={choices.has(name)}
+              head={<PickRow big={big} active={p.picked.categories.includes(name)} icon={<CategoryIcon icon={look?.icon ?? "Package"} color={look?.color ?? REST_COLOR} size="sm" className={size} />} name={name} amount={f.money(total)} dim={total === 0} onClick={() => p.onToggle("categories", name)} />}
+            >
               <SubcategoryRows big={big} category={name} color={look?.color ?? REST_COLOR} options={choices.get(name) ?? []} picked={p.picked} onToggle={p.onToggle} />
             </Category>
           );
         })}
+        {p.moneyIn !== null && (
+          <li className={cn(p.categories.length > 0 && "mt-1.5 border-t border-line pt-1.5")}>
+            <PickRow
+              big={big}
+              active={p.picked.categories.includes(MONEY_IN)}
+              icon={<CategoryIcon icon="Gift" color={EXTRA} size="sm" className={size} />}
+              name={t("in.row")}
+              amount={`+${f.money(p.moneyIn)}`}
+              dim={p.moneyIn === 0}
+              onClick={() => p.onToggle("categories", MONEY_IN)}
+              className="text-extra"
+            />
+          </li>
+        )}
       </ul>
     </Group>
   );
@@ -249,7 +272,7 @@ export function FilterPanel(p: FilterProps) {
  * Phones: search and one button that opens every filter. Once they've scrolled out of view the button comes
  * back as a pill floating over the list, with a way to clear.
  */
-export function FilterBar({ query, onQuery, count, onClear, onOpen, ...p }: FilterProps & { query: string; onQuery: (query: string) => void; /** they open over the list, or close */ onOpen: (open: boolean) => void; /** how many expenses show */ count: number; onClear: () => void }) {
+export function FilterBar({ query, onQuery, count, onClear, onOpen, ...p }: FilterProps & { query: string; onQuery: (query: string) => void; /** they open over the list, or close */ onOpen: (open: boolean) => void; /** how many expenses show (or entries of money in, when that's all there is) */ count: number; onClear: () => void }) {
   const { t } = useI18n();
   const [open, setOpenNow] = useState(false);
   const setOpen = (o: boolean) => {
@@ -331,7 +354,7 @@ export function FilterBar({ query, onQuery, count, onClear, onOpen, ...p }: Filt
         }
         footer={
           <Button variant="primary" size="lg" className="w-full" onClick={() => setOpen(false)}>
-            {count === 1 ? t("exp.showOne") : t("exp.show", { count })}
+            {onlyMoneyIn(p.picked) ? t(count === 1 ? "exp.showInOne" : "exp.showIn", { count }) : count === 1 ? t("exp.showOne") : t("exp.show", { count })}
           </Button>
         }
       >

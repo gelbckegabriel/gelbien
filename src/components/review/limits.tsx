@@ -83,7 +83,7 @@ export function ReviewLimits({ next, reviewed, taken, onTake, after, only, onOnl
                 onChange={(v) => onOnly(v === "month")}
                 label={t("review.l.scope")}
                 options={[
-                  { value: "default", label: t("budget.scope.default") },
+                  { value: "default", label: next.goesOn ? t("budget.scope.from", { month }) : t("budget.scope.default") },
                   { value: "month", label: t("budget.scope.month", { month }) },
                 ]}
               />
@@ -91,6 +91,7 @@ export function ReviewLimits({ next, reviewed, taken, onTake, after, only, onOnl
               <span>{t("budget.scope.month", { month })}</span>
             )}
           </div>
+          {next.later && !only && taken.length > 0 && <p className="text-[12.5px] leading-snug text-ink-3">{t("budget.replaces", { month: f.monthLong(next.later) })}</p>}
         </>
       )}
     </>

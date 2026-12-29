@@ -6,8 +6,10 @@ import { yearMatrix } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
+import { useOver } from "@/lib/use-pointed";
 import { cn } from "@/lib/utils";
 import { MoneyText } from "../ui/misc";
+import { CardBody, PointCard } from "./chart-card";
 import { ChartCard, DataTable, rampColor, rampInk } from "./kit";
 
 // Phones: the categories stay pinned on the left (on the card's own colour) while the months swipe under them.
@@ -27,6 +29,8 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
   const year = Number(month.slice(0, 4));
   const m = yearMatrix(ds, year);
   const colorOf = new Map(ds.categories.map((c) => [c.name, c.color]));
+  const { box, on, over } = useOver<string>();
+  const [row, col] = on ? on.key.split("|").map(Number) : [-1, -1];
   const scroller = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ start: true, end: false });
   const onScroll = () => {
@@ -57,7 +61,12 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
       {m.rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-ink-3">—</p>
       ) : (
-        <div className="relative">
+        <div ref={box} className="relative">
+          {on && (
+            <PointCard box={box} at={on}>
+              <CardBody title={m.rows[row].name} total={f.amount(m.rows[row].values[col])} note={t("chart.share", { pct: f.pct(m.rows[row].values[col] / (m.monthTotals[col] || 1)), name: f.monthLong(m.months[col]) })} />
+            </PointCard>
+          )}
           <div
             ref={scroller}
             onScroll={onScroll}
@@ -91,7 +100,7 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
                           transition={{ delay: 0.015 * (ri * 12 + i) }}
-                          title={`${r.name} · ${f.monthLong(m.months[i])}: ${f.money(v)}`}
+                          {...(v ? over(`${ri}|${i}`) : {})}
                           className={cn("tabular grid h-9 w-12 place-items-center rounded-md sm:h-8 sm:w-auto", m.months[i] === month && "ring-1 ring-gold/60")}
                           style={{ background: rampColor(v, m.max), color: rampInk(v, m.max) }}
                         >

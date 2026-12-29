@@ -33,6 +33,8 @@ export function ReviewHead({ r }: { r: MonthReview }) {
   const all = Math.max(r.received, r.spent, r.planned, 0.01);
   const at = (n: number) => clamp((n / all) * 100, 0, 100);
   const short = kind === "short";
+  const out = known ? Math.min(r.spent, r.received) : r.spent;
+  const extra = Math.min(r.paidByExtra, Math.max(0, out));
   const plan = r.planned > 0 ? at(r.planned) : null;
   const mark = t("review.planMark", { amount: f.amount(r.planned) });
 
@@ -84,8 +86,9 @@ export function ReviewHead({ r }: { r: MonthReview }) {
         <div className="relative h-3.5">
           <div role="img" aria-label={`${say.label} ${f.amount(amount)}${say.better ? `, ${say.better}` : ""}`} className="absolute inset-0 overflow-hidden rounded-full bg-white/[0.06]">
             <Sweep className="absolute inset-y-0 left-0" contentClassName="flex" style={{ width: `${at(Math.max(r.spent, r.received))}%` }}>
-              {/* what went out of what came in, what went out beyond it, and what stayed */}
-              <span className="h-full" style={{ flex: known ? Math.min(r.spent, r.received) : r.spent, background: "color-mix(in srgb, var(--color-ink) 34%, transparent)" }} />
+              {/* what went out of what came in (mint, what extra money paid for), what went out beyond it, and what stayed */}
+              <span className="h-full" style={{ flex: out - extra, background: "color-mix(in srgb, var(--color-ink) 34%, transparent)" }} />
+              {extra > 0 && <span className="h-full bg-extra" style={{ flex: extra }} />}
               {short && <span className="h-full bg-bad" style={{ flex: r.spent - r.received }} />}
               {known && r.received > r.spent && <span className="h-full bg-good" style={{ flex: r.received - r.spent }} />}
             </Sweep>

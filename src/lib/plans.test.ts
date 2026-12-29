@@ -29,6 +29,7 @@ const plan = (patch: Partial<Plan>): Plan => ({
   status: "active",
   notes: "",
   createdAt: "2026-10-10T00:00:00.000Z",
+  endedOn: "",
   ...patch,
 });
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

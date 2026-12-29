@@ -4,7 +4,7 @@ import { netWorth } from "./goals";
 import { installmentTransactions } from "./plans";
 import type { Account, BalanceSnapshot, Dataset, Plan, Transaction } from "./types";
 
-const acct = (id: string, type: Account["type"] = "savings", patch: Partial<Account> = {}): Account => ({ id, name: id, institution: "", type, color: "#000", archived: false, notes: "", depreciation: 0, ...patch });
+const acct = (id: string, type: Account["type"] = "savings", patch: Partial<Account> = {}): Account => ({ id, name: id, institution: "", type, color: "#000", archived: false, notes: "", depreciation: 0, hadBefore: false, ...patch });
 const bal = (accountId: string, date: string, balance: number): BalanceSnapshot => ({ accountId, date, balance });
 const plan = (patch: Partial<Plan>): Plan => ({
   id: "p",
@@ -28,6 +28,7 @@ const plan = (patch: Partial<Plan>): Plan => ({
   status: "active",
   notes: "",
   createdAt: "",
+  endedOn: "",
   ...patch,
 });
 

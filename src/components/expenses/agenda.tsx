@@ -295,11 +295,12 @@ function InRow({ m, date }: { m: MoneyIn; date: string }) {
   const { t, f } = useI18n();
   const openExpense = useUi((s) => s.openExpense);
   const kind = t(`in.kind.${m.kind}`);
+  const goes = m.goes.map((g) => g.category).filter(Boolean).join(", ");
   return (
     <Row
       {...MONEY_IN_LOOK[m.kind]}
       title={m.description || m.from || kind}
-      details={[date, kind, m.from]}
+      details={[date, kind, m.from, goes ? `→ ${goes}` : ""]}
       amount={`+${f.money(m.amount)}`}
       className="text-extra"
       onClick={() => openExpense({ editingIn: m })}

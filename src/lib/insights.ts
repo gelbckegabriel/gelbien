@@ -2,7 +2,7 @@
  * The dashboard's own insights: rule-based, so they're free, instant and always there (the AI's are in
  * ai/client.ts). Each rule looks at one thing and says something only when it's worth it.
  */
-import { effectiveBudget, expectedPace, subscriptionTotals, summarizeMonth, txInMonth, type MonthSummary } from "./finance";
+import { expectedPace, limitsOf, subscriptionTotals, summarizeMonth, txInMonth, type MonthSummary } from "./finance";
 import { planPaymentTest } from "./plans";
 import type { Dataset } from "./types";
 import { addMonths, addTo, daysBetween, monthOf, monthRange, round2, todayISO } from "./utils";
@@ -33,6 +33,8 @@ function overLimits(ds: Dataset, s: MonthSummary): LocalInsight[] {
   for (const t of txInMonth(ds.transactions, s.month)) if (t.type === "fixed" && !paysPlan(t)) addTo(fixed, t.category, t.amount);
 
   return s.byCategory.flatMap((c): LocalInsight[] => {
+    // extra money paid for all it went over: nothing to warn about
+    if (c.status === "over" && (s.cover.covered.get(c.name) ?? 0) >= round2(c.own - c.budget)) return [];
     if (c.status === "over") return [{ id: `over-${c.name}`, tone: "bad", key: "over", weight: 90 + c.used, vars: { category: c.name, spent: c.own, budget: c.budget, pct: c.used } }];
     // Rent & co. always land near their budget — only flag fixed-cost categories when actually over.
     const mostlyFixed = c.own > 0 && (fixed.get(c.name) ?? 0) / c.own >= 0.8;
@@ -44,7 +46,7 @@ function overLimits(ds: Dataset, s: MonthSummary): LocalInsight[] {
 /** Spending faster or slower than planned, so far: against the planned pace, so a big bill early in the month isn't "spending ahead" */
 function pace(ds: Dataset, s: MonthSummary, today: string): LocalInsight[] {
   if (!s.isCurrent || s.budgetTotal <= 0 || s.elapsed < 5) return [];
-  const expected = expectedPace(ds, s.month, effectiveBudget(ds.budgets, s.month).lines, today)[s.elapsed - 1] ?? 0;
+  const expected = expectedPace(ds, s.month, limitsOf(s), today)[s.elapsed - 1] ?? 0;
   const vars = { spentPct: s.total / s.budgetTotal, expectedPct: expected / s.budgetTotal };
   if (vars.spentPct > vars.expectedPct + 0.1) return [{ id: "pace-ahead", tone: "warn", key: "paceAhead", weight: 80, vars }];
   if (vars.spentPct < vars.expectedPct - 0.15) return [{ id: "pace-behind", tone: "good", key: "paceBehind", weight: 40, vars }];

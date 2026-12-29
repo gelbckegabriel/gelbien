@@ -1,10 +1,11 @@
 import "server-only";
 import { defaultCategories, defaultSettings } from "@/lib/defaults";
+import { limitsToKeep, replaces } from "@/lib/plan-months";
 import { inOrder } from "@/lib/reorder";
 import { headerProblem, tabProblem, type LayoutProblem } from "@/lib/sheet-layout";
 import {
   accountToRow, balanceToRow, budgetToRow, categoriesToRows, colLetter, columnOf, datasetFromRanges, datasetToRanges, goalToRow, incomeToRow, moneyInToRow, planToRow,
-  readRows, rowToBalance, rowToGoal, rowToPlan, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab, type Cell, type Row, type TabKey,
+  readRows, rowToBalance, rowToGoal, rowToMoneyIn, rowToPlan, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab, type Cell, type Row, type TabKey,
 } from "@/lib/sheet-schema";
 import type { BalanceSnapshot, Dataset, Locale, Mutation, Transaction } from "@/lib/types";
 import { byDate } from "@/lib/utils";
@@ -423,7 +424,7 @@ async function saveCategories(token: string, id: string, { categories, renames, 
   let current: Partial<Record<TabKey, Row[]>> | undefined;
   if (renames.length || subRenames.length) {
     // Everything that names a category or subcategory follows.
-    const named = await readTabs(token, id, ["transactions", "budgets", "subscriptions", "plans"]);
+    const named = await readTabs(token, id, ["transactions", "budgets", "subscriptions", "plans", "moneyIn"]);
     const rename = (name: Cell): Cell => renames.find((r) => r.from === String(name ?? ""))?.to ?? name;
     // keyed by the category name before this save
     const renameSub = (category: Cell, sub: Cell): string => subRenames.find((r) => r.category === String(category ?? "") && r.from === String(sub ?? ""))?.to ?? String(sub ?? "");
@@ -438,6 +439,7 @@ async function saveCategories(token: string, id: string, { categories, renames, 
     updates.budgets = named.budgets.map(([month, category, amount]) => [month, rename(category), amount]);
     updates.subscriptions = renameIn("subscriptions");
     updates.plans = renameIn("plans");
+    updates.moneyIn = readRows(named.moneyIn, rowToMoneyIn).map((m) => moneyInToRow({ ...m, goes: m.goes.map((g) => ({ ...g, category: String(rename(g.category)) })) }));
     current = named;
   }
   await replaceTabs(token, id, updates, current);
@@ -445,9 +447,9 @@ async function saveCategories(token: string, id: string, { categories, renames, 
 
 async function saveBudget(token: string, id: string, { month, lines, income, clearIncome }: Change<"saveBudget">) {
   const current = await readTabs(token, id, ["budgets", "income"]);
-  /** The rows of every month but this one */
-  const without = (rows: Row[], m: string) => rows.filter((r) => firstCell(r) !== m);
-  const updates: Partial<Record<TabKey, Row[]>> = { budgets: [...without(current.budgets, month), ...lines.filter((l) => l.amount > 0).map(budgetToRow)] };
+  /** The rows a plan for `m` leaves as they are */
+  const without = (rows: Row[], m: string) => rows.filter((r) => !replaces(m, firstCell(r)));
+  const updates: Partial<Record<TabKey, Row[]>> = { budgets: [...without(current.budgets, month), ...limitsToKeep(month, lines).map(budgetToRow)] };
   if (income || clearIncome) {
     const others = clearIncome ? without(current.income, month) : current.income;
     updates.income = income ? [...without(others, income.month), incomeToRow(income)] : others;

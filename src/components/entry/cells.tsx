@@ -309,3 +309,16 @@ export function NoteField({ wide, title, className, children }: { wide?: boolean
     </div>
   );
 }
+
+/** The same, but it can be changed: what it says is picked from a list */
+export function NoteSelect({ wide, title, className, children, ...select }: { wide?: boolean; title: string; className?: string; children: React.ReactNode; value: string; onChange: (value: string) => void; options: Option[] }) {
+  return (
+    <Select {...select} label={title} className={cn("min-w-0 outline-none transition-colors hover:bg-white/[0.035] focus-visible:bg-white/[0.06]", wide ? "px-5 pb-[15px] pt-[17px] text-left" : "px-3 pb-2.5 pt-2 text-center active:bg-white/[0.05]", className)}>
+      <CellTitle wide={wide}>{title}</CellTitle>
+      <span className={cn("flex items-center gap-1.5 text-ink", wide ? "min-h-7 text-base leading-snug" : "justify-center text-sm leading-snug")}>
+        <span className="min-w-0">{children}</span>
+        <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-ink-3/70 transition-transform duration-200 group-data-[state=open]/select:rotate-180" />
+      </span>
+    </Select>
+  );
+}

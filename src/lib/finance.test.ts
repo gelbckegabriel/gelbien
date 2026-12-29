@@ -56,7 +56,7 @@ function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" 
 }
 
 function moneyIn(date: string, amount: number, id = date): MoneyIn {
-  return { id, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "" };
+  return { id, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [] };
 }
 
 function dataset(transactions: Transaction[], extra: Partial<Dataset> = {}): Dataset {
@@ -627,23 +627,34 @@ describe("month review", () => {
       expect(monthReview(ds, "2026-08", "2026-10-02").next).toMatchObject({ open: false, changes: [] });
     });
 
-    it("saves the ones taken, for every month or only the next, and can put them back", () => {
+    it("saves the ones taken, from the next month on or only for it, and can put it all back", () => {
       const { changes } = monthReview(ds, "2026-08", "2026-09-28").next;
       const taken = changes.filter((c) => c.category !== "Gifts");
+      const save = (from: Dataset, plan: { month: string; lines: Dataset["budgets"] }) => applyMutationToDataset(from, { op: "saveBudget", month: plan.month, lines: plan.lines, income: null });
       const after = (only: boolean, from = ds) => {
         const plan = planWith(from, "2026-09", taken, only);
-        const saved = applyMutationToDataset(from, { op: "saveBudget", month: plan.month, lines: plan.lines, income: null });
-        const undone = applyMutationToDataset(saved, { op: "saveBudget", month: plan.month, lines: plan.before, income: null });
-        expect(undone.budgets).toEqual(from.budgets);
-        return { target: plan.month, next: effectiveBudget(saved.budgets, "2026-09").lines, later: effectiveBudget(saved.budgets, "2026-10").lines };
+        const saved = save(from, plan);
+        const undone = plan.undo.reduce(save, saved);
+        const months = ["2026-08", "2026-09", "2026-10", "2027-05"];
+        const limits = (d: Dataset) => months.map((m) => effectiveBudget(d.budgets, m).lines);
+        expect(limits(undone)).toEqual(limits(from));
+        expect(undone.budgets).toHaveLength(from.budgets.length);
+        const [before, next, later, last] = limits(saved);
+        // the month it's learnt from is never judged by what was learnt
+        expect(before).toEqual(limits(from)[0]);
+        return { target: plan.month, next, later, last };
       };
       const changed = { Groceries: 680, Leisure: 300, "Personal care": 60 };
       const same = { Groceries: 600, Leisure: 300, "Personal care": 200 };
-      expect(after(false)).toEqual({ target: "default", next: changed, later: changed });
-      expect(after(true)).toEqual({ target: "2026-09", next: changed, later: same });
+      expect(after(false)).toEqual({ target: "2026-09+", next: changed, later: changed, last: changed });
+      expect(after(true)).toEqual({ target: "2026-09", next: changed, later: same, last: same });
       // a month with a plan of its own: that's the one that changes
       const own = { ...ds, budgets: [...budgets, limit("Leisure", 50, "2026-09")] };
-      expect(after(false, own)).toEqual({ target: "2026-09", next: { Groceries: 680, Leisure: 50, "Personal care": 60 }, later: same });
+      expect(after(false, own)).toEqual({ target: "2026-09", next: { Groceries: 680, Leisure: 50, "Personal care": 60 }, later: same, last: same });
+      // one already planned for later is replaced, and comes back too
+      const planned = { ...ds, budgets: [...budgets, limit("Groceries", 900, "2027-01+"), limit("Groceries", 950, "2027-04+")] };
+      expect(after(false, planned)).toEqual({ target: "2026-09+", next: changed, later: changed, last: changed });
+      expect(after(true, planned)).toEqual({ target: "2026-09", next: changed, later: same, last: { Groceries: 950 } });
     });
   });
 

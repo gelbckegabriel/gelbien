@@ -24,7 +24,7 @@ import {
 import { defaultCategories, defaultSettings } from "./defaults";
 import type { Account, BalanceSnapshot, Dataset, Goal, Transaction } from "./types";
 
-const acct = (id: string, type: Account["type"] = "savings"): Account => ({ id, name: id, institution: "", type, color: "#000", archived: false, notes: "", depreciation: 0 });
+const acct = (id: string, type: Account["type"] = "savings"): Account => ({ id, name: id, institution: "", type, color: "#000", archived: false, notes: "", depreciation: 0, hadBefore: false });
 const goal = (patch: Partial<Goal>): Goal => ({
   id: "g",
   name: "Car",

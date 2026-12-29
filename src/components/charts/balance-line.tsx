@@ -4,7 +4,7 @@ import { useI18n } from "@/lib/i18n";
 import { usePointed } from "@/lib/use-pointed";
 import { useSize } from "@/lib/use-size";
 import { cn, daysBetween } from "@/lib/utils";
-import { CardBody, ChartCard } from "./chart-card";
+import { CardBody, PointCard } from "./chart-card";
 
 /**
  * An account's balances, a dot for each check-in, where the one being typed (the last) goes. Between the lowest and the
@@ -64,9 +64,9 @@ export function BalanceLine({ points, color, written, ariaLabel, className }: { 
         </svg>
       )}
       {at !== null && at <= end && width > 0 && (
-        <ChartCard box={box} at={{ x: x(at), y: y(points[at].balance) }} className="w-auto">
+        <PointCard box={box} at={{ x: x(at), y: y(points[at].balance) }}>
           <CardBody title={f.date(points[at].date)} total={written(points[at].balance)} />
-        </ChartCard>
+        </PointCard>
       )}
     </div>
   );

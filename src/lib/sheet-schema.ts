@@ -16,6 +16,8 @@ import {
   ACCOUNT_TYPES, AMORTIZATIONS, asLocale, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES,
   type Account, type BalanceSnapshot, type BudgetLine, type Category, type Dataset, type Goal, type IncomeLine, type Locale, type MoneyIn, type Plan, type Settings, type Subscription, type Transaction,
 } from "./types";
+import { cellToGoes, goesToCell } from "./money-goes";
+import { EVERY_MONTH, ONWARDS } from "./plan-months";
 import { byDate, clamp, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, serialToISO } from "./utils";
 
 export const TABS = {
@@ -34,7 +36,7 @@ export const TABS = {
     headers: ["id", "name", "category", "amount", "cycle", "billingDay", "payment", "status", "trialEnd", "(unused)", "notes", "nextCharge", "kind", "subcategory", "merchant", "priority", "varies"],
   },
   settings: { title: "Settings", headers: ["key", "value"] },
-  accounts: { title: "Accounts", headers: ["id", "name", "institution", "type", "color", "archived", "notes", "depreciation"] },
+  accounts: { title: "Accounts", headers: ["id", "name", "institution", "type", "color", "archived", "notes", "depreciation", "hadBefore"] },
   balances: { title: "Balances", headers: ["accountId", "date", "balance"] },
   goals: {
     title: "Goals",
@@ -43,9 +45,9 @@ export const TABS = {
   plans: {
     title: "Plans",
     // the unused column held "logs itself" (loans now always ask "were these paid?")
-    headers: ["id", "kind", "name", "category", "subcategory", "merchant", "payment", "price", "downPayment", "rate", "payments", "amortization", "firstDate", "extras", "prepayments", "account", "(unused)", "countAsDebt", "status", "notes", "createdAt", "rateChanges"],
+    headers: ["id", "kind", "name", "category", "subcategory", "merchant", "payment", "price", "downPayment", "rate", "payments", "amortization", "firstDate", "extras", "prepayments", "account", "(unused)", "countAsDebt", "status", "notes", "createdAt", "rateChanges", "endedOn"],
   },
-  moneyIn: { title: "Money in", headers: ["id", "date", "amount", "kind", "from", "description", "notes", "createdAt", "updatedAt"] },
+  moneyIn: { title: "Money in", headers: ["id", "date", "amount", "kind", "from", "description", "notes", "createdAt", "updatedAt", "goes"] },
 } as const;
 
 export type TabKey = keyof typeof TABS;
@@ -180,7 +182,7 @@ export function rowToBudget(r: Row): BudgetLine | null {
   const month = str(cell("month"));
   const category = str(cell("category"));
   if (!month || !category) return null;
-  return { month: month === "default" ? month : month.slice(0, 7), category, amount: num(cell("amount")) };
+  return { month: month === EVERY_MONTH || ONWARDS.test(month) ? month : month.slice(0, 7), category, amount: num(cell("amount")) };
 }
 
 export const budgetToRow = (b: BudgetLine): Row => toRow("budgets", { ...b });
@@ -241,6 +243,7 @@ export function rowToAccount(r: Row): Account | null {
     archived: bool(cell("archived")),
     notes: str(cell("notes")),
     depreciation: clamp(num(cell("depreciation")), 0, 100),
+    hadBefore: bool(cell("hadBefore")),
   };
 }
 
@@ -316,6 +319,7 @@ export function rowToPlan(r: Row): Plan | null {
     notes: str(cell("notes")),
     createdAt: str(cell("createdAt")),
     rateChanges: byMonth(cell("rateChanges")).map(({ month, detail, option }) => ({ from: month, rate: clamp(num(detail), 0, 100), keep: oneOf(option, RATE_KEEPS, "end") })),
+    endedOn: ISO_DATE.test(date(cell("endedOn"))) ? date(cell("endedOn")) : "",
   };
 }
 
@@ -346,10 +350,11 @@ export function rowToMoneyIn(r: Row): MoneyIn | null {
     notes: str(cell("notes")),
     createdAt: str(cell("createdAt")),
     updatedAt: str(cell("updatedAt")),
+    goes: cellToGoes(str(cell("goes"))),
   };
 }
 
-export const moneyInToRow = (m: MoneyIn): Row => toRow("moneyIn", { ...m });
+export const moneyInToRow = (m: MoneyIn): Row => toRow("moneyIn", { ...m, goes: goesToCell(m.goes) });
 
 /** Settings are a list of keys and values. One that's missing, or that can't be right, stays as the app starts with. */
 export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {

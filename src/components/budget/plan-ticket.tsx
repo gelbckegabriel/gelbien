@@ -42,6 +42,10 @@ export interface PlanTicketProps {
   order: "spent" | "category";
   setOrder: (order: "spent" | "category") => void;
   custom: boolean;
+  /** for every month means from this one on: the ones before have a plan to keep */
+  goesOn: boolean;
+  /** when a plan already made for later starts, which saving this one would replace */
+  replaced: string | null;
   dirty: boolean;
   onUseDefault: () => void;
   onSuggest: () => void;
@@ -175,13 +179,14 @@ export function PlanTicket(p: PlanTicketProps) {
               value={draft.scope}
               onChange={(scope) => setDraft((d) => ({ ...d, scope }))}
               className="mx-auto max-w-xs"
+              // "Dec": both have to fit side by side on the stub, in every language
               options={[
-                { value: "default" as Scope, label: t("budget.scope.default") },
-                { value: "month" as Scope, label: t("budget.scope.month", { month: f.monthName(month) }) },
+                { value: "default" as Scope, label: p.goesOn ? t("budget.scope.from", { month: f.monthShort(month) }) : t("budget.scope.default") },
+                { value: "month" as Scope, label: t("budget.scope.month", { month: f.monthShort(month) }) },
               ]}
             />
             <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-xs text-ink-3">
-              {p.custom ? t("budget.hasOverride") : t("budget.usingDefault")}
+              {p.replaced ? t("budget.replaces", { month: f.monthLong(p.replaced) }) : p.custom ? t("budget.hasOverride") : t("budget.usingDefault")}
               {p.custom && (
                 <button type="button" onClick={p.onUseDefault} className="inline-flex items-center gap-1 text-gold hover:underline">
                   <RotateCcw className="h-3 w-3" /> {t("budget.resetDefault")}

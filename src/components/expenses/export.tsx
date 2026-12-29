@@ -12,14 +12,15 @@ import { Segmented } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { MonthGrid } from "@/components/ui/month-grid";
 import { Sheet } from "@/components/ui/sheet";
-import { toCsv } from "@/lib/csv";
+import { moneyInRow, toCsv, type CsvRow } from "@/lib/csv";
 import { useMode } from "@/lib/data/hooks";
-import { countPicked, expenseList, listedMoneyIn, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
+import { countPicked, expenseList, listedMoneyIn, MONEY_IN, moneyInChoice, NOTHING_PICKED, togglePicked, type Picked } from "@/lib/expense-list";
+import { MONEY_IN_LOOK } from "@/lib/defaults";
 import { downloadFile } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
 import { buildStatement, type Period, type Statement } from "@/lib/statement";
 import { pagePreviews, paperFor, svgPaths, ticketImage, type IconPaths, type Picture } from "@/lib/statement-draw";
-import type { Dataset, Transaction } from "@/lib/types";
+import type { Dataset, MoneyIn, Transaction } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
 import { addDays, addMonths, cn, currentMonth, lastDayOf, monthOf, newestFirst, normalize, todayISO } from "@/lib/utils";
@@ -44,7 +45,7 @@ export function ExportButton({ ds, start }: { ds: Dataset; start: ExportStart })
     <>
       <button
         type="button"
-        disabled={ds.transactions.length === 0}
+        disabled={ds.transactions.length === 0 && ds.moneyIn.length === 0}
         aria-label={t("exp.export")}
         title={t("exp.export")}
         aria-haspopup="dialog"
@@ -86,7 +87,8 @@ function fileName({ by, months, dates }: Span): string {
 interface Job {
   format: Format;
   name: string;
-  rows: Transaction[];
+  /** the spreadsheet's */
+  rows: CsvRow[];
   statement: Statement;
 }
 
@@ -107,13 +109,19 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
 
   const looks = useMemo(() => new Map(ds.categories.map((c) => [c.name, c])), [ds.categories]);
   const list = useMemo(() => expenseList(ds.transactions, { month: null, ...periodOf(span), q: normalize(q), ...picked }), [ds.transactions, span, q, picked]);
+  const came = useMemo(() => moneyInChoice(ds.moneyIn, { month: null, ...periodOf(span), q: normalize(q), ...picked }, (m) => t(`in.kind.${m.kind}`)), [ds.moneyIn, span, q, picked, t]);
   const name = session?.user?.name ?? "";
   const job = useMemo((): Job | null => {
-    if (list.rows.length === 0) return null;
     const period = periodOf(span);
-    const rows = [...list.rows].sort(start.byAmount ? (a, b) => b.amount - a.amount : newestFirst);
-    const ins = listedMoneyIn(ds.moneyIn ?? [], { month: null, ...period, q: normalize(q), ...picked }, (m) => t(`in.kind.${m.kind}`));
-    return { format, name: fileName(span), rows, statement: buildStatement({ rows, ins: [...ins].sort((a, b) => b.date.localeCompare(a.date)), period, picked, query: q, looks, name, today: todayISO(), t, f }) };
+    const kind = (m: MoneyIn) => t(`in.kind.${m.kind}`);
+    const by = start.byAmount ? (a: { amount: number }, b: { amount: number }) => b.amount - a.amount : undefined;
+    const rows = [...list.rows].sort(by ?? newestFirst);
+    const ins = listedMoneyIn(ds.moneyIn, { month: null, ...period, q: normalize(q), ...picked }, kind).sort(by ?? ((a, b) => b.date.localeCompare(a.date)));
+    const asked = picked.categories.includes(MONEY_IN);
+    if (rows.length === 0 && !(asked && ins.length > 0)) return null;
+    // the spreadsheet is only what was spent, or its column couldn't be added up, unless money in is asked for
+    const cells: CsvRow[] = asked ? [...rows, ...ins.map((m) => moneyInRow(m, t("in.row"), kind(m)))].sort(by ?? ((a, b) => b.date.localeCompare(a.date))) : rows;
+    return { format, name: fileName(span), rows: cells, statement: buildStatement({ rows, ins, period, picked, query: q, looks, name, today: todayISO(), t, f }) };
   }, [list.rows, span, picked, q, format, ds.moneyIn, looks, name, start.byAmount, t, f]);
 
   const icons = useRef<HTMLDivElement>(null);
@@ -173,6 +181,7 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
               picked={picked}
               onToggle={(filter, value) => setPicked((p) => togglePicked(p, filter, value))}
               categories={list.categories}
+              moneyIn={came}
               subcategories={list.subcategories}
               payments={list.payments}
               looks={looks}
@@ -200,7 +209,7 @@ function ExportSheet({ ds, start, open, onOpenChange }: { ds: Dataset; start: Ex
       </div>
       {/* the app's icons, to draw them on the statement */}
       <div ref={icons} hidden>
-        {[...new Set(["Package", "Gift", ...ds.categories.map((c) => c.icon)])].map((icon) => {
+        {[...new Set(["Package", ...Object.values(MONEY_IN_LOOK).map((l) => l.icon), ...ds.categories.map((c) => c.icon)])].map((icon) => {
           const Icon = ICONS[icon] ?? ICONS.Package;
           return (
             <span key={icon} data-icon={icon}>
@@ -500,7 +509,7 @@ function PicturePreview({ result, stale, title }: { result: Result | null; stale
 }
 
 /** The first rows of the spreadsheet */
-function TablePreview({ rows }: { rows: Transaction[] }) {
+function TablePreview({ rows }: { rows: CsvRow[] }) {
   const { t } = useI18n();
   const more = rows.length - MOST_ROWS;
   return (

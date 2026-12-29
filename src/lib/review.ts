@@ -3,8 +3,10 @@
  * one. Pure (built on summarizeMonth) so it is unit-tested and identical in demo and Google mode.
  */
 import { COMMITMENTS_STYLE } from "./defaults";
-import { effectiveBudget, monthlyCost, summarizeMonth, type MonthSummary } from "./finance";
-import { accountsReserve } from "./goals";
+import { effectiveBudget, moneyInFor, monthlyCost, summarizeMonth, usualPlan, type MonthSummary } from "./finance";
+import { worthChange } from "./goals";
+import { extraSources } from "./money-goes";
+import { EVERY_MONTH, everyMonthFrom, laterPlan, replaces } from "./plan-months";
 import { planPaymentTest } from "./plans";
 import type { BudgetLine, Dataset, Transaction } from "./types";
 import { addMonths, lastDayOf, monthOf, round2, sum, todayISO } from "./utils";
@@ -57,7 +59,9 @@ const LISTED = 6;
 const roundUp = (n: number, to = 10) => Math.ceil(n / to) * to;
 /** What counts against a category's limit in a month, and that limit */
 const figureIn = (s: MonthSummary, name: string, figure: "own" | "budget") => s.byCategory.find((c) => c.name === name)?.[figure] ?? 0;
-const averageOf = (months: MonthSummary[], name: string) => (months.length ? round2(sum(months, (m) => figureIn(m, name, "own")) / months.length) : null);
+/** What a month spent on a category out of its usual limit: money in given to it doesn't say the limit is too low */
+const usualIn = (s: MonthSummary, name: string) => Math.max(0, figureIn(s, name, "own") - (s.given[name] ?? 0));
+const averageOf = (months: MonthSummary[], name: string) => (months.length ? round2(sum(months, (m) => usualIn(m, name)) / months.length) : null);
 
 /**
  * What made the month end where it did: each category against its limit, which add up to what the whole month was over
@@ -103,32 +107,37 @@ export function limitChanges(ds: Dataset, month: string, recent: MonthSummary[],
   return s.byCategory
     .flatMap((c): LimitChange[] => {
       const from = now[c.name] ?? 0;
+      const own = usualIn(s, c.name);
       const average = averageOf(recent, c.name)!;
       const change = (to: number, why: LimitChange["why"], months = 0): LimitChange[] => [{ category: c.name, color: c.color, icon: c.icon, from, to, average, why, months }];
-      if (from <= 0) return c.own >= 50 && average >= 20 ? change(roundUp(average), "none") : [];
-      const over = recent.filter((r) => figureIn(r, c.name, "own") > from).length;
+      if (from <= 0) return own >= 50 && average >= 20 ? change(roundUp(average), "none") : [];
+      const over = recent.filter((r) => usualIn(r, c.name) > from).length;
       const more = roundUp(average);
-      if (over >= 2 && c.own > from && more > from) return change(more, "over", over);
+      if (over >= 2 && own > from && more > from) return change(more, "over", over);
       const less = Math.max(10, roundUp(average * 1.1));
-      if (recent.length >= 3 && from - less >= 20 && recent.every((r) => figureIn(r, c.name, "own") <= 0.6 * from)) return change(less, "barely");
+      if (recent.length >= 3 && from - less >= 20 && recent.every((r) => usualIn(r, c.name) <= 0.6 * from)) return change(less, "barely");
       return [];
     })
     .sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from))
     .slice(0, n);
 }
 
+/** Limits as they're saved: the months they're for, and all of their lines */
+type SavedLimits = { month: string; lines: BudgetLine[] };
+
 /**
  * The plan of `month` with some of its limits changed: whose lines they are (its own, when it has a plan of its own or
- * it's to be only its, else the one for every month), and the ones there were, to put them back.
+ * it's to be only its, else the one for every month from it on), and what to save, in order, to have it all as it was.
  */
-export function planWith(ds: Dataset, month: string, changes: LimitChange[], only: boolean): { month: string; lines: BudgetLine[]; before: BudgetLine[] } {
+export function planWith(ds: Dataset, month: string, changes: LimitChange[], only: boolean): SavedLimits & { undo: SavedLimits[] } {
   const { lines, isOverride } = effectiveBudget(ds.budgets, month);
-  const target = only || isOverride ? month : "default";
+  const target = only || isOverride ? month : everyMonthFrom(ds.budgets, month, (b) => b.amount > 0);
+  const later = [...new Set(ds.budgets.map((b) => b.month))].filter((key) => key !== target && replaces(target, key));
   const to = { ...lines, ...Object.fromEntries(changes.map((c) => [c.category, c.to])) };
   return {
     month: target,
     lines: Object.entries(to).flatMap(([category, amount]) => (amount > 0 ? [{ month: target, category, amount }] : [])),
-    before: ds.budgets.filter((b) => b.month === target),
+    undo: [target, ...later.sort()].map((key) => ({ month: key, lines: ds.budgets.filter((b) => b.month === key) })),
   };
 }
 
@@ -159,10 +168,8 @@ export function monthReview(ds: Dataset, month: string, today = todayISO()) {
   const prev = summarizeMonth(ds, addMonths(month, -1), today);
   // the three months before, with spending: "usual" levels and repeating patterns
   const prior = [1, 2, 3].map((i) => summarizeMonth(ds, addMonths(month, -i), today)).filter((x) => x.count > 0);
-  const start = accountsReserve(ds, lastDayOf(addMonths(month, -1)));
-  const end = accountsReserve(ds, lastDayOf(month));
   const next = addMonths(month, 1);
-  const plannedSavings = round2(s.income.net - s.budgetTotal);
+  const plannedSavings = round2(s.income.net - usualPlan(s));
   const received = round2(s.received);
   const verdict = verdictOf({ received, saved: s.saved, spent: s.total, planned: s.budgetTotal, plannedSavings });
   // an old month: what it says to change has had its time
@@ -175,12 +182,19 @@ export function monthReview(ds: Dataset, month: string, today = todayISO()) {
     planned: s.budgetTotal,
     received,
     extra: s.extra,
+    /** the part of it no category was given: what those were given is in their limits already */
+    ungiven: round2(s.extra - s.givenTotal),
+    /** what the automatic part covered, and how much of the spending all of it paid for */
+    covered: s.cover.used,
+    paidByExtra: s.paidByExtra,
+    /** which records each category's came from */
+    sources: extraSources(moneyInFor(ds.moneyIn, month), s.given, s.cover.covered),
     saved: s.saved,
     verdict,
     prevTotal: prev.total,
     change: prev.total > 0 ? (s.total - prev.total) / prev.total : null,
-    /** what there is to live on (see accountsReserve) at the end of the previous month vs. the end of this one, when balances exist for both */
-    netWorth: start !== null && end !== null ? { start, end, change: round2(end - start) } : null,
+    /** how net worth moved in the month, as on the Goals page; null without a balance from before it */
+    netWorth: worthChange(ds, lastDayOf(addMonths(month, -1)), lastDayOf(month)),
     differences: differences(ds, s, prior),
     byPriority: s.byPriority,
     next: {
@@ -189,8 +203,12 @@ export function monthReview(ds: Dataset, month: string, today = todayISO()) {
       open: ahead !== null,
       planned: ahead?.budgetTotal ?? 0,
       /** what the plan leaves to save; null without an income */
-      left: ahead && ahead.income.net > 0 && ahead.budgetTotal > 0 ? round2(ahead.income.net - ahead.budgetTotal) : null,
+      left: ahead && ahead.income.net > 0 && ahead.budgetTotal > 0 ? round2(ahead.income.net - usualPlan(ahead)) : null,
       isOverride: ahead?.budgetIsOverride ?? false,
+      /** a change for every month starts there: the ones before have a plan to keep */
+      goesOn: everyMonthFrom(ds.budgets, next, (b) => b.amount > 0) !== EVERY_MONTH,
+      /** when one already made for later starts, which that would replace */
+      later: laterPlan(ds.budgets, next),
       changes: ahead ? limitChanges(ds, next, [s, ...prior.slice(0, 2)]) : [],
     },
     notes: ahead ? notesOf(ds, verdict.kind === "saved" ? (verdict.better ?? 0) : 0) : [],

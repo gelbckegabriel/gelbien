@@ -5,7 +5,9 @@ import { useMemo } from "react";
 import { weekRhythm } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
+import { useOver } from "@/lib/use-pointed";
 import { cn, lastDayOf, todayISO } from "@/lib/utils";
+import { CardBody, PointCard } from "./chart-card";
 import { BAD, ChartArea, ChartCard, DataTable, Legend } from "./kit";
 
 /** what isn't superfluous, and the priciest day's (in the app's gold) */
@@ -23,6 +25,8 @@ export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: strin
     const today = todayISO();
     return weekRhythm(ds, last < today ? last : today);
   }, [ds, month]);
+  const { box, on, over } = useOver<number>();
+  const shown = on && w ? w.days.find((d) => d.dow === on.key) : null;
   const max = w ? Math.max(...w.days.map((d) => d.avg), 0.01) : 1;
   const peak = w?.superPeak != null ? w.days[w.superPeak] : null;
   const low = w?.superLow != null ? w.days[w.superLow] : null;
@@ -64,6 +68,7 @@ export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: strin
           </p>
           <ChartArea min="min-h-44">
             <div
+              ref={box}
               role="img"
               aria-label={w.days.map((d) => `${f.weekdayLong(d.dow)} ${f.money(d.avg)}`).join(", ")}
               className="flex h-full items-stretch gap-2"
@@ -71,7 +76,7 @@ export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: strin
               {w.days.map((d, i) => {
                 const top = d.dow === w.priciest;
                 return (
-                  <div key={d.dow} className="flex min-w-0 flex-1 flex-col items-center" title={`${f.weekdayLong(d.dow)}: ${f.money(d.avg)} · ${t("priority.superfluous")} ${f.money(d.superfluous)}`}>
+                  <div key={d.dow} className="flex min-w-0 flex-1 flex-col items-center" {...over(d.dow)}>
                     <span className={cn("tabular h-5 text-[11px] font-semibold", top ? "text-gold-bright" : "text-transparent")}>{f.amount(d.avg)}</span>
                     {/* the column grows up from the line: superfluous on top of the rest */}
                     <motion.div
@@ -80,9 +85,10 @@ export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: strin
                       animate={{ transform: "scaleY(1)" }}
                       transition={{ type: "spring", stiffness: 120, damping: 22, delay: i * 0.04 }}
                     >
-                      {d.superfluous > 0 && <div className="rounded-t-[4px]" style={{ height: `${(d.superfluous / max) * 100}%`, background: BAD }} />}
+                      {d.superfluous > 0 && <div data-top className="rounded-t-[4px]" style={{ height: `${(d.superfluous / max) * 100}%`, background: BAD }} />}
                       {d.rest > 0 && (
                         <div
+                          data-top={d.superfluous > 0 ? undefined : ""}
                           className={cn(d.superfluous > 0 ? "mt-[2px] rounded-b-[3px]" : "rounded-t-[4px] rounded-b-[3px]")}
                           style={{ height: `${(d.rest / max) * 100}%`, background: top ? REST_TOP : REST }}
                         />
@@ -94,6 +100,21 @@ export function WeekRhythm({ ds, month, className }: { ds: Dataset; month: strin
                   </div>
                 );
               })}
+              {shown && on && (
+                <PointCard box={box} at={on}>
+                  <CardBody
+                    title={f.weekdayLong(shown.dow)}
+                    what={t("dash.week.col.avg")}
+                    total={f.amount(shown.avg)}
+                    parts={[
+                      ...(shown.superfluous > 0 ? [{ name: t("priority.superfluous"), amount: shown.superfluous, color: BAD }] : []),
+                      ...(shown.rest > 0 ? [{ name: t("dash.week.rest"), amount: shown.rest, color: shown.dow === w.priciest ? REST_TOP : REST }] : []),
+                    ]}
+                    of={shown.avg}
+                    written={f.amount}
+                  />
+                </PointCard>
+              )}
             </div>
           </ChartArea>
           {peak && (

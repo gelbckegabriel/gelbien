@@ -2,20 +2,34 @@
 
 import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { foldCategories, type MonthSummary } from "@/lib/finance";
+import { foldCategories, subcategorySpend, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
+import type { Dataset } from "@/lib/types";
 import { useLetGo } from "@/lib/use-pointed";
-import { cn, sum } from "@/lib/utils";
+import { cn, round2, sum } from "@/lib/utils";
+import { SHADES } from "../category-peek";
 import { AnimatedNumber } from "../ui/misc";
-import { ChartCard, DataTable, FOLLOWS, INK, TooltipBox } from "./kit";
+import { ChartTip, topParts, type CardPart } from "./chart-card";
+import { ChartCard, DataTable, FOLLOWS, INK } from "./kit";
 
-export function CategoryDonut({ summary, className }: { summary: MonthSummary; className?: string }) {
+export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary: MonthSummary; className?: string }) {
   const { t, f } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const ring = useLetGo<HTMLDivElement>();
   const data = foldCategories(summary.byCategory, 6).map((d) => ({ ...d, label: d.name === "__other__" ? t("common.rest") : d.name }));
   const total = sum(data, (b) => b.value);
-  const focus = hover !== null ? data[hover] : null;
+  /** what a slice is made of: its subcategories, or the categories too small for a slice of their own */
+  const partsOf = ({ name, value, color }: (typeof data)[number]): CardPart[] => {
+    if (name === "__other__") {
+      const drawn = new Set(data.map((d) => d.name));
+      return topParts(summary.byCategory.filter((c) => !drawn.has(c.name)).map((c) => ({ name: c.name, amount: c.spent, color: c.color })), t("common.rest"));
+    }
+    const subs = subcategorySpend(ds, summary.month, name).map((s) => ({ name: s.name || t("budget.peek.noSub"), amount: s.amount, color }));
+    const plans = round2(value - sum(subs, (s) => s.amount));
+    const all = topParts([...subs, ...(plans > 0 ? [{ name: t("plans.c.title"), amount: plans, color }] : [])], t("common.rest"));
+    // one that's all there is says nothing its title doesn't
+    return all.length > 1 ? all.map((p, i) => (p.color === color ? { ...p, color: `${color}${SHADES[Math.min(i, SHADES.length - 1)]}` } : p)) : [];
+  };
 
   return (
     <ChartCard viewKey="dash.donut"
@@ -53,18 +67,17 @@ export function CategoryDonut({ summary, className }: { summary: MonthSummary; c
                 ))}
               </Pie>
               <Tooltip
-                content={({ active, payload }) =>
-                  active && payload?.length ? (
-                    <TooltipBox rows={[{ label: String(payload[0].name), value: f.money(Number(payload[0].value)), color: String(payload[0].payload.color), kind: "rect" }]} />
-                  ) : null
-                }
+                content={({ active, payload, coordinate }) => {
+                  if (!active || !payload?.length) return null;
+                  const d = data.find((x) => x.label === payload[0].name);
+                  return d ? <ChartTip at={coordinate} title={d.label} total={f.amount(d.value)} parts={partsOf(d)} of={d.value} written={f.amount} note={t("chart.share", { pct: f.pct(d.value / total), name: f.monthLong(summary.month) })} /> : null;
+                }}
               />
             </PieChart>
           </ResponsiveContainer>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="max-w-28 truncate text-[11px] text-ink-3">{focus ? focus.label : t("common.total")}</span>
-            <AnimatedNumber smallCents value={focus ? focus.value : total} format={f.amount} className="text-xl font-semibold text-ink" />
-            {focus && <span className="text-[11px] text-ink-3">{f.pct(focus.value / total)}</span>}
+            <span className="text-[11px] text-ink-3">{t("common.total")}</span>
+            <AnimatedNumber smallCents value={total} format={f.amount} className="text-xl font-semibold text-ink" />
           </div>
         </div>
         <ul className="w-full min-w-0 space-y-1">

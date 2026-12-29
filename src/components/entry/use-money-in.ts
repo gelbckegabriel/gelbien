@@ -7,9 +7,11 @@ import { ask } from "@/lib/ask";
 import { useMutate } from "@/lib/data/hooks";
 import type { EntryPrefill } from "@/lib/entry-link";
 import { useI18n } from "@/lib/i18n";
+import { goesDraft, goesOf, NO_GOES, shareOut, type GoesDraft } from "@/lib/money-goes";
 import type { MoneyIn, MoneyInKind } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { isValidISODate, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { GOES_OVER } from "./goes-to";
 import { unshredTicket } from "./shredder";
 
 export interface MoneyInDraft {
@@ -19,11 +21,12 @@ export interface MoneyInDraft {
   from: string;
   description: string;
   notes: string;
+  goes: GoesDraft;
 }
 
 function moneyInDraft(entry: MoneyIn | null, prefill: EntryPrefill | null): MoneyInDraft {
-  if (entry) return { amount: String(entry.amount), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes };
-  const blank: MoneyInDraft = { amount: "", date: todayISO(), kind: "gift", from: "", description: "", notes: "" };
+  if (entry) return { amount: String(entry.amount), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes, goes: goesDraft(entry) };
+  const blank: MoneyInDraft = { amount: "", date: todayISO(), kind: "gift", from: "", description: "", notes: "", goes: NO_GOES };
   return prefill?.moneyIn ? { ...blank, amount: prefill.amount, date: prefill.date, from: prefill.merchant } : blank;
 }
 
@@ -59,6 +62,11 @@ export function useMoneyIn({ editing, draft, prefill }: {
         amountRef.current?.focus();
         return null;
       }
+      // more to the categories than came in: it says so under them already
+      if (value.goes.to === "categories" && shareOut(value.goes.lines, amount).over > 0) {
+        document.getElementById(GOES_OVER)?.scrollIntoView({ block: "center", behavior: "smooth" });
+        return null;
+      }
       const now = new Date().toISOString();
       const entry: MoneyIn = {
         id: editing?.id ?? draft?.id ?? uid("in"),
@@ -70,6 +78,7 @@ export function useMoneyIn({ editing, draft, prefill }: {
         notes: value.notes.trim(),
         createdAt: editing?.createdAt || draft?.createdAt || now,
         updatedAt: now,
+        goes: goesOf(value.goes, amount),
       };
       mutate.mutate({ op: "upsertMoneyIn", entry }, { onFailure: () => reopenAfterFailure(t("err.review"), (open) => open({ editingIn: editing, draftIn: entry })) });
       toast.success(editing ? t("in.updated") : t("in.saved"), {

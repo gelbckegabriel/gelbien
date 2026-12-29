@@ -94,7 +94,8 @@ export function budgetRows({ categories, limits, spent, committed, covered, plan
       left: round2(limit - used),
       covered: paid,
       note: null,
-      look: needsLook(used, limit, planned),
+      // what extra money paid for isn't off the budget
+      look: needsLook(round2(used - paid), limit, planned),
     };
     if (!limit) {
       (gone !== 0 || bills > 0 ? out.open : out.empty).push(row);

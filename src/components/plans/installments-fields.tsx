@@ -51,6 +51,7 @@ export function installmentPlan(
     status: "active",
     notes: "",
     createdAt: now,
+    endedOn: "",
   };
 }
 

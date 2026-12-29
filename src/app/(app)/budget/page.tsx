@@ -19,9 +19,12 @@ import { committedBills } from "@/lib/bills";
 import { BRAND } from "@/lib/brand";
 import { budgetRows } from "@/lib/budget-view";
 import { useDataset, useMutate } from "@/lib/data/hooks";
-import { categoryPace, coverOverspending, effectiveBudget, effectiveIncome, expectedPace, moneyInFor, suggestBudget, summarizeMonth } from "@/lib/finance";
+import { OTHER_COLOR } from "@/lib/defaults";
+import { categoryPace, coverOverspending, effectiveBudget, effectiveIncome, expectedPace, moneyInFor, monthLimits, paidByExtra, suggestBudget, summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import type { Dataset } from "@/lib/types";
+import { extraSources } from "@/lib/money-goes";
+import { EVERY_MONTH, everyMonthFrom, laterPlan, limitsToKeep } from "@/lib/plan-months";
+import type { Category, Dataset } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useLinkParams } from "@/lib/use-link-params";
@@ -33,15 +36,30 @@ type Side = "month" | "plan";
 
 const str = (n: number) => (n ? String(round2(n)) : "");
 
+/** Where a plan for every month is saved from `month`: the limits and the income each start where there's one before them to keep (plan-months.ts) */
+function savedFor(ds: Dataset, month: string) {
+  const limits = everyMonthFrom(ds.budgets, month, (b) => b.amount > 0);
+  const income = everyMonthFrom(ds.incomes, month, (i) => i.net > 0 || i.gross > 0);
+  return { limits, income, goesOn: limits !== EVERY_MONTH || income !== EVERY_MONTH };
+}
+
+/** The categories, and the ones since removed that the month's plan still had a limit for: without them it wouldn't add up */
+function plannedCategories(ds: Dataset, month: string): Category[] {
+  const named = new Set([...Object.keys(effectiveBudget(ds.budgets, month).lines), ...Object.keys(monthLimits(ds, month).given)]);
+  const gone = [...named].filter((name) => !ds.categories.some((c) => c.name === name));
+  return [...ds.categories, ...gone.map((name, i) => ({ name, color: OTHER_COLOR, icon: "Package", order: ds.categories.length + i, subcategories: [], archived: true }))];
+}
+
 function draftFor(ds: Dataset, month: string): Draft {
   const { lines, isOverride } = effectiveBudget(ds.budgets, month);
   const income = effectiveIncome(ds.incomes, month);
   const hasIncomeOverride = ds.incomes.some((i) => i.month === month);
   return {
-    scope: isOverride || hasIncomeOverride ? "month" : "default",
+    // a finished month is only corrected by itself, unless it's asked for more: what came after went by its own plan
+    scope: isOverride || hasIncomeOverride || (month < currentMonth() && savedFor(ds, month).goesOn) ? "month" : "default",
     gross: str(income.gross),
     net: str(income.net),
-    lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(lines[c.name] ?? 0)])),
+    lines: Object.fromEntries(plannedCategories(ds, month).map((c) => [c.name, str(lines[c.name] ?? 0)])),
   };
 }
 
@@ -137,7 +155,9 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
   }, [committed]);
   const usual = useMemo(() => suggestBudget(ds, month), [ds, month]);
 
-  const categories = ds.categories.filter((c) => !c.archived || parseAmount(draft.lines[c.name]) > 0);
+  const known = plannedCategories(ds, month);
+  // one that was hidden or removed is still here while the month has a limit for it, or money in that was for it
+  const categories = known.filter((c) => !c.archived || parseAmount(draft.lines[c.name]) > 0 || summary.given[c.name] > 0);
   // biggest spending first (ties keep the category order); spending doesn't change while limits are typed, so rows stay put
   const ordered = order === "spent" ? [...categories].sort((a, b) => (spentBy.get(b.name) ?? 0) - (spentBy.get(a.name) ?? 0)) : categories;
 
@@ -146,25 +166,33 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
   const net = parseAmount(draft.net);
   // what installments and loans take this month is planned already: it counts without being typed in
   const planned = round2(sum(Object.values(limits), (n) => n) + summary.commitments.planned);
-  // the month's money in covers what went over, the biggest first
-  const cover = coverOverspending(
-    categories.filter((c) => limits[c.name] > 0).map((c) => ({ name: c.name, over: round2((spentBy.get(c.name) ?? 0) - limits[c.name]) })),
-    summary.extra,
-  );
+  // what the month's money in was said to go to is room in those categories, this month; the rest of it covers what
+  // went over, the biggest first
+  const given = Object.values(limits).some((n) => n > 0) ? summary.given : {};
+  const room = Object.fromEntries(categories.map((c) => [c.name, round2(limits[c.name] + (given[c.name] ?? 0))]));
+  const overOf = (by: Record<string, number>, name: string) => round2((spentBy.get(name) ?? 0) - by[name]);
+  const cover = coverOverspending(categories.filter((c) => room[c.name] > 0).map((c) => ({ name: c.name, over: overOf(room, c.name) })), summary.pool, summary.kept);
+  // what extra money adds to the plan: what it paid for was never over it
+  const fromExtra = round2(sum(categories, (c) => given[c.name] ?? 0) + cover.used);
+  const sources = extraSources(moneyInFor(ds.moneyIn, month), given, cover.covered);
+  // on the plan, which has the usual limits, both paid for what's past them
+  const paidFor = new Map(categories.map((c) => [c.name, round2((cover.covered.get(c.name) ?? 0) + Math.min(given[c.name] ?? 0, Math.max(0, overOf(limits, c.name))))]));
 
   const { isOverride } = effectiveBudget(ds.budgets, month);
   const hasIncomeOverride = ds.incomes.some((i) => i.month === month);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const everyMonth = savedFor(ds, month);
+  // the soonest plan already made for later, of either
+  const later = [laterPlan(ds.budgets, month), laterPlan(ds.incomes, month)].filter((m) => m !== null).sort()[0] ?? null;
 
   const save = () => {
-    const target = draft.scope === "month" ? month : "default";
-    const lines = ds.categories
-      .map((c) => ({ month: target, category: c.name, amount: round2(parseAmount(draft.lines[c.name])) }))
-      .filter((l) => l.amount > 0);
+    const only = draft.scope === "month";
+    const target = only ? month : everyMonth.limits;
+    const lines = limitsToKeep(target, known.map((c) => ({ month: target, category: c.name, amount: round2(parseAmount(draft.lines[c.name])) })));
     const onFailure = () => stashDraft(draftId, draft);
-    mutate.mutate({ op: "saveBudget", month: target, lines, income: { month: target, gross: round2(parseAmount(draft.gross)), net: round2(net), note: "" } }, { onFailure });
-    // Saving to "every month" drops this month's overrides so the default actually applies here.
-    if (draft.scope === "default" && (isOverride || hasIncomeOverride)) {
+    mutate.mutate({ op: "saveBudget", month: target, lines, income: { month: only ? month : everyMonth.income, gross: round2(parseAmount(draft.gross)), net: round2(net), note: "" } }, { onFailure });
+    // Saving to "every month" drops this month's own plan, so that one actually applies here.
+    if (!only && (isOverride || hasIncomeOverride)) {
       mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true }, { onFailure });
     }
     toast.success(t("budget.saved"));
@@ -211,17 +239,19 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
               month={month}
               draft={draft}
               setDraft={setDraft}
-              categories={ordered}
+              categories={ordered.filter((c) => !c.archived || limits[c.name] > 0)}
               spentBy={spentBy}
               billsBy={billsBy}
               committedBy={committedBy}
-              covered={cover.covered}
+              covered={paidFor}
               usual={usual}
               planned={planned}
               commitments={summary.commitments.planned}
               order={order}
               setOrder={setOrder}
               custom={isOverride || hasIncomeOverride}
+              goesOn={everyMonth.goesOn}
+              replaced={draft.scope === "default" && dirty ? later : null}
               dirty={dirty}
               onUseDefault={() => {
                 mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
@@ -244,12 +274,12 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
 
   const rows = budgetRows({
     categories,
-    limits,
+    limits: room,
     spent: spentBy,
     committed,
     covered: cover.covered,
-    planned,
-    pace: summary.isCurrent ? categoryPace(ds, month, limits, summary.elapsed, today) : undefined,
+    planned: round2(planned + fromExtra),
+    pace: summary.isCurrent ? categoryPace(ds, month, room, summary.elapsed, today) : undefined,
     warnAt: ds.settings.warnAt || 0.85,
   });
   const hasPlan = rows.look.length + rows.fine.length > 0;
@@ -258,13 +288,16 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
       <Stagger key="month">
         <MonthHead
           s={summary}
-          planned={planned}
+          planned={round2(planned + fromExtra)}
+          fromExtra={fromExtra}
+          paid={paidByExtra(categories.map((c) => ({ name: c.name, own: spentBy.get(c.name) ?? 0 })), given, cover.covered)}
+          given={given}
           net={net}
           unplanned={round2(sum(rows.open, (r) => r.spent))}
           committed={committed}
           extra={summary.extra}
           cover={cover}
-          paceByDay={expectedPace(ds, month, limits)}
+          paceByDay={expectedPace(ds, month, Object.fromEntries(categories.map((c) => [c.name, round2(room[c.name] + (cover.covered.get(c.name) ?? 0))])))}
           onPlan={() => onSide("plan")}
         />
         {/* with no limits at all, the card above already offers to make a plan */}
@@ -272,8 +305,9 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
           ds={ds}
           month={month}
           rows={hasPlan ? rows : { ...rows, empty: [] }}
+          given={given}
           committedBy={committedBy}
-          sources={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))}
+          sources={sources}
           income={net}
           past={summary.isPast}
           onPlan={() => onSide("plan")}

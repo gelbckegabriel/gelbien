@@ -5,7 +5,7 @@ import type { Plan } from "./types";
 
 const plan = (patch: Partial<Plan> = {}): Plan => ({
   id: "p", kind: "mortgage", name: "Our home", category: "Housing", subcategory: "", merchant: "", payment: "", price: 480000, downPayment: 96000, rate: 4.6, count: 300, amortization: "price",
-  firstDate: "2027-01-01", extras: [], prepayments: [], rateChanges: [], accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: "", ...patch,
+  firstDate: "2027-01-01", extras: [], prepayments: [], rateChanges: [], accountId: "", countAsDebt: true, status: "active", notes: "", createdAt: "", endedOn: "", ...patch,
 });
 const more = (patch: Partial<PayMore> = {}): PayMore => ({ extra: 0, oneTime: 0, date: "2029-01-01", mode: "shorten", ...patch });
 

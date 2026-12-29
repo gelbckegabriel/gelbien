@@ -216,7 +216,7 @@ function Guide() {
                               <span className="tabular grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-[13px] font-semibold text-gold-bright">{i + 1}</span>
                               <div className="min-w-0 pt-0.5">
                                 <p className="font-medium text-ink">{st.title}</p>
-                                <p className="mt-1 text-sm leading-relaxed text-ink-2">
+                                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-2">
                                   <Rich text={st.body} />
                                 </p>
                               </div>
@@ -240,7 +240,7 @@ function Guide() {
                                 </span>
                                 <div className="min-w-0">
                                   <p className="font-medium text-ink">{w.title}</p>
-                                  <p className="mt-1 text-sm leading-relaxed text-ink-2">
+                                  <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-2">
                                     <Rich text={w.body} />
                                   </p>
                                 </div>
@@ -256,7 +256,7 @@ function Guide() {
                         {s.terms.map((term) => (
                           <div key={term.term}>
                             <dt className="font-medium text-ink">{term.term}</dt>
-                            <dd className="mt-1 text-sm leading-relaxed text-ink-2">{term.body}</dd>
+                            <dd className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-2">{term.body}</dd>
                           </div>
                         ))}
                       </dl>

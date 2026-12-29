@@ -43,36 +43,6 @@ export const axisProps = {
   axisLine: false,
 } as const;
 
-export interface TooltipRow {
-  label: string;
-  value: string;
-  color?: string;
-  kind?: "line" | "rect";
-}
-
-/** Values lead, labels follow; series keyed by a short stroke of their color. */
-export function TooltipBox({ title, rows }: { title?: string; rows: TooltipRow[] }) {
-  return (
-    <div className="pointer-events-none min-w-40 rounded-xl border border-line-strong bg-[#1a1a1f]/95 px-3 py-2.5 shadow-xl shadow-black/50 backdrop-blur">
-      {title && <p className="mb-1.5 text-[11px] font-medium text-ink-3">{title}</p>}
-      <div className="space-y-1">
-        {rows.map((r) => (
-          <div key={r.label} className="flex items-center gap-2 text-[13px]">
-            {r.color && (
-              <span
-                className={cn("shrink-0", r.kind === "rect" ? "h-2.5 w-2.5 rounded-[3px]" : "h-0.5 w-3 rounded-full")}
-                style={{ background: r.color }}
-              />
-            )}
-            <span className="tabular font-semibold text-ink">{r.value}</span>
-            <span className="truncate text-ink-3">{r.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function Legend({ items }: { items: { label: string; color: string; kind?: "line" | "dash" | "rect" }[] }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">

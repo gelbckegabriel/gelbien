@@ -1,21 +1,31 @@
 "use client";
 
 import { motion } from "motion/react";
-import { useState } from "react";
+import { OTHER_COLOR } from "@/lib/defaults";
 import type { MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { cn, pad, todayISO } from "@/lib/utils";
+import type { Dataset } from "@/lib/types";
+import { useOver } from "@/lib/use-pointed";
+import { addTo, cn, pad, sum, todayISO } from "@/lib/utils";
+import { CardBody, PointCard, topParts } from "./chart-card";
 import { ChartCard, DataTable, GOLD_RAMP, rampColor, rampInk } from "./kit";
 
-export function CalendarHeatmap({ summary, className }: { summary: MonthSummary; className?: string }) {
+export function CalendarHeatmap({ ds, summary, className }: { ds: Dataset; summary: MonthSummary; className?: string }) {
   const { t, f } = useI18n();
-  const [hover, setHover] = useState<number | null>(null);
+  const { box, on, over } = useOver<number>();
   const [y, m] = summary.month.split("-").map(Number);
   const firstDow = new Date(y, m - 1, 1).getDay(); // 0 = Sunday
   const max = Math.max(...summary.daily, 0);
   const today = todayISO();
   const cells: (number | null)[] = [...Array.from({ length: firstDow }, () => null), ...summary.daily.map((_, i) => i + 1)];
   const iso = (day: number) => `${summary.month}-${pad(day)}`;
+  /** what a day's money went on */
+  const partsOf = (day: number) => {
+    const by = new Map<string, number>();
+    for (const x of ds.transactions) if (x.date === iso(day)) addTo(by, x.category, x.amount);
+    return topParts([...by].map(([name, amount]) => ({ name, amount, color: ds.categories.find((c) => c.name === name)?.color ?? OTHER_COLOR })), t("common.rest"));
+  };
+  const parts = on ? partsOf(on.key) : [];
 
   return (
     <ChartCard viewKey="dash.calendar"
@@ -29,7 +39,7 @@ export function CalendarHeatmap({ summary, className }: { summary: MonthSummary;
         />
       }
     >
-      <div className="grid grid-cols-7 gap-1.5">
+      <div ref={box} className="relative grid grid-cols-7 gap-1.5">
         {Array.from({ length: 7 }, (_, i) => (
           <span key={i} className="pb-1 text-center text-[10px] font-medium uppercase text-ink-3">
             {f.weekday(i).slice(0, 3)}
@@ -45,10 +55,7 @@ export function CalendarHeatmap({ summary, className }: { summary: MonthSummary;
               initial={{ opacity: 0, scale: 0.6 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.01 * i, type: "spring", stiffness: 400, damping: 26 }}
-              onMouseEnter={() => setHover(day)}
-              onMouseLeave={() => setHover(null)}
-              onFocus={() => setHover(day)}
-              onBlur={() => setHover(null)}
+              {...over(day)}
               className={cn(
                 "relative aspect-square rounded-lg text-[11px] font-medium outline-none transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-gold",
                 iso(day) === today && "ring-1 ring-gold",
@@ -64,17 +71,14 @@ export function CalendarHeatmap({ summary, className }: { summary: MonthSummary;
             </motion.button>
           ),
         )}
+        {on && (
+          <PointCard box={box} at={on}>
+            <CardBody title={f.day(iso(on.key))} total={summary.daily[on.key - 1] === 0 ? t("exp.days.none") : f.amount(summary.daily[on.key - 1])} parts={parts} of={sum(parts, (p) => p.amount)} written={f.amount} />
+          </PointCard>
+        )}
       </div>
       {/* at the card's foot, level with the card beside it */}
-      <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs">
-        <span className="min-h-5 text-ink-2">
-          {hover !== null ? (
-            <>
-              <span className="text-ink-3">{f.day(iso(hover))} · </span>
-              <span className="tabular font-semibold text-ink">{f.money(summary.daily[hover - 1])}</span>
-            </>
-          ) : null}
-        </span>
+      <div className="mt-auto flex items-center justify-end pt-4 text-xs">
         <span className="flex items-center gap-1 text-ink-3">
           {t("dash.cal.less")}
           {GOLD_RAMP.map((c) => (

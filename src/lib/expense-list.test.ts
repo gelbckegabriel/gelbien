@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { countPicked, dailyTotals, expenseList, isYear, monthlyTotals, NOTHING_PICKED, pickedIn, scopeOf, subKey, togglePicked, type ExpenseFilters } from "./expense-list";
-import type { Transaction } from "./types";
+import { countPicked, dailyTotals, expenseList, isYear, listedMoneyIn, MONEY_IN, moneyInChoice, monthlyTotals, NOTHING_PICKED, onlyMoneyIn, pickedIn, scopeOf, subKey, togglePicked, type ExpenseFilters } from "./expense-list";
+import type { MoneyIn, Transaction } from "./types";
 import { normalize } from "./utils";
 
 const tx = (p: Partial<Transaction> & Pick<Transaction, "date" | "amount" | "category">): Transaction =>
@@ -157,5 +157,49 @@ describe("monthlyTotals", () => {
     expect(totals).toHaveLength(12);
     expect(totals.slice(9)).toEqual([0, 20, 1809.36]);
     expect(monthlyTotals(ALL, "2025").every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe("money in as a filter", () => {
+  const came = (date: string, amount: number, p: Partial<MoneyIn> = {}) => ({ id: `${date}-${amount}`, date, amount, kind: "gift", from: "", description: "", notes: "", ...p }) as MoneyIn;
+  const IN = [came("2026-12-05", 200, { from: "Grandma" }), came("2026-12-20", 50, { kind: "sold", description: "Old bike" }), came("2026-11-02", 30)];
+  const both = (p: Partial<ExpenseFilters>) => {
+    const filters = { ...none, ...p };
+    return [expenseList(ALL, filters).rows.length, listedMoneyIn(IN, filters, (m) => m.kind).length];
+  };
+
+  it("is listed with everything, alone when it's picked, and with the categories picked beside it", () => {
+    expect(both({})).toEqual([5, 2]);
+    expect(both({ categories: [MONEY_IN] })).toEqual([0, 2]);
+    expect(both({ categories: ["Eating out", MONEY_IN] })).toEqual([3, 2]);
+    expect(both({ categories: ["Eating out"] })).toEqual([3, 0]);
+    // it has no priority: one leaves it out, unless it's asked for
+    expect(both({ priorities: ["essential"] })).toEqual([2, 0]);
+    expect(both({ priorities: ["essential"], categories: [MONEY_IN] })).toEqual([0, 2]);
+    expect(both({ categories: [MONEY_IN], q: "bike" })).toEqual([0, 1]);
+  });
+
+  it("is never listed as a category", () => {
+    expect(expenseList(ALL, { ...none, categories: [MONEY_IN] }).categories.map((c) => c.name)).toEqual(["Housing", "Utilities", "Eating out"]);
+  });
+
+  it("says what picking it adds, and isn't offered where there's none", () => {
+    const choice = (p: Partial<ExpenseFilters>, list = IN) => moneyInChoice(list, { ...none, ...p }, (m) => m.kind);
+    expect(choice({})).toBe(250);
+    // the other categories picked don't change it; the search does
+    expect(choice({ categories: ["Housing"], priorities: ["essential"] })).toBe(250);
+    expect(choice({ q: "grandma" })).toBe(200);
+    expect(choice({ q: "nobody" })).toBe(0);
+    expect(choice({ month: "2026-10" })).toBeNull();
+    // still there to let go of
+    expect(choice({ month: "2026-10", categories: [MONEY_IN] })).toBe(0);
+  });
+
+  it("is picked and let go like a category", () => {
+    const one = togglePicked(NOTHING_PICKED, "categories", MONEY_IN);
+    expect([countPicked(one), onlyMoneyIn(one)]).toEqual([1, true]);
+    expect(onlyMoneyIn(togglePicked(one, "categories", "Housing"))).toBe(false);
+    expect(togglePicked(one, "categories", MONEY_IN)).toEqual(NOTHING_PICKED);
+    expect(onlyMoneyIn(NOTHING_PICKED)).toBe(false);
   });
 });

@@ -27,12 +27,13 @@ import { Button } from "@/components/ui/button";
 import { Card, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
 import { Delta, EmptyState } from "@/components/ui/misc";
-import { budgetStreak, effectiveBudget, expectedPace, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, summarizeMonth, yearMatrix } from "@/lib/finance";
+import { budgetStreak, expectedPace, limitsOf, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, summarizeMonth, yearMatrix } from "@/lib/finance";
 import { committedBills } from "@/lib/bills";
 import { commitments } from "@/lib/plans";
 import { accountsReserve } from "@/lib/goals";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
+import { extraSources } from "@/lib/money-goes";
 import type { Dataset } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
@@ -58,7 +59,7 @@ function Dashboard() {
   const wide = useMediaQuery("(min-width: 768px)");
 
   // the month's numbers, worked out once per change of data or month — not on every render
-  const { s, prev, streak, year, reserve, run, runPlanned, bills, forecast, planToday, hasPlans } = useMemo(() => {
+  const { s, sources, prev, streak, year, reserve, run, runPlanned, bills, forecast, planToday, hasPlans } = useMemo(() => {
     const s = summarizeMonth(ds, month);
     const today = todayISO();
     // the reserve is what's across the accounts (Goals), not a number typed in by hand — at the end of
@@ -68,6 +69,8 @@ function Dashboard() {
     const cost = runwayCost(ds, month, s);
     return {
       s,
+      // which money in each category's extra came from
+      sources: extraSources(moneyInFor(ds.moneyIn, month), s.given, s.cover.covered),
       prev: summarizeMonth(ds, addMonths(month, -1)),
       streak: budgetStreak(ds, month, today),
       year: yearMatrix(ds, Number(month.slice(0, 4))),
@@ -80,7 +83,7 @@ function Dashboard() {
       // where this month is heading (the current month only)
       forecast: monthForecast(ds, month, today, skipped),
       // where the planned pace (the pace chart's) is by today: the hero's coin
-      planToday: s.isCurrent ? (expectedPace(ds, month, effectiveBudget(ds.budgets, month).lines, today)[s.elapsed - 1] ?? null) : null,
+      planToday: s.isCurrent ? (expectedPace(ds, month, limitsOf(s), today)[s.elapsed - 1] ?? null) : null,
       // installments and loans still being paid: their card shows only while there are some
       hasPlans: commitments(ds).lines.length > 0,
     };
@@ -101,7 +104,7 @@ function Dashboard() {
           the cards beside it stretch to that height and their charts grow to fill it — no gaps. */}
       <Stagger data-by-month className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-12">
-          <Hero s={s} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
+          <Hero s={s} sources={sources} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatTile
               label={s.saved >= 0 ? t("dash.kpi.saved") : t("dash.kpi.deficit")}
@@ -214,12 +217,12 @@ function Dashboard() {
           <PaceChart ds={ds} month={month} forecast={forecast} budget={s.budgetTotal} className="h-full" />
         </Deferred>
         <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
-          <CategoryDonut summary={s} className="h-full" />
+          <CategoryDonut ds={ds} summary={s} className="h-full" />
         </Deferred>
 
         {/* the month's categories beside the week's habits (its chart takes the budgets' height) */}
         <Deferred className="lg:col-span-7 xl:col-span-8">
-          <BudgetBars summary={s} extraNames={moneyInFor(ds.moneyIn, month).map((m) => m.description || m.from || t(`in.kind.${m.kind}`))} className="h-full" />
+          <BudgetBars summary={s} sources={sources} className="h-full" />
         </Deferred>
         <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
           <WeekRhythm ds={ds} month={month} className="h-full" />
@@ -247,7 +250,7 @@ function Dashboard() {
           <TrendChart ds={ds} month={month} className="h-full" />
         </Deferred>
         <Deferred className="lg:col-span-5 xl:col-span-4" estimate={340}>
-          <CalendarHeatmap summary={s} className="h-full" />
+          <CalendarHeatmap ds={ds} summary={s} className="h-full" />
         </Deferred>
 
         <Deferred className="lg:col-span-7 xl:col-span-8" estimate={360}>

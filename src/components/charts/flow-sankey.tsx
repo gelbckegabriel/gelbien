@@ -3,7 +3,16 @@
 import { Layer, Rectangle, ResponsiveContainer, Sankey, Tooltip, type SankeyLinkProps, type SankeyNodeProps } from "recharts";
 import { moneyFlow, type MonthSummary } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
-import { BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, TooltipBox } from "./kit";
+import { sum } from "@/lib/utils";
+import { ChartTip } from "./chart-card";
+import { BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK } from "./kit";
+
+/** A stream has both its ends; a place, only its name */
+interface FlowPart {
+  source?: FlowNode;
+  target?: FlowNode;
+  name?: string;
+}
 
 interface FlowNode {
   name: string;
@@ -104,11 +113,23 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
             }}
           >
             <Tooltip
-              content={({ active, payload }) => {
+              content={({ active, payload, coordinate }) => {
                 if (!active || !payload?.length) return null;
-                const item = payload[0].payload as { source?: FlowNode; target?: FlowNode; name?: string; color?: string; value?: number };
-                const title = item.source && item.target ? `${item.source.name} → ${item.target.name}` : item.name;
-                return <TooltipBox title={title} rows={[{ label: "", value: f.money(Number(payload[0].value)), color: item.target?.color ?? item.color, kind: "rect" }]} />;
+                // Recharts keeps the stream, or the place, one level down
+                const given = payload[0].payload as { payload?: FlowPart } & FlowPart;
+                const item = given.payload ?? given;
+                const value = Number(payload[0].value);
+                // a stream is a part of where it comes from; a place, of everything that came in
+                const from = item.source ?? null;
+                const whole = from ? (from.value ?? value) : sum(sources, (s) => s.value);
+                return (
+                  <ChartTip
+                    at={coordinate}
+                    title={item.target?.name ?? item.name ?? ""}
+                    total={f.amount(value)}
+                    note={value < whole && t("chart.share", { pct: f.pct(value / whole), name: from?.name ?? t("dash.flow.all") })}
+                  />
+                );
               }}
             />
           </Sankey>

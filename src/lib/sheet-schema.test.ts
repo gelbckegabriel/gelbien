@@ -39,8 +39,8 @@ describe("sheet schema", () => {
         { id: "s1", name: "Spotify", category: "Subscriptions", amount: 11.99, cycle: "monthly", billingDay: 5, payment: "Credit", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "2026-10-05", kind: "subscription", subcategory: "Music streaming", merchant: "Spotify AB", varies: true },
       ],
       accounts: [
-        { id: "a1", name: "HISA", institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0 },
-        { id: "a2", name: "Visa", institution: "Scotiabank", type: "lineOfCredit", color: "#e0707a", archived: true, notes: "closed", depreciation: 0 },
+        { id: "a1", name: "HISA", institution: "Neo Financial", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0, hadBefore: true },
+        { id: "a2", name: "Visa", institution: "Scotiabank", type: "lineOfCredit", color: "#e0707a", archived: true, notes: "closed", depreciation: 0, hadBefore: false },
       ],
       balances: [
         { accountId: "a1", date: "2026-08-01", balance: 4200.5 },
@@ -63,18 +63,18 @@ describe("sheet schema", () => {
           downPayment: 96000, rate: 4.89, count: 300, amortization: "sac", firstDate: "2026-11-01", extras: [{ from: "2027-01", amount: 300 }],
           prepayments: [{ month: "2027-10", amount: 10000, mode: "shorten" }, { month: "2028-10", amount: 5000.5, mode: "lower" }], accountId: "a2",
           rateChanges: [{ from: "2031-11", rate: 4.29, keep: "end" }, { from: "2036-11", rate: 3.9, keep: "payment" }],
-          countAsDebt: true, status: "active", notes: "", createdAt: "2026-10-10T00:00:00.000Z",
+          countAsDebt: true, status: "active", notes: "", createdAt: "2026-10-10T00:00:00.000Z", endedOn: "",
         },
         {
           id: "p2", kind: "installments", name: "MacBook Air", category: "Shopping", subcategory: "", merchant: "Apple", payment: "Credit", price: 1299.99,
           downPayment: 0, rate: 0, count: 12, amortization: "price", firstDate: "2026-10-10", extras: [], prepayments: [], rateChanges: [], accountId: "",
-          countAsDebt: false, status: "cancelled", notes: "refunded", createdAt: "2026-10-10T00:00:00.000Z",
+          countAsDebt: false, status: "cancelled", notes: "refunded", createdAt: "2026-10-10T00:00:00.000Z", endedOn: "2026-12-05",
         },
       ],
       // camelCase kinds come back spelled the same (they used to read back as "other")
       moneyIn: [
-        { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z" },
-        { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z" },
+        { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z", goes: [] },
+        { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z", goes: [{ category: "Leisure | fun: 50%", amount: 100.5 }, { category: "", amount: 49.5 }] },
       ],
       settings: { ...defaultSettings("en"), reserve: 15000, checkInDay: 5, tourSeen: 1, paymentStyles: { Credit: { icon: "Gift", color: "#d55181" } } },
     };

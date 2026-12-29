@@ -6,18 +6,19 @@ import { Agenda, dayId } from "@/components/expenses/agenda";
 import { DayStrip, YearStrip } from "@/components/expenses/day-strip";
 import { ExportButton } from "@/components/expenses/export";
 import { FilterBar, FilterPanel, SearchBox, type FilterProps } from "@/components/expenses/filters";
+import { EXTRA } from "@/components/charts/kit";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber, EmptyState, fitFont } from "@/components/ui/misc";
 import { atOnce, gatherPage, slideMonth } from "@/components/slide-over";
 import { useDataset } from "@/lib/data/hooks";
-import { countPicked, dailyTotals, expenseList, isYear, listedMoneyIn, monthlyTotals, NOTHING_PICKED, scopeOf, togglePicked, type Picked } from "@/lib/expense-list";
+import { countPicked, dailyTotals, expenseList, isYear, listedMoneyIn, MONEY_IN, moneyInChoice, monthlyTotals, NOTHING_PICKED, onlyMoneyIn, scopeOf, togglePicked, type Picked } from "@/lib/expense-list";
 import { useI18n } from "@/lib/i18n";
-import type { Dataset } from "@/lib/types";
+import type { Dataset, MoneyIn } from "@/lib/types";
 import { useExpenseScope, useUi, useView } from "@/lib/ui-store";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, newestFirst, normalize, round2, sum } from "@/lib/utils";
+import { addMonths, cn, newestFirst, normalize, round2, sum } from "@/lib/utils";
 
 const PAGE = 120;
 
@@ -35,6 +36,9 @@ export default function ExpensesPage() {
 const LISTED = "[data-listed]";
 /** Phones: how long the filters take to be out of the way, in ms. The list changes once it can be seen to. */
 const PANEL_LEAVES = 170;
+
+/** The largest first; by date they go in their day as they are */
+const inOrder = (ins: MoneyIn[], byAmount: boolean) => (byAmount ? [...ins].sort((a, b) => b.amount - a.amount) : ins);
 
 function Expenses() {
   const ds = useDataset().data as Dataset;
@@ -100,8 +104,8 @@ function Expenses() {
   const rows = useMemo(() => [...list.rows].sort(sort === "amount" ? (a, b) => b.amount - a.amount : newestFirst), [list.rows, sort]);
   // Money in (gifts, side jobs…) shows in its day, in its own colour, and never counts in the totals of spending.
   const ins = useMemo(
-    () => listedMoneyIn(ds.moneyIn ?? [], { ...period, q, ...picked }, (m) => t(`in.kind.${m.kind}`)),
-    [ds.moneyIn, period, picked, q, t],
+    () => inOrder(listedMoneyIn(ds.moneyIn, { ...period, q, ...picked }, (m) => t(`in.kind.${m.kind}`)), sort === "amount"),
+    [ds.moneyIn, period, picked, q, sort, t],
   );
   const shown = useMemo(() => {
     if (!behind) return { rows, ins, picked, byAmount: sort === "amount" };
@@ -109,14 +113,17 @@ function Expenses() {
     const byAmount = behind.sort === "amount";
     return {
       rows: [...expenseList(ds.transactions, was).rows].sort(byAmount ? (a, b) => b.amount - a.amount : newestFirst),
-      ins: listedMoneyIn(ds.moneyIn ?? [], was, (m) => t(`in.kind.${m.kind}`)),
+      ins: inOrder(listedMoneyIn(ds.moneyIn, was, (m) => t(`in.kind.${m.kind}`)), byAmount),
       picked: behind.picked,
       byAmount,
     };
   }, [behind, rows, ins, picked, sort, period, q, ds.transactions, ds.moneyIn, t]);
-  // the strip is gold, or the category's colour while it's the only one picked
-  const tint = shown.picked.categories.length === 1 ? looks.get(shown.picked.categories[0])?.color : undefined;
-  const totals = useMemo(() => (allTime ? [] : year ? monthlyTotals(shown.rows, year) : dailyTotals(shown.rows, month)), [allTime, year, shown.rows, month]);
+  const inOnly = onlyMoneyIn(picked);
+  // the strip is gold, or the category's colour while it's the only one picked; with only money in, it's about that
+  const drawn = onlyMoneyIn(shown.picked) ? shown.ins : shown.rows;
+  const spentOn = shown.picked.categories.filter((c) => c !== MONEY_IN);
+  const tint = drawn === shown.ins ? EXTRA : spentOn.length === 1 ? looks.get(spentOn[0])?.color : undefined;
+  const totals = useMemo(() => (allTime ? [] : year ? monthlyTotals(drawn, year) : dailyTotals(drawn, month)), [allTime, year, drawn, month]);
 
   const goToDay = (date: string) => {
     if (![...shown.rows, ...shown.ins].some((x) => x.date === date)) return;
@@ -137,6 +144,7 @@ function Expenses() {
       total={round2(sum(rows, (r) => r.amount))}
       count={rows.length}
       of={filtered ? list.all : null}
+      entries={inOnly ? ins.length : null}
       moneyIn={round2(sum(ins, (m) => m.amount))}
       onClear={filtered ? clearFilters : undefined}
       menu={<ExportButton ds={ds} start={{ months: allTime ? null : year ? [`${year}-01`, `${year}-12`] : [month, month], picked, query, byAmount: sort === "amount" }} />}
@@ -148,6 +156,7 @@ function Expenses() {
     sort,
     onSort: (by) => by !== sort && refilter(() => setSort(by)),
     categories: list.categories,
+    moneyIn: useMemo(() => moneyInChoice(ds.moneyIn, { ...period, q, ...picked }, (m) => t(`in.kind.${m.kind}`)), [ds.moneyIn, period, q, picked, t]),
     subcategories: list.subcategories,
     payments: list.payments,
     looks,
@@ -171,15 +180,15 @@ function Expenses() {
         {!allTime && !blank && (
           <div data-by-month className="pt-5 lg:pt-4">
             {year ? (
-              <YearStrip year={year} totals={totals} color={tint} onPick={openMonth} />
+              <YearStrip year={year} totals={totals} came={drawn === shown.ins} color={tint} onPick={openMonth} />
             ) : (
-              <DayStrip month={month} totals={totals} color={tint} onPick={shown.byAmount ? undefined : goToDay} />
+              <DayStrip month={month} totals={totals} came={drawn === shown.ins} color={tint} onPick={shown.byAmount ? undefined : goToDay} />
             )}
           </div>
         )}
         {!wide && !blank && (
           <div className="pt-4">
-            <FilterBar {...filters} query={query} onQuery={setQuery} count={rows.length} onClear={clearFilters} onOpen={onFilters} />
+            <FilterBar {...filters} query={query} onQuery={setQuery} count={inOnly ? ins.length : rows.length} onClear={clearFilters} onOpen={onFilters} />
           </div>
         )}
         <div data-by-month className="pt-4">
@@ -240,20 +249,23 @@ function Expenses() {
 }
 
 /** What the list adds up to */
-function Summary({ total, count, of, moneyIn, onClear, menu }: { total: number; count: number; /** how many before filtering, while it's filtered */ of: number | null; moneyIn: number; onClear?: () => void; menu: React.ReactNode }) {
+function Summary({ total, count, of, entries, moneyIn, onClear, menu }: { total: number; count: number; /** how many before filtering, while it's filtered */ of: number | null; /** how many times money came in, when that's all that's listed: then it's what this is about */ entries: number | null; moneyIn: number; onClear?: () => void; menu: React.ReactNode }) {
   const { t, f } = useI18n();
+  const came = entries !== null;
+  const shown = came ? moneyIn : total;
+  const written = (n: number) => `${came ? "+" : ""}${f.money(n)}`;
   return (
     <div>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1 @container">
-          <AnimatedNumber value={total} format={f.money} smallCents className="block font-semibold leading-none tracking-tight text-ink" style={{ fontSize: fitFont(f.money(total), "clamp(2rem, 11vw, 2.5rem)") }} />
+          <AnimatedNumber value={shown} format={written} smallCents className={cn("block font-semibold leading-none tracking-tight", came ? "text-extra" : "text-ink")} style={{ fontSize: fitFont(written(shown), "clamp(2rem, 11vw, 2.5rem)") }} />
         </div>
         {menu}
       </div>
       <div className="mt-1.5 flex min-h-5 items-center justify-between gap-2 text-[13px] text-ink-3">
         <p>
-          {of !== null ? t("exp.countOf", { count, total: of }) : count === 1 ? t("exp.countOne") : t("exp.count", { count })}
-          {moneyIn > 0 && (
+          {came ? t(entries === 1 ? "exp.inOne" : "exp.inCount", { count: entries }) : of !== null ? t("exp.countOf", { count, total: of }) : count === 1 ? t("exp.countOne") : t("exp.count", { count })}
+          {moneyIn > 0 && !came && (
             <>
               {" · "}
               <span className="text-extra">{t("exp.inTotal", { amount: f.amount(moneyIn) })}</span>

@@ -164,6 +164,11 @@ body {
   background: linear-gradient(180deg, var(--color-gold-bright), var(--color-gold) 55%, #b8933f);
   box-shadow: inset 0 1px 0 #ffffff59;
 }
+/* the part of it that extra money paid for */
+.extra-bar {
+  background: linear-gradient(180deg, #c3fcf2, var(--color-extra) 55%, #58cdb9);
+  box-shadow: inset 0 1px 0 #ffffff59;
+}
 
 /* money already spoken for (bills still due): gold, striped */
 .gold-hatch {
@@ -228,7 +233,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* Recharts: keep focus rings on the chart surface subtle */
 .recharts-surface:focus,
 .recharts-wrapper:focus,
-.recharts-sector:focus {
+.recharts-sector:focus,
+/* its layers can be focused too: a tap on one drew a white frame around the whole plot */
+.recharts-surface g:focus {
   outline: none;
 }
 
@@ -238,108 +245,30 @@ input[type="date"]::-webkit-calendar-picker-indicator {
  * clip-paths.
  */
 /*
- * Phones' popups open behind a curtain, like the intro's (Sheet adds the classes): two halves led by gold
- * edges close in from the top and bottom, meet where the coin pops, and part on the new page — which is
- * there from the moment they meet (.sheet-page-open). Closing runs it over the page, which goes as they
- * meet (.sheet-page-close), and parts it on the app. Quick, since it runs for every popup (each new
- * expense): beats, ms — opening 150 in · 40 held · 280 parting (470); closing 130 · 30 · 260 (420 in all:
- * CURTAIN_CLOSE_MS in Sheet). The keyframe percentages below are these beats.
+ * Phones' popups come up from the bottom over the app, and drop back down (Sheet says where one is, `data-rise`): the same
+ * way a swipe takes them. A transition, so one closed while it's still coming up turns around from there. FALL_MS in
+ * Sheet is how long it drops: change both.
  */
-.sheet-half {
-  position: fixed;
-  inset-inline: 0;
-  z-index: 50;
-  height: 50.5%;
-  pointer-events: none;
-  transform: translateY(calc(var(--edge) * 101%));
+.sheet-rise {
+  /* a little further than out of sight: the gold edge is over it */
+  translate: 0 calc(100% + 16px);
+  transition: translate 340ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.sheet-half--top {
-  --edge: -1;
-  top: 0;
-  background: linear-gradient(to bottom, var(--color-bg) 55%, #15120c);
+.sheet-rise[data-rise="up"] {
+  translate: none;
+  transition-duration: 420ms;
 }
-.sheet-half--bottom {
-  --edge: 1;
-  bottom: 0;
-  background: linear-gradient(to top, var(--color-bg) 55%, #15120c);
-}
-/* the gold edge leading each half in, and the seam where they meet */
-.sheet-half::after {
+/* the gold edge it's led by: over its top, so it's only seen on the way */
+.sheet-rise::before {
   content: "";
   position: absolute;
   inset-inline: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--color-gold) 25%, var(--color-gold-bright) 50%, var(--color-gold) 75%, transparent);
-  box-shadow: 0 0 14px 1px #d9b45f66;
-}
-.sheet-half--top::after {
-  bottom: 0;
-}
-.sheet-half--bottom::after {
-  top: 0;
-}
-.sheet-half.sheet-run-open {
-  animation: sheet-half-open 810ms both;
-}
-.sheet-half.sheet-run-close {
-  animation: sheet-half-close 700ms both;
-}
-@keyframes sheet-half-open {
-  0% { transform: translateY(calc(var(--edge) * 101%)); animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1); }
-  32.1% { transform: none; animation-timing-function: linear; }
-  43.2% { transform: none; animation-timing-function: cubic-bezier(0.76, 0, 0.24, 1); }
-  100% { transform: translateY(calc(var(--edge) * 101%)); }
-}
-@keyframes sheet-half-close {
-  0% { transform: translateY(calc(var(--edge) * 101%)); animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1); }
-  31.4% { transform: none; animation-timing-function: linear; }
-  40% { transform: none; animation-timing-function: cubic-bezier(0.76, 0, 0.24, 1); }
-  100% { transform: translateY(calc(var(--edge) * 101%)); }
-}
-/* the coin at the seam: pops as the halves meet, gone as they part */
-.sheet-coin {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  z-index: 50;
-  width: 48px;
-  height: 48px;
-  margin: -24px 0 0 -24px;
+  bottom: 100%;
+  height: 14px;
   pointer-events: none;
-  opacity: 0;
-}
-/* its glow is round, so it holds still while the coin turns in it */
-.sheet-coin::before {
-  content: "";
-  position: absolute;
-  inset: -70%;
-  border-radius: 9999px;
-  background: radial-gradient(circle, #d9b45f55, transparent 62%);
-}
-.sheet-coin.sheet-run-open {
-  animation: sheet-coin-open 810ms both;
-}
-.sheet-coin.sheet-run-close {
-  animation: sheet-coin-close 700ms both;
-}
-@keyframes sheet-coin-open {
-  0%, 21.3% { opacity: 0; transform: scale(0) rotate(-120deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
-  38.3%, 40.4% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
-  63.8%, 100% { opacity: 0; transform: scale(0.6); }
-}
-@keyframes sheet-coin-close {
-  0%, 22.9% { opacity: 0; transform: scale(0) rotate(-120deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
-  37.1%, 40% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
-  62.9%, 100% { opacity: 0; transform: scale(0.6); }
-}
-.sheet-page-open {
-  animation: sheet-page-swap 1ms linear 260ms both;
-}
-.sheet-page-close {
-  animation: sheet-page-swap 1ms linear 220ms both reverse;
-}
-@keyframes sheet-page-swap {
-  from { opacity: 0; }
+  background:
+    linear-gradient(90deg, transparent, var(--color-gold) 25%, var(--color-gold-bright) 50%, var(--color-gold) 75%, transparent) bottom / 100% 1px no-repeat,
+    radial-gradient(50% 100% at 50% 100%, #d9b45f40, transparent);
 }
 /*
  * The expense form's ticket (components/entry). Its edge takes the colour of what's picked; the bites where it
@@ -659,11 +588,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .over-app .sticky {
   position: relative;
 }
-/* phones: its page just fades from under it, no curtain */
-[data-lifted] :is(.sheet-half, .sheet-coin).sheet-run-close {
-  animation: none;
-}
-[data-lifted] .sheet-page-close {
+/* phones: its page just fades from under it, where it is */
+[data-lifted] .sheet-rise[data-rise="away"] {
+  translate: none;
+  transition: none;
   animation: shade-out 200ms ease-out both;
 }
 /* the categories to swipe through on a phone: whichever stops in the middle is picked */
@@ -1175,11 +1103,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .rise-in > *,
   .rise-in > :only-child > *,
   .rise-list > *,
-  .rise-once,
-  .sheet-half,
-  .sheet-coin,
-  .sheet-page-open,
-  .sheet-page-close {
+  .rise-once {
     animation: none;
   }
 

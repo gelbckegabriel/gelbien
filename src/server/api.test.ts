@@ -81,7 +81,12 @@ describe("signing in", () => {
 /** The demo, with a split purchase and an extra payment: something for every change to work on */
 function everything(): Dataset {
   const ds = buildDemoDataset("en", "2026-12-21");
-  return { ...ds, transactions: [...ds.transactions, { ...ds.transactions[30], id: "extra", billId: extraPaymentLink("plan_car") }] };
+  const [first, ...rest] = ds.moneyIn;
+  return {
+    ...ds,
+    transactions: [...ds.transactions, { ...ds.transactions[30], id: "extra", billId: extraPaymentLink("plan_car") }],
+    moneyIn: [first, { ...rest[0], goes: [{ category: ds.categories[2].name, amount: 100 }, { category: "", amount: rest[0].amount - 100 }] }, ...rest.slice(1)],
+  };
 }
 
 /** One of every change the app can make */
@@ -119,7 +124,7 @@ function everyChange(ds: Dataset): { [Op in Mutation["op"]]: Extract<Mutation, {
     deleteGoal: { op: "deleteGoal", id: ds.goals[1].id },
     upsertPlan: { op: "upsertPlan", plan: { ...ds.plans[0], rateChanges: [{ from: "2027-06", rate: 5.1, keep: "payment" }], extras: [{ from: "2027-01", amount: 50 }] } },
     deletePlan: { op: "deletePlan", id: ds.plans[1].id },
-    upsertMoneyIn: { op: "upsertMoneyIn", entry: { ...ds.moneyIn[0], amount: 75 } },
+    upsertMoneyIn: { op: "upsertMoneyIn", entry: { ...ds.moneyIn[0], amount: 75, goes: [{ category: groceries.name, amount: 50 }, { category: "", amount: 25 }] } },
     deleteMoneyIn: { op: "deleteMoneyIn", id: ds.moneyIn[0].id },
     replaceAll: { op: "replaceAll", data: { ...data, goals: [] } },
   };
@@ -141,6 +146,43 @@ describe("every change", () => {
     // the answer to a save can get lost on the way back: it's sent again
     expect((await send(m)).status).toBe(200);
     expect(content(await (await read()).json())).toEqual(after);
+  });
+});
+
+describe("a plan that changes", () => {
+  it("starts where it's changed, in the sheet as in the app, and the months before keep theirs", async () => {
+    await signIn();
+    const start = everything();
+    await send({ op: "replaceAll", data: start });
+    let app = (await (await read()).json()) as Dataset;
+    const [a, b] = start.categories;
+    const plan = (month: string, amounts: [number, number], net: number | null): Mutation => ({
+      op: "saveBudget",
+      month,
+      lines: [a, b].map((c, i) => ({ month, category: c.name, amount: amounts[i] })),
+      income: net === null ? null : { month, gross: 0, net, note: "" },
+    });
+    const changes = [
+      plan("2026-10+", [100, 200], 5000),
+      plan("2027-02+", [150, 250], 5500),
+      plan("2026-12", [10, 20], 7000),
+      // replaces the one that was to start in February, not December's own
+      plan("2027-01+", [170, 0], null),
+      // no limits at all from March on
+      plan("2027-03+", [0, 0], null),
+      { op: "saveBudget", month: "2026-12", lines: [], income: null, clearIncome: true } as Mutation,
+    ];
+    const plans = ({ budgets, incomes }: Dataset) => ({ budgets, incomes });
+    for (const m of changes) {
+      app = applyMutationToDataset(app, m);
+      // the second time as when its answer was lost
+      for (let sent = 0; sent < 2; sent++) {
+        expect((await send(m)).status).toBe(200);
+        expect(plans((await (await read()).json()) as Dataset)).toEqual(plans(app));
+      }
+    }
+    expect([...new Set(app.budgets.map((l) => l.month))]).toEqual([...new Set(start.budgets.map((l) => l.month).filter((m) => m !== "2026-12")), "2026-10+", "2027-01+", "2027-03+"]);
+    expect((await send(plan("2026-13+", [1, 1], null))).status).toBe(400);
   });
 });
 
