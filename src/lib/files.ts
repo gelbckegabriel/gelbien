@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReceiptInput } from "./ai/client";
+import { todayISO } from "./utils";
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const IMAGE_RE = /^image\/(jpeg|png|webp|gif|heic|heif)$/;
@@ -51,7 +52,7 @@ export async function prepareReceipt(file: File): Promise<PreparedReceipt> {
   if (file.size > MAX_RECEIPT_BYTES) throw new Error("tooBig");
   if (!isReceiptFile(file)) throw new Error("badType");
   const base = (file.name || "receipt").replace(/\.[^.]+$/, "");
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = todayISO();
 
   if (file.type === "application/pdf") {
     return {

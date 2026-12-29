@@ -9,12 +9,14 @@ import {
   type Dataset, type Mutation,
 } from "./types";
 import { EVERY_MONTH, ONWARDS } from "./plan-months";
-import { ISO_DATE, ISO_MONTH } from "./utils";
+import { dateFromText, ISO_DATE, ISO_MONTH } from "./utils";
 
 const text = (max: number) => z.string().max(max);
 const id = text(64).min(1);
 const isoDate = z.string().regex(ISO_DATE);
 const isoMonth = z.string().regex(ISO_MONTH);
+/** The day of something that happened: a backup can have one that was typed by hand in the sheet ("31/12/2026") */
+const day = z.string().transform(dateFromText).pipe(isoDate);
 const orNone = <T extends z.ZodType>(schema: T) => z.union([schema, z.literal("")]);
 const money = z.number().finite().gte(-1e9).lte(1e9);
 /** Budgets and income: a month, every month from one on, or every month (plan-months.ts) */
@@ -22,7 +24,7 @@ const budgetMonth = z.union([z.literal(EVERY_MONTH), isoMonth, z.string().regex(
 
 const transactionSchema = z.object({
   id,
-  date: isoDate,
+  date: day,
   category: text(120),
   subcategory: text(160),
   description: text(500),
@@ -157,7 +159,7 @@ const planSchema = z.object({
 
 const moneyInSchema = z.object({
   id,
-  date: isoDate,
+  date: day,
   amount: money.gt(0),
   kind: z.enum(MONEY_IN_KINDS),
   from: text(160),

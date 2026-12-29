@@ -10,7 +10,7 @@ import { signedBalance } from "@/lib/goals";
 import { useI18n, type Formatters } from "@/lib/i18n";
 import { isDebt, type Account, type Dataset } from "@/lib/types";
 import { useMediaQuery } from "@/lib/use-media";
-import { cn, todayISO } from "@/lib/utils";
+import { amountText, cn, todayISO } from "@/lib/utils";
 import { BalanceLine } from "../charts/balance-line";
 import { Panel } from "../entry/panel";
 import { ACCOUNT_TYPE_ICON, CategoryIcon } from "../icons";
@@ -67,7 +67,7 @@ export function CheckInDialog({ ds, open, onClose }: { ds: Dataset; open: boolea
     });
   const same = (r: CheckInRow) => {
     if (r.state === "same") type(r.account.id, null);
-    else if (r.last) type(r.account.id, String(r.last.balance));
+    else if (r.last) type(r.account.id, amountText(r.last.balance));
   };
   /** The one under it that waits, or the first one that does; with none left, the keyboard goes */
   const next = (r: CheckInRow) => {

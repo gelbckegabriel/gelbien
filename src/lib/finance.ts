@@ -130,26 +130,6 @@ export function monthlyCost(sub: Pick<Subscription, "amount" | "cycle">): number
   return sub.amount * (CYCLE_FACTOR[sub.cycle] ?? 1);
 }
 
-export function subscriptionTotals(subs: Subscription[]) {
-  const active = subs.filter((s) => s.status === "active");
-  const trial = subs.filter((s) => s.status === "trial");
-  const activeMonthly = sum(active, monthlyCost);
-  const trialMonthly = sum(trial, monthlyCost);
-  const subscriptions = active.filter((s) => s.kind === "subscription");
-  return {
-    activeCount: active.length,
-    activeMonthly: round2(activeMonthly),
-    activeYearly: round2(activeMonthly * 12),
-    /** of the active ones: bills (rent, utilities…) vs subscriptions */
-    billsMonthly: round2(sum(active.filter((s) => s.kind === "bill"), monthlyCost)),
-    subscriptionCount: subscriptions.length,
-    subscriptionsMonthly: round2(sum(subscriptions, monthlyCost)),
-    trialCount: trial.length,
-    trialMonthly: round2(trialMonthly),
-    trialYearly: round2(trialMonthly * 12),
-  };
-}
-
 export interface CategorySpend {
   name: string;
   color: string;
@@ -826,9 +806,13 @@ export function topMerchants(ds: Pick<Dataset, "transactions">, month: string): 
     .sort((a, b) => b.amount - a.amount || b.visits - a.visits);
 }
 
-/** Suggest a budget per category from the average of the previous `n` months. */
+/** How many of these months have any expense */
+export const monthsUsed = (ds: Pick<Dataset, "transactions">, months: string[]): number => new Set(ds.transactions.map((t) => monthOf(t.date)).filter((m) => months.includes(m))).size;
+
+/** Suggest a budget per category from the average of the previous `n` months: of the ones with any expense, or a first month would be spread over the empty ones before it. */
 export function suggestBudget(ds: Dataset, month: string, n = 3): Record<string, number> {
   const months = monthRange(addMonths(month, -1), n);
+  const used = monthsUsed(ds, months);
   const totals = new Map<string, number>();
   const paysPlan = planPaymentTest(ds.plans);
   for (const t of ds.transactions) {
@@ -838,7 +822,7 @@ export function suggestBudget(ds: Dataset, month: string, n = 3): Record<string,
   }
   const out: Record<string, number> = {};
   for (const [name, total] of totals) {
-    const avg = total / n;
+    const avg = total / used;
     if (avg > 0) out[name] = Math.ceil(avg / 10) * 10;
   }
   return out;
@@ -879,6 +863,8 @@ export function knownMerchants(transactions: Transaction[]): string[] {
 /**
  * Money flow for the Sankey: income, extra money (and savings drawn down) → categories (+ saved).
  * Extra money first goes where it went (see coverOverspending): what it was given to or covered, then savings.
+ * A category that got back more than was spent on it isn't somewhere money went: it's one more place it came from
+ * (`refunds`), or what goes out would be more than what comes in.
  */
 export function moneyFlow(summary: MonthSummary, maxCategories = 7) {
   const { received, extra, total } = summary;
@@ -887,6 +873,7 @@ export function moneyFlow(summary: MonthSummary, maxCategories = 7) {
   const income = round2(received - extra);
   const deficit = round2(Math.max(0, total - received));
   const saved = round2(Math.max(0, received - total));
+  const refunds = round2(sum(summary.byCategory, (c) => Math.max(0, -c.spent)));
 
   /** what of a category's spending the extra money paid by itself */
   const paid = (c: (typeof spend)[number]) => extraIn(c, summary.given, summary.cover.covered);
@@ -894,20 +881,20 @@ export function moneyFlow(summary: MonthSummary, maxCategories = 7) {
   const savedExtra = Math.min(left, saved);
   const savedIncome = saved - savedExtra;
   // what extra money didn't cover is paid by everything else, each source in proportion
-  const rest = { income: income - savedIncome, extra: left - savedExtra, deficit };
-  const restTotal = rest.income + rest.extra + rest.deficit;
+  const rest = { income: income - savedIncome, extra: left - savedExtra, deficit, refunds };
+  const restTotal = rest.income + rest.extra + rest.deficit + rest.refunds;
   const share = (v: number) => (restTotal > 0 ? v / restTotal : 0);
 
   const line = (name: string, color: string, cats: typeof spend) => {
     const value = round2(sum(cats, (c) => c.spent));
     const own = Math.min(value, sum(cats, paid));
     const others = value - own;
-    return { name, color, value, from: { income: others * share(rest.income), extra: own + others * share(rest.extra), deficit: others * share(rest.deficit) } };
+    return { name, color, value, from: { income: others * share(rest.income), extra: own + others * share(rest.extra), deficit: others * share(rest.deficit), refunds: others * share(rest.refunds) } };
   };
   const tail = spend.slice(maxCategories);
   const categories = spend.slice(0, maxCategories).map((c) => line(c.name, c.color, [c]));
   if (tail.length) categories.push(line("__other__", REST_COLOR, tail));
-  return { income, extra, deficit, saved, savedFrom: { income: savedIncome, extra: savedExtra }, categories, total };
+  return { income, extra, deficit, refunds, saved, savedFrom: { income: savedIncome, extra: savedExtra }, categories, total };
 }
 
 /** Fold a category list to the top `n` plus an "Other" bucket so charts never exceed the palette. */

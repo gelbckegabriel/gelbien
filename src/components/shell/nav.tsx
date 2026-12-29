@@ -402,7 +402,8 @@ export function BottomNav() {
               }}
             >
               <TabIcon icon={item.icon} on={on} still={!!reduce} />
-              <span className={cn("text-[10px] font-medium transition-colors duration-200", on ? "text-ink" : "text-ink-3")}>{t(item.label)}</span>
+              {/* one line, even where it's a little wider than its column ("Tableau de bord") */}
+              <span className={cn("whitespace-nowrap text-[10px] font-medium transition-colors duration-200", on ? "text-ink" : "text-ink-3")}>{t(item.label)}</span>
             </Link>
           );
         })}

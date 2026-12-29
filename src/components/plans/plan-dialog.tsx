@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ask } from "@/lib/ask";
 import { BRAND } from "@/lib/brand";
-import { useMutate, useSaving } from "@/lib/data/hooks";
+import { useMutate, useNewIds, useSaving } from "@/lib/data/hooks";
 import { summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { readLocalJson, writeLocal } from "@/lib/local";
@@ -13,7 +13,7 @@ import { compareLoans, loanCourse, payingMore, plannedDate, type PayMore } from 
 import { extraIn, financed, hasPast, owedOn, planSchedule, planStanding, shiftDate, stopped, yearlySplit } from "@/lib/plans";
 import { LOAN_KINDS, type Amortization, type Dataset, type Mutation, type Plan, type PlanKind, type PrepayMode } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, clamp, cn, currentMonth, monthOf, monthsBetween, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addMonths, amountText, clamp, cn, currentMonth, monthOf, monthsBetween, parseAmount, parseRate, round2, todayISO } from "@/lib/utils";
 import { DataTable, GOLD } from "../charts/kit";
 import { CourseSpark, INTEREST_COLOR, PRINCIPAL_COLOR, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
@@ -86,6 +86,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const { t, f } = useI18n();
   const mutate = useMutate();
   const [saving, run] = useSaving();
+  const newId = useNewIds();
   const { wide, swipe } = useEntryLayout();
   const strip = useRef<StripHandle>(null);
   const today = todayISO();
@@ -103,11 +104,11 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   const [payment, setPayment] = useState(plan?.payment ?? ds.settings.paymentMethods[0] ?? "");
   // a lease, say: only the monthly payment is known (stored as interest-free payments adding up to the price)
   const [knowPayment, setKnowPayment] = useState(plan ? plan.rate === 0 : (was?.know ?? was?.kind === "lease"));
-  const [price, setPrice] = useState(plan ? String(plan.price) : (was?.price ?? ""));
-  const [down, setDown] = useState(plan ? (plan.downPayment ? String(plan.downPayment) : "") : (was?.down ?? ""));
+  const [price, setPrice] = useState(plan ? amountText(plan.price) : (was?.price ?? ""));
+  const [down, setDown] = useState(plan ? (plan.downPayment ? amountText(plan.downPayment) : "") : (was?.down ?? ""));
   // the payment as the form shows it at first: unchanged (with the term and down payment), the price stays
   // exactly as saved — worked back from a rounded payment, it would drift by cents
-  const [startMonthly] = useState(() => (plan && plan.rate === 0 ? String(round2((plan.price - plan.downPayment) / plan.count)) : ""));
+  const [startMonthly] = useState(() => (plan && plan.rate === 0 ? amountText((plan.price - plan.downPayment) / plan.count) : ""));
   const [monthlyIn, setMonthlyIn] = useState(startMonthly || (was?.monthly ?? ""));
   const [rate, setRate] = useState(plan ? String(plan.rate) : (was?.rate ?? ""));
   const [count, setCount] = useState(plan?.count ?? was?.count ?? 300);
@@ -117,7 +118,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
   // what the car loses a year, until typed: about 15%
   const [lossIn, setLossIn] = useState<string | null>(null);
   const lossText = lossIn ?? (kind === "carLoan" ? "15" : "0");
-  const loss = clamp(parseAmount(lossText), 0, 100);
+  const loss = clamp(parseRate(lossText), 0, 100);
   const [notes, setNotes] = useState(plan?.notes ?? "");
   // installments started from here (an expense can be one too)
   const [instPrice, setInstPrice] = useState("");
@@ -200,7 +201,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           : round2(monthly * count + downValue)
         : round2(priceValue),
       downPayment: round2(downValue),
-      rate: knowPayment ? 0 : clamp(parseAmount(rate), 0, 100),
+      rate: knowPayment ? 0 : clamp(parseRate(rate), 0, 100),
       count,
       amortization: knowPayment ? "price" : amortization,
       firstDate,
@@ -258,23 +259,23 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
       setTurned(false);
       return setTried(true);
     }
-    let out: Plan = { ...next, id: plan?.id ?? uid("plan") };
+    let out: Plan = { ...next, id: plan?.id ?? newId("plan") };
     const changes: Mutation[] = [];
     if (isInst) {
-      changes.push(...installmentChanges(out));
+      changes.push(...installmentChanges(out, newId));
     } else {
       if (canAccounts && addAccounts) {
         const debtName = t(kind === "mortgage" ? "plans.debtName.mortgage" : "plans.debtName.loan", { name: out.name });
-        const linked = withAccounts(out, ds, { debtName, owed: standing.owed, loss, today });
+        const linked = withAccounts(out, ds, { debtName, owed: standing.owed, loss, today, newId });
         out = linked.plan;
         changes.push(...linked.changes);
       }
       changes.push({ op: "upsertPlan", plan: out });
       const removed = (plan?.prepayments ?? []).filter((x) => !prepayments.includes(x));
       changes.push(...dropExtraPayments(out.id, removed, ds.transactions));
-      if (more.oneTime > 0 && paidAlready && source === "budget") changes.push(extraPaymentExpense(out, { date: when, amount: more.oneTime, label: t("plans.extra.label") }));
+      if (more.oneTime > 0 && paidAlready && source === "budget") changes.push(extraPaymentExpense(out, { date: when, amount: more.oneTime, label: t("plans.extra.label"), newId }));
     }
-    if (!(await run(() => Promise.all(changes.map((m) => mutate.save(m)))))) return;
+    if (!(await run(() => mutate.save(changes)))) return;
     // tried, and taken on: the next one starts anew
     if (simulate && !plan) localStorage.removeItem(TRIED_KEY);
     if (more.oneTime > 0 && paidAlready) toast.success(t("plans.extra.saved"), { description: `${f.amount(more.oneTime)} · ${out.name}` });
@@ -407,7 +408,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
         note,
       };
 
-  const shares = (DOWN[kind] ?? []).map((x) => ({ label: f.pct(x), value: String(round2(priceValue * x)), on: priceValue > 0 && Math.abs(downValue - priceValue * x) < 0.01 }));
+  const shares = (DOWN[kind] ?? []).map((x) => ({ label: f.pct(x), value: amountText(priceValue * x), on: priceValue > 0 && Math.abs(downValue - priceValue * x) < 0.01 }));
   const facts = isInst ? (
     wide && (
       <>
@@ -429,7 +430,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
           quick={knowPayment || !(priceValue > 0) ? undefined : shares}
         />
       )}
-      {!knowPayment && <NumberField wide={wide} title={t("plans.split.interest")} value={rate} onChange={setRate} written={rate.trim() ? f.rate(parseAmount(rate)) : "0"} unit={wide ? t("plans.f.rateUnit") : "%"} />}
+      {!knowPayment && <NumberField wide={wide} title={t("plans.split.interest")} value={rate} onChange={setRate} written={rate.trim() ? f.rate(parseRate(rate)) : "0"} unit={wide ? t("plans.f.rateUnit") : "%"} />}
       <TermField wide={wide} phone={swipe} kind={kind} count={count} onCount={setCount} firstDate={firstDate} onFirstDate={setFirstDate} />
     </>
   );
@@ -707,7 +708,7 @@ function PlanForm({ ds, open, plan, simulate = false, onClose }: { ds: Dataset; 
                 onChange={(v) => {
                   const know = v === "payment";
                   // the payment worked out so far is where it starts from
-                  if (know && !monthlyIn && base[0]) setMonthlyIn(String(base[0].amount));
+                  if (know && !monthlyIn && base[0]) setMonthlyIn(amountText(base[0].amount));
                   setKnowPayment(know);
                 }}
                 label={t("plans.f.knowPayment")}

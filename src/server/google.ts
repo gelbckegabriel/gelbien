@@ -60,10 +60,13 @@ export function googleErrorCode(err: GoogleApiError): GoogleErrorCode {
   return "google";
 }
 
+/** Google usually answers in well under a second. Without an end to it, one call left hanging would hold up every change after it (inTurn in sheets.ts). */
+const PATIENCE_MS = 20_000;
+
 /** fetch, but not getting through to Google is one more way for it to fail: the app then tries again later, as when Google is down. */
 async function reach(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, { ...init, cache: "no-store" });
+    return await fetch(url, { signal: AbortSignal.timeout(PATIENCE_MS), ...init, cache: "no-store" });
   } catch (err) {
     throw new GoogleApiError(503, `Couldn't reach Google: ${err instanceof Error ? err.message : err}`);
   }

@@ -2,8 +2,9 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
-import { friendlyAiError, parseReceipt, type ReceiptResult } from "@/lib/ai/client";
+import { parseReceipt, type ReceiptResult } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
+import { aiErrorReason } from "@/lib/ai/errors";
 import { errorReason } from "@/lib/data/errors";
 import { useMode } from "@/lib/data/hooks";
 import { uploadReceiptFile } from "@/lib/data/sources";
@@ -32,13 +33,18 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
 }) {
   const { t, locale } = useI18n();
   const ai = useActiveAi();
-  const { mode } = useMode();
+  const { mode, session } = useMode();
   const [receipt, setReceipt] = useState<PreparedReceipt | null>(null);
   const [keep, setKeep] = useState(() => readLocal(KEEP_KEY) !== "0");
   const [reading, setReading] = useState(false);
   const [note, setNote] = useState<ReceiptNote | null>(null);
+  // they're numbered as they're picked, and `latest` is the one that's attached: what's read of one before it isn't about
+  // this expense any more
+  const picked = useRef(0);
+  const latest = useRef(0);
 
   const attach = async (file: File) => {
+    const mine = ++picked.current;
     let prepared: PreparedReceipt;
     try {
       prepared = await prepareReceipt(file);
@@ -46,6 +52,12 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
       toast.error((err as Error).message === "tooBig" ? t("form.receipt.tooBig") : t("form.receipt.badType"));
       return;
     }
+    // a smaller one picked after it was ready first
+    if (mine < latest.current) {
+      if (prepared.previewUrl) URL.revokeObjectURL(prepared.previewUrl);
+      return;
+    }
+    latest.current = mine;
     setReceipt(prepared);
     onAttached();
     if (!ai) return setNote({ tone: "muted", text: t("form.receipt.noAi") });
@@ -53,13 +65,15 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
     setNote(null);
     try {
       const read = await parseReceipt(ai, prepared.ai, ds, locale);
+      if (mine !== latest.current) return;
       const count = onRead(read);
       const foreign = read.currency && read.currency.toUpperCase() !== ds.settings.currency.toUpperCase() ? ` (${read.currency})` : "";
       setNote({ tone: "gold", text: t("form.receipt.filled", { count }) + foreign });
     } catch (err) {
-      setNote({ tone: "bad", text: t("form.receipt.failed", { error: friendlyAiError(err) }) });
+      if (mine !== latest.current) return;
+      setNote({ tone: "bad", text: t("form.receipt.failed", { error: aiErrorReason(err, t) }) });
     } finally {
-      setReading(false);
+      if (mine === latest.current) setReading(false);
     }
   };
 
@@ -89,6 +103,8 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
     /** "Save to my Drive", when that's possible */
     keep: canKeep ? { checked: keep, onChange: setKeep } : undefined,
     remove: () => {
+      latest.current = ++picked.current;
+      setReading(false);
       setReceipt(null);
       setNote(null);
     },
@@ -100,7 +116,7 @@ export function useReceipt({ ds, active, initialFile, onAttached, onRead }: {
       const id = "receipt-upload";
       toast.loading(t("form.receipt.uploading"), { id });
       try {
-        const { url } = await uploadReceiptFile(receipt.blob, name);
+        const { url } = await uploadReceiptFile(receipt.blob, name, session?.user?.sub);
         toast.dismiss(id);
         return url;
       } catch (err) {

@@ -37,6 +37,7 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
   const sources = [
     { key: "income" as const, name: t("dash.flow.income"), color: GOOD, value: flow.income },
     { key: "extra" as const, name: t("dash.extra"), color: EXTRA, value: flow.extra },
+    { key: "refunds" as const, name: t("dash.flow.refunds"), color: INK.secondary, value: flow.refunds },
     { key: "deficit" as const, name: t("dash.flow.deficit"), color: BAD, value: flow.deficit },
   ].filter((s) => s.value > 0);
   const nodes: FlowNode[] = sources.map(({ name, color }) => ({ name, color }));
@@ -50,11 +51,11 @@ export function FlowSankey({ summary, className }: { summary: MonthSummary; clas
   };
   sources.forEach((s, from) => {
     flow.categories.forEach((c, i) => link(from, firstCat + i, c.from[s.key]));
-    if (s.key !== "deficit") link(from, nodes.length - 1, flow.savedFrom[s.key]);
+    if (s.key === "income" || s.key === "extra") link(from, nodes.length - 1, flow.savedFrom[s.key]);
   });
 
   const tableRows = [
-    ...(flow.extra > 0 ? sources.filter((s) => s.key !== "deficit").map((s) => [s.name, `+${f.money(s.value)}`]) : []),
+    ...(flow.extra > 0 || flow.refunds > 0 ? sources.filter((s) => s.key !== "deficit").map((s) => [s.name, `+${f.money(s.value)}`]) : []),
     ...flow.categories.map((c) => [label(c.name), f.money(c.value)]),
     ...(flow.saved > 0 ? [[t("dash.flow.saved"), f.money(flow.saved)]] : []),
     ...(flow.deficit > 0 ? [[t("dash.flow.deficit"), f.money(flow.deficit)]] : []),

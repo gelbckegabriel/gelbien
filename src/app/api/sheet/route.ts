@@ -1,7 +1,7 @@
 import { z, ZodError } from "zod";
 import { LOCALE_IDS } from "@/lib/types";
 import { datasetSchema } from "@/lib/validation";
-import { errorResponse, isFromApp, withGoogle } from "@/server/context";
+import { errorResponse, jsonOf, refusal, withGoogle } from "@/server/context";
 import { createSpreadsheet, findSpreadsheet, restoreSpreadsheet } from "@/server/sheets";
 
 const askedFor = z.discriminatedUnion("do", [
@@ -12,9 +12,10 @@ const askedFor = z.discriminatedUnion("do", [
 
 /** When the user's spreadsheet is gone: takes it out of Drive's trash, or makes another. Only ever because they asked (see SheetTrouble). */
 export async function POST(request: Request) {
-  if (!isFromApp(request)) return Response.json({ error: "Bad request" }, { status: 400 });
+  const refused = await refusal(request);
+  if (refused) return refused;
   try {
-    const wanted = askedFor.parse(await request.json());
+    const wanted = askedFor.parse(await jsonOf(request));
     await withGoogle("en", async ({ accessToken, spreadsheetId, ownerName, moveTo }) => {
       if (wanted.do === "restore") return void (await restoreSpreadsheet(accessToken, spreadsheetId));
       // asked for twice, or on another device already: one is enough

@@ -14,7 +14,7 @@ A personal-finance web app that grew out of a spreadsheet: log expenses in secon
 
 | Page | What it does |
 | --- | --- |
-| **Dashboard** | Spent vs. budget ring, per-day allowance, 8 KPIs (saved, daily average, superfluous %, runway…), insights (free rule-based ones + optional AI), spending-pace chart, category donut, budget bars, daily heat-calendar, 12-month income vs. spending, money-flow Sankey, priority split, payment methods, top 10 expenses, savings projection, weekday pattern, and the year-at-a-glance matrix (the old *Resumo Anual*). Every chart has a table view. |
+| **Dashboard** | Spent vs. budget ring, per-day allowance, 8 KPIs (saved, daily average, superfluous %, runway…), spending-pace chart, category donut, budget bars, daily heat-calendar, 12-month income vs. spending, money-flow Sankey, priority split, payment methods, top 10 expenses, savings projection, weekday pattern, and the year-at-a-glance matrix (the old *Resumo Anual*). Every chart has a table view. |
 | **Budget** | Net & gross income (effective tax rate), a limit per category with live progress, planned savings, "this month only" vs "every month", suggest-from-history, copy last month, and subscriptions/recurring charges (the old *Assinaturas*). Bills that are never the same ask how much they were when you log them, and a price that went up is pointed out. |
 | **Goals** | Savings goals (a car, a down payment, a trip) with progress, the month you'll reach them, whether you're on track for the deadline and what you'd need per month. Turn a goal's ticket over to simulate: the monthly contribution (with what gets you there on time, or what cutting superfluous spending would add) and a one-time deposit, against the plan you have. Also: your accounts, net worth over time and the monthly check-in. |
 | **Expenses** | Grouped by day, search, filters (month/year/all time, category, priority, payment), sort, CSV export. Tap any row to edit. |
@@ -68,16 +68,14 @@ Automatic sync was considered and left out on purpose: aggregators such as Plaid
 
 ## AI (optional, bring your own key)
 
-Insights, chat and receipt scanning run **directly from your browser to the provider**; the key is stored only in your browser's local storage and never reaches Gelbien's server.
+Chat, receipt scanning and translating your own category names run **directly from your browser to the provider**; the key is stored only in your browser's local storage, until you sign out, and never reaches Gelbien's server.
 
 | Provider | Cost | Where to get a key |
 | --- | --- | --- |
-| **Claude** (Anthropic) | Pay-as-you-go on your API account — a receipt or an insights run is typically a cent or two. Opus 5 by default; Sonnet 5 / Haiku 4.5 are cheaper. | <https://console.anthropic.com/settings/keys> |
+| **Claude** (Anthropic) | Pay-as-you-go on your API account — a receipt is typically a cent or two. Opus 5.6 by default; Sonnet 5.6 / Haiku 5.5 are cheaper. (Opus 5.6 isn't available to an API account set to zero data retention: pick Sonnet there.) | <https://console.anthropic.com/settings/keys> |
 | **Gemini** (Google) | **Free tier**, no card, rate-limited. ⚠️ On the free tier Google may use prompts (i.e. your spending data) to improve its products. | <https://aistudio.google.com/apikey> |
 
 A Claude Pro/Max or ChatGPT Plus subscription can't be used here: Anthropic prohibits using subscription logins in third-party apps, and "Sign in with ChatGPT" only provides identity, not model access. API keys are the supported path.
-
-Without AI, the dashboard still shows rule-based insights (over-budget categories, spending pace, spikes vs. your 3-month average, trials about to renew…).
 
 ## Deploying (Vercel)
 
@@ -98,7 +96,7 @@ Browser ──(React Query cache, optimistic updates, outbox)──▶ /api/data
 ```
 
 - **Auth** (`src/server/*`, `src/app/api/auth/*`): Google OAuth code flow with PKCE. The session (including the Google refresh token) lives in an **encrypted** (JWE, A256GCM) httpOnly cookie, so no database is needed. Access tokens refresh automatically. Signing out drops the cookie and nothing else: revoking the token at Google would sign out the user's other devices too.
-- **Storage** (`src/lib/sheet-schema.ts`, `src/server/sheets.ts`): tabs `Transactions`, `Categories`, `Subcategories`, `Budgets`, `Income`, `Subscriptions`, `Settings`, `Accounts`, `Balances`, `Goals` (tabs added in newer versions are created automatically in existing sheets). Values are written RAW (a description starting with `=` stays text). The sheet stays human-readable — you can edit it in Google Sheets and Gelbien picks it up on the next sync.
+- **Storage** (`src/lib/sheet-schema.ts`, `src/server/sheets.ts`): tabs `Transactions`, `Categories`, `Subcategories`, `Budgets`, `Income`, `Subscriptions`, `Settings`, `Accounts`, `Balances`, `Goals` (tabs added in newer versions are created automatically in existing sheets). Values are written RAW (a description starting with `=` stays text). The sheet stays human-readable — you can edit it in Google Sheets and Gelbien picks it up on the next sync. Dates typed as text (`31/12/2026`) are read too, and rows with one that can't be are pointed out.
 - **Analytics** (`src/lib/finance.ts`): pure, unit-tested functions reproducing the spreadsheet's formulas (budget status at 85%, runway = reserve ÷ net burn, monthly average over months with spending) plus the new charts.
 - **Demo mode** (`src/lib/demo.ts`): deterministic synthetic data; nothing personal is shipped in the code.
 

@@ -18,7 +18,7 @@ import {
 } from "./types";
 import { cellToGoes, goesToCell } from "./money-goes";
 import { EVERY_MONTH, ONWARDS } from "./plan-months";
-import { byDate, clamp, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, serialToISO } from "./utils";
+import { byDate, clamp, dateFromText, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, parseRate, serialToISO } from "./utils";
 
 export const TABS = {
   transactions: {
@@ -85,16 +85,18 @@ export function wholeTab(tab: TabKey): string {
 const str = (v: Cell) => (v === null || v === undefined ? "" : String(v).trim());
 const bool = (v: Cell) => v === true || /^(true|yes|sim|oui|1|x)$/i.test(str(v));
 const num = (v: Cell) => parseAmount(v);
+/** A percentage or a share: "4,125" isn't thousands */
+const rate = (v: Cell) => parseRate(v);
 const isBlank = (v: Cell) => v === "" || v === undefined || v === null;
 /** Case doesn't matter (a sheet edited by hand), but what comes back is spelled as the app spells it: "lineOfCredit" */
 function oneOf<T extends string>(v: Cell, allowed: readonly T[], fallback: T): T {
   const s = str(v).toLowerCase();
   return allowed.find((a) => a.toLowerCase() === s) ?? fallback;
 }
+/** A day, also one typed by hand as text ("31/12/2026"). "" when it can't be made out: a date nothing can read crashes the pages that show it. */
 function date(v: Cell): string {
-  if (typeof v === "number") return serialToISO(v);
-  const s = str(v);
-  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
+  const day = typeof v === "number" ? serialToISO(v) : dateFromText(str(v));
+  return ISO_DATE.test(day) ? day : "";
 }
 /** A list kept in one cell, so the sheet stays readable: "id1|id2" */
 const list = (v: Cell) => str(v).split("|").map((x) => x.trim()).filter(Boolean);
@@ -242,7 +244,7 @@ export function rowToAccount(r: Row): Account | null {
     color: str(cell("color")) || "#6b6a72",
     archived: bool(cell("archived")),
     notes: str(cell("notes")),
-    depreciation: clamp(num(cell("depreciation")), 0, 100),
+    depreciation: clamp(rate(cell("depreciation")), 0, 100),
     hadBefore: bool(cell("hadBefore")),
   };
 }
@@ -276,7 +278,7 @@ export function rowToGoal(r: Row, index: number): Goal | null {
     accountIds: list(cell("accountIds")),
     saved: num(cell("saved")),
     monthlyContribution: num(cell("monthlyContribution")),
-    annualReturn: num(cell("annualReturn")),
+    annualReturn: rate(cell("annualReturn")),
     status: oneOf(cell("status"), GOAL_STATUSES, "active"),
     order: isBlank(cell("order")) ? index : num(cell("order")),
     notes: str(cell("notes")),
@@ -306,7 +308,7 @@ export function rowToPlan(r: Row): Plan | null {
     payment: str(cell("payment")),
     price: positive(cell("price")),
     downPayment: positive(cell("downPayment")),
-    rate: positive(cell("rate")),
+    rate: Math.max(0, rate(cell("rate"))),
     count: Math.max(1, Math.round(num(cell("payments"))) || 1),
     amortization: oneOf(cell("amortization"), AMORTIZATIONS, "price"),
     firstDate,
@@ -318,7 +320,7 @@ export function rowToPlan(r: Row): Plan | null {
     status: oneOf(cell("status"), PLAN_STATUSES, "active"),
     notes: str(cell("notes")),
     createdAt: str(cell("createdAt")),
-    rateChanges: byMonth(cell("rateChanges")).map(({ month, detail, option }) => ({ from: month, rate: clamp(num(detail), 0, 100), keep: oneOf(option, RATE_KEEPS, "end") })),
+    rateChanges: byMonth(cell("rateChanges")).map(({ month, detail, option }) => ({ from: month, rate: clamp(rate(detail), 0, 100), keep: oneOf(option, RATE_KEEPS, "end") })),
     endedOn: ISO_DATE.test(date(cell("endedOn"))) ? date(cell("endedOn")) : "",
   };
 }
@@ -368,7 +370,7 @@ export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {
   take("currency", (v) => str(v) || undefined);
   take("locale", (v) => asLocale(str(v)) ?? undefined);
   take("reserve", num);
-  take("warnAt", (v) => (num(v) > 0 && num(v) <= 1 ? num(v) : undefined));
+  take("warnAt", (v) => (rate(v) > 0 && rate(v) <= 1 ? rate(v) : undefined));
   take("checkInDay", (v) => {
     const day = Math.round(num(v));
     return day >= 1 && day <= 28 ? day : undefined;
@@ -413,20 +415,45 @@ export function settingsToRows(s: Settings): Row[] {
 /** The rows that are records, as objects */
 export const readRows = <T>(rows: Row[], read: (r: Row, index: number) => T | null): T[] => rows.map(read).filter((x) => x !== null);
 
+interface Recorded {
+  id: string;
+  name?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+/** What tells a record from another one with its id: when it was made, or its name for the ones that don't say */
+export const markOf = (x: Recorded) => x.createdAt ?? x.name ?? "";
+
+/** Each record once. A save sent again while the first try was still being written leaves it there twice: the one changed last counts. */
+function once<T extends Recorded>(list: T[]): T[] {
+  const out = new Map<string, T>();
+  for (const x of list) {
+    const key = JSON.stringify([x.id, markOf(x)]);
+    const other = out.get(key);
+    if (!other || (x.updatedAt ?? "") > (other.updatedAt ?? "")) out.set(key, x);
+  }
+  return [...out.values()];
+}
+
+/** The rows (by their number in the sheet, the headers being 1) of records whose date can't be made out: they aren't counted anywhere, so the user is told */
+export function rowsWithoutDate(tab: "transactions" | "moneyIn", rows: Row[]): number[] {
+  return rows.flatMap((r, i) => (str(r[columnOf(tab, "id")]) && !date(r[columnOf(tab, "date")]) ? [i + 2] : []));
+}
+
 /** Build a Dataset from the raw rows of every tab. */
 export function datasetFromRanges(ranges: Record<TabKey, Row[]>, fallbackLocale: Locale): Omit<Dataset, "meta"> {
-  const transactions = readRows(ranges.transactions, rowToTransaction).sort(newestFirst);
+  const transactions = once(readRows(ranges.transactions, rowToTransaction)).sort(newestFirst);
   return {
     transactions,
     categories: rowsToCategories(ranges.categories, ranges.subcategories),
     budgets: readRows(ranges.budgets, rowToBudget),
     incomes: readRows(ranges.income, rowToIncome),
-    subscriptions: withPriorities(readRows(ranges.subscriptions, rowToSubscription), transactions),
-    accounts: readRows(ranges.accounts, rowToAccount),
+    subscriptions: withPriorities(once(readRows(ranges.subscriptions, rowToSubscription)), transactions),
+    accounts: once(readRows(ranges.accounts, rowToAccount)),
     balances: readRows(ranges.balances, rowToBalance).sort(byDate),
-    goals: readRows(ranges.goals, rowToGoal).sort((a, b) => a.order - b.order),
-    plans: readRows(ranges.plans, rowToPlan),
-    moneyIn: readRows(ranges.moneyIn, rowToMoneyIn).sort(newestFirst),
+    goals: once(readRows(ranges.goals, rowToGoal)).sort((a, b) => a.order - b.order),
+    plans: once(readRows(ranges.plans, rowToPlan)),
+    moneyIn: once(readRows(ranges.moneyIn, rowToMoneyIn)).sort(newestFirst),
     settings: rowsToSettings(ranges.settings, fallbackLocale),
   };
 }

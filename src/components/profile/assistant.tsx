@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { RiseSection, Section } from "@/components/ui/card";
 import { Collapse } from "@/components/ui/collapse";
 import { Select } from "@/components/ui/select";
-import { friendlyAiError, testConnection } from "@/lib/ai/client";
+import { testConnection } from "@/lib/ai/client";
 import { activeAi, ANTHROPIC_MODELS, GEMINI_MODELS, useAi, type AiProvider } from "@/lib/ai/config";
+import { aiErrorReason } from "@/lib/ai/errors";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { PRESS, Round, TILE } from "./tile";
@@ -35,7 +36,7 @@ export function Assistant() {
   const ref = useRef<HTMLElement>(null);
   const options = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // a link here (from Chat, or the dashboard's insights)
+  // a link here (from Chat)
   useEffect(() => {
     if (window.location.hash === "#ai") ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, []);
@@ -53,7 +54,7 @@ export function Assistant() {
       await testConnection(cfg);
       if (mine === asked.current) setTest({ state: "ok" });
     } catch (err) {
-      if (mine === asked.current) setTest({ state: "fail", msg: friendlyAiError(err) });
+      if (mine === asked.current) setTest({ state: "fail", msg: aiErrorReason(err, t) });
     }
   };
 

@@ -3,7 +3,7 @@
 import { Languages, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CategoryRow, PanelBody, PanelHead, type Uses } from "@/components/categories/category-panel";
+import { CategoryRow, PanelBody, PanelHead } from "@/components/categories/category-panel";
 import { DragList, LIFTED } from "@/components/ui/drag-list";
 import { fromPaymentDrafts, subNames, toDraft, toPaymentDrafts, type Draft, type PaymentDraft } from "@/components/categories/draft";
 import { PaymentCards } from "@/components/categories/payment-cards";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { PageHeader, Section } from "@/components/ui/card";
 import { Collapse } from "@/components/ui/collapse";
 import { SaveBar } from "@/components/ui/save-bar";
+import { categoryUses, paymentUses, usedBy } from "@/lib/category-uses";
 import { useDataset, useMutate } from "@/lib/data/hooks";
 import { CATEGORY_COLORS } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
@@ -20,7 +21,7 @@ import { useUi } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useMediaQuery } from "@/lib/use-media";
 import { limitsWithout } from "@/lib/plan-months";
-import { addTo, cn, currentMonth, normalize, uid } from "@/lib/utils";
+import { cn, currentMonth, normalize, uid } from "@/lib/utils";
 
 // order-insensitive, so a re-keyed map (after a translation) doesn't read as an unsaved change
 const stylesKey = (st: Record<string, PaymentStyle>) => JSON.stringify(Object.keys(st).sort().map((k) => [k, st[k].icon, st[k].color]));
@@ -60,18 +61,8 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
   const [fresh, setFresh] = useState<string | null>(null);
   const shown = cats.find((c) => c.key === open) ?? (wide ? cats[0] : undefined);
 
-  const [uses, paymentUses] = useMemo(() => {
-    const byCategory: Uses = new Map();
-    const byPayment: Uses = new Map();
-    for (const tx of ds.transactions) {
-      addTo(byCategory, tx.category, 1);
-      if (tx.subcategory) addTo(byCategory, `${tx.category}\n${tx.subcategory}`, 1);
-      if (tx.payment) addTo(byPayment, tx.payment, 1);
-    }
-    // money in that went to it counts as using it too
-    for (const m of ds.moneyIn) for (const g of m.goes) if (g.category) addTo(byCategory, g.category, 1);
-    return [byCategory, byPayment];
-  }, [ds.transactions, ds.moneyIn]);
+  const uses = useMemo(() => categoryUses(ds), [ds]);
+  const usesOfPayments = useMemo(() => paymentUses(ds), [ds]);
 
   const strip = (list: Draft[]) => list.map((c) => ({ name: c.name.trim(), color: c.color, icon: c.icon, subcategories: subNames(c), archived: c.archived }));
   const dirty = JSON.stringify(strip(cats)) !== JSON.stringify(strip(initialCats)) || paymentsDirty;
@@ -89,10 +80,11 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
   };
 
   const remove = (c: Draft) => {
-    const n = c.original ? uses.get(c.original) ?? 0 : 0;
-    if (n > 0) {
+    const { expenses, any } = usedBy(uses, c.original);
+    // a bill or a commitment left without its category would go on being logged under one that isn't there
+    if (any) {
       update(c.key, { archived: true });
-      toast(t("cfg.inUse", { count: n }));
+      toast(expenses === 0 ? t("cfg.inUseOther") : expenses === 1 ? t("cfg.inUseOne") : t("cfg.inUse", { count: expenses }));
     } else {
       const i = cats.indexOf(c);
       setCats((list) => list.filter((x) => x.key !== c.key));
@@ -126,7 +118,7 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
       stashDraft("config:payments", payments);
     };
     mutate.mutate({ op: "saveCategories", categories, renames, subRenames }, { onFailure });
-    // one that's gone (nothing was ever spent on it) leaves the plan too, from this month on
+    // one that's gone (nothing used it) leaves the plan too, from this month on
     const gone = ds.categories.map((c) => c.name).filter((name) => !clean.some((c) => c.original === name));
     for (const plan of limitsWithout(ds.budgets, currentMonth(), gone)) mutate.mutate({ op: "saveBudget", ...plan, income: null });
     if (paymentsDirty) {
@@ -210,7 +202,7 @@ function ConfigEditor({ ds, startOpen, onSaved }: { ds: Dataset; startOpen: stri
           </div>
         </Section>
         <Section title={t("cfg.payments.title")} note={t("cfg.payments.subtitle")} keepNote>
-          <PaymentCards items={payments} uses={paymentUses} onChange={setPayments} />
+          <PaymentCards items={payments} uses={usesOfPayments} onChange={setPayments} />
         </Section>
       </div>
       <SaveBar

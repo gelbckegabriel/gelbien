@@ -5,14 +5,14 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ask } from "@/lib/ask";
 import { BRAND } from "@/lib/brand";
-import { useMutate, useSaving } from "@/lib/data/hooks";
+import { useMutate, useNewIds, useSaving } from "@/lib/data/hooks";
 import { CATEGORY_ICON_GROUPS } from "@/lib/defaults";
 import { accountsMonthlyGrowth, avgSuperfluous, contributes, goalCurrent, goalPlanFor, goalSchedule, goalsWaitingFor, MAX_MONTHS, planGoal, projectBalance, requiredMonthly, savingsPlan, type GoalPlan } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Course } from "@/lib/plot";
 import { isDebt, type Dataset, type Goal, type GoalStatus } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, cn, currentMonth, monthOf, monthsBetween, parseAmount, round2, uid } from "@/lib/utils";
+import { addMonths, amountText, cn, currentMonth, monthOf, monthsBetween, parseAmount, parseRate, round2 } from "@/lib/utils";
 import { DataTable, GOLD } from "../charts/kit";
 import { CourseChart, CourseSpark, WAS_COLOR, type CourseMark } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
@@ -36,7 +36,7 @@ import { GOAL_LOOKS } from "./looks";
 import { scheduleDraft, scheduleValue } from "./schedule";
 import { MonthPick, MonthTile, SkipMonths, StartLine } from "./when";
 
-const str = (n: number) => (n ? String(round2(n)) : "");
+const str = (n: number) => (n ? amountText(n) : "");
 const cents = (n: number) => Math.ceil(n * 100 - 1e-6) / 100;
 /** yearly returns to start from */
 const RETURNS = [
@@ -47,7 +47,7 @@ const RETURNS = [
 /** the place in the list for an icon that isn't one of the usual ones */
 const OWN = "own";
 const isListed = (icon: string) => GOAL_LOOKS.some(([i]) => i === icon);
-const returnOf = (text: string) => Math.min(50, Math.max(-50, parseAmount(text)));
+const returnOf = (text: string) => Math.min(50, Math.max(-50, parseRate(text)));
 
 /** What's there month by month, as far as it takes (ten years when it never gets there) */
 function goalCourse(p: GoalPlan, now: string): Course {
@@ -63,6 +63,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   const { t, f } = useI18n();
   const mutate = useMutate();
   const [saving, run] = useSaving();
+  const newId = useNewIds();
   const { wide, swipe } = useEntryLayout();
   const strip = useRef<StripHandle>(null);
   const now = currentMonth();
@@ -167,7 +168,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
       return setTried(true);
     }
     const next: Goal = {
-      id: goal?.id ?? uid("goal"),
+      id: goal?.id ?? newId("goal"),
       name: name.trim() || fallback,
       icon,
       color: look.color,
@@ -179,7 +180,8 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
       monthlyContribution: monthlyValue,
       annualReturn: rate,
       status,
-      order: goal?.order ?? ds.goals.length,
+      // after all the others: how many there are would be a place that's taken, once one was deleted
+      order: goal?.order ?? Math.max(-1, ...ds.goals.map((g) => g.order)) + 1,
       notes: notes.trim(),
       createdAt: goal?.createdAt || new Date().toISOString(),
       ...when,
@@ -435,7 +437,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     onReset: reset,
     sliders: [
       <div key="monthly">
-        <Slider label={t("goals.sim.monthly")} value={monthlyValue} min={0} max={monthlyMax} step={10} onChange={(v) => setMonthly(String(v))} prefix={f.currencySymbol} />
+        <Slider label={t("goals.sim.monthly")} value={monthlyValue} min={0} max={monthlyMax} step={10} onChange={(v) => setMonthly(amountText(v))} prefix={f.currencySymbol} />
         <p className={cn("min-h-5 text-[12.5px] leading-5", left !== null && left < 0 ? "text-warn" : "text-ink-3")}>
           {left === null ? t("goals.sim.noSavings") : left >= 0 ? t("goals.sim.free", { amount: f.amount(left) }) : t("goals.sim.over", { amount: f.amount(-left) })}
         </p>
@@ -477,7 +479,7 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
               title={t(`goals.try.${x.key}`)}
               note={`${f.amount(x.value)} · ${eta ? f.monthYear(eta) : t("goals.f.noDate")}`}
               tone={targetMonth && eta ? (eta <= targetMonth ? "good" : "warn") : undefined}
-              onClick={() => setMonthly(String(x.value))}
+              onClick={() => setMonthly(amountText(x.value))}
             />
           );
         })}

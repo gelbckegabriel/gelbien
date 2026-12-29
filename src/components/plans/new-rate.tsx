@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { planSchedule } from "@/lib/plans";
 import type { Plan, RateChange, RateKeep } from "@/lib/types";
-import { cn, compare, monthOf, parseAmount, round2 } from "@/lib/utils";
+import { cn, compare, monthOf, parseRate, round2 } from "@/lib/utils";
 import { Panel } from "../entry/panel";
 import { Button } from "../ui/button";
 import { ChoiceCards, Field, Input, MonthField } from "../ui/form";
@@ -34,7 +34,7 @@ export function NewRate({ plan, currency, phone, nextMonth, onAdd }: { /** the l
   const rateAt = (m: string) => [...value].filter((c) => c.from <= m).sort((a, b) => compare(a.from, b.from)).at(-1)?.rate ?? plan.rate;
 
   // what the change being typed would do
-  const newRate = parseAmount(rate);
+  const newRate = parseRate(rate);
   // a payment still to come from that month: after the loan is paid off a new rate changes nothing
   const valid = rate.trim() !== "" && newRate >= 0 && newRate <= 100 && /^\d{4}-\d{2}$/.test(from) && from >= firstMonth && !!payIn(schedule, from);
   const draft: RateChange = { from, rate: round2(newRate * 1000) / 1000, keep: sac ? "end" : keep };

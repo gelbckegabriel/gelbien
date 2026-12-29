@@ -3,6 +3,7 @@ import {
   accountAhead,
   accountHistory,
   accountsMonthlyGrowth,
+  avgSuperfluous,
   balanceHistory,
   checkInMonths,
   checkInStatus,
@@ -211,6 +212,20 @@ describe("accounts", () => {
   it("measures how fast linked accounts grow", () => {
     expect(accountsMonthlyGrowth(ds, ["neo"], 6, "2026-09-26")).toBeCloseTo(1000 / (62 / 30.44), 0);
     expect(accountsMonthlyGrowth(ds, ["tfsa"], 6, "2026-09-26")).toBeNull(); // one check-in only
+  });
+
+  it("adds up what each account grows by, however long each has been followed", () => {
+    const at = (accountId: string, date: string, balance: number): BalanceSnapshot => ({ accountId, date, balance });
+    const two = { accounts: [acct("old"), acct("new")], balances: [at("old", "2026-06-01", 0), at("old", "2026-12-01", 600), at("new", "2026-11-01", 0), at("new", "2026-12-01", 100)] };
+    const alone = (id: string) => accountsMonthlyGrowth(two, [id], 6, "2026-12-21")!;
+    expect(accountsMonthlyGrowth(two, ["old", "new"], 6, "2026-12-21")).toBeCloseTo(alone("old") + alone("new"), 1);
+  });
+
+  it("averages superfluous spending over the months there are", () => {
+    const spent = (date: string, amount: number) => ({ date, amount, priority: "superfluous" }) as Transaction;
+    expect(avgSuperfluous({ transactions: [spent("2026-11-05", 90)] }, "2026-12-21")).toBe(90);
+    expect(avgSuperfluous({ transactions: [spent("2026-11-05", 90), spent("2026-10-05", 30)] }, "2026-12-21")).toBe(60);
+    expect(avgSuperfluous({ transactions: [] }, "2026-12-21")).toBe(0);
   });
 
   it("sums linked accounts (never credit) or uses the manual amount", () => {

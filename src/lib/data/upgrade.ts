@@ -9,6 +9,8 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import { defaultSettings, guessKind, withPriorities, type LegacySubscription } from "../defaults";
 import type { Dataset } from "../types";
+import { dateFromText, ISO_DATE } from "../utils";
+import { unpacked } from "./cache-text";
 
 type Collection = { [K in keyof Dataset]: Dataset[K] extends readonly unknown[] ? K : never }[keyof Dataset];
 type Records = { [K in Collection]: Dataset[K][number] };
@@ -52,6 +54,13 @@ function fill<T extends object>(defaults: T, value: Partial<T>): T {
   return out ?? (value as T);
 }
 
+/** The ones with a day there is. Nothing can be said about one without, and wording its date would crash the page. */
+const withDays = <T extends { date: string }>(list: T[]): T[] =>
+  list.flatMap((x) => {
+    const date = ISO_DATE.test(x.date) ? x.date : dateFromText(x.date);
+    return date ? [date === x.date ? x : { ...x, date }] : [];
+  });
+
 export function upgradeDataset(stored: Dataset): Dataset {
   const ds = stored as Partial<Dataset>;
   const out = { ...stored };
@@ -63,6 +72,9 @@ export function upgradeDataset(stored: Dataset): Dataset {
     const list = (k === "subscriptions" ? subs : (ds[k] ?? [])) as Partial<Records[typeof k]>[];
     (out as Record<Collection, unknown[]>)[k] = list.map((r) => fill(RECORD[k], r));
   }
+  // copied from a sheet with a date typed by hand, before those were read (see `date` in sheet-schema.ts)
+  out.transactions = withDays(out.transactions);
+  out.moneyIn = withDays(out.moneyIn);
   const settings = defaultSettings(ds.settings?.locale ?? "en");
   // settings the app has since dropped (the monthly savings goal) go
   const kept = Object.fromEntries(Object.entries(ds.settings ?? {}).filter(([k]) => k in settings));
@@ -80,7 +92,7 @@ export function restoreCache(cached: string, over: (ds: Dataset, user: string) =
   for (const q of client.clientState.queries) {
     // a refresh that failed last time says nothing about this one
     if (q.state.status === "error") q.state = { ...q.state, status: "success", error: null, fetchFailureCount: 0, fetchFailureReason: null };
-    if (q.queryKey[0] === "dataset" && q.state.data) q.state.data = over(upgradeDataset(q.state.data as Dataset), String(q.queryKey[2]));
+    if (q.queryKey[0] === "dataset" && q.state.data) q.state.data = over(upgradeDataset(unpacked(q.state.data)), String(q.queryKey[2]));
   }
   return client;
 }

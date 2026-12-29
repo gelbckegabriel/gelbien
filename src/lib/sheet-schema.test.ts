@@ -5,14 +5,16 @@ import {
   wholeTab,
   datasetFromRanges,
   datasetToRanges,
+  rowToPlan,
   rowToSubscription,
   rowToTransaction,
   rowsToSettings,
   subscriptionToRow,
   TAB_KEYS,
+  TABS,
 } from "./sheet-schema";
 import type { Dataset } from "./types";
-import { parseAmount } from "./utils";
+import { amountText, dateFromText, localDay, parseAmount, parseRate } from "./utils";
 
 describe("sheet schema", () => {
   it("builds A1 ranges", () => {
@@ -130,5 +132,42 @@ describe("sheet schema", () => {
     expect(parseAmount("1,234")).toBe(1234);
     expect(parseAmount("-12,5")).toBe(-12.5);
     expect(parseAmount("abc")).toBe(0);
+  });
+
+  it("takes three digits after a sign as thousands, whichever way they're written", () => {
+    for (const s of ["1.500", "1,500", "R$ 1.500", "1.500,00", "1,500.00", "1 500,00"]) expect(parseAmount(s), s).toBe(1500);
+    for (const s of ["1.234.567", "1,234,567", "1.234.567,00"]) expect(parseAmount(s), s).toBe(1234567);
+    expect(parseAmount("-1.500")).toBe(-1500);
+    // not thousands: there's nothing before them, or too much
+    expect([parseAmount("0.125"), parseAmount("0,125"), parseAmount("1234.567")]).toEqual([0.125, 0.125, 1234.567]);
+    expect([parseAmount("1.50"), parseAmount("1,5"), parseAmount(".5"), parseAmount("12.")]).toEqual([1.5, 1.5, 0.5, 12]);
+  });
+
+  it("reads a rate with as many decimals as it has", () => {
+    expect([parseRate("4,125"), parseRate("4.125"), parseRate("5"), parseRate(4.89), parseRate("-2,5"), parseRate("")]).toEqual([4.125, 4.125, 5, 4.89, -2.5, 0]);
+    const loan = { rate: "4,125", rateChanges: "2031-11:5.125:keep", price: "350.000" };
+    const row = TABS.plans.headers.map((h) => ({ id: "p", kind: "mortgage", name: "Home", firstDate: "2026-11-01", ...loan })[h as string] ?? "");
+    expect(rowToPlan(row)).toMatchObject({ rate: 4.125, price: 350000, rateChanges: [{ from: "2031-11", rate: 5.125 }] });
+  });
+
+  it("fills a field in with what it reads back", () => {
+    // a third decimal, from a sheet edited by hand, would be thousands
+    for (const n of [12.345, 1234.5, 0.1 + 0.2, 1500, 1234567.891]) expect(parseAmount(amountText(n))).toBeCloseTo(n, 1);
+  });
+
+  it("reads dates typed by hand", () => {
+    for (const s of ["2026-12-31", "2026/12/31", "31/12/2026", "31.12.2026", "31-12-2026", "12/31/2026", " 2026-12-31T10:00:00Z "]) expect(dateFromText(s), s).toBe("2026-12-31");
+    expect(dateFromText("5/3/2026")).toBe("2026-03-05");
+    for (const s of ["", "last Friday", "31/02/2026", "2026-13-01", "31/12", "2026-12-311"]) expect(dateFromText(s), s).toBe("");
+    expect(rowToTransaction(["x", "31/12/2026", "Food"])?.date).toBe("2026-12-31");
+    expect(rowToTransaction(["x", "last Friday", "Food"])).toBeNull();
+    // a number nobody meant as a date
+    expect(rowToTransaction(["x", 20261231, "Food"])).toBeNull();
+  });
+
+  it("knows the day of a timestamp where the user is", () => {
+    const evening = new Date(2026, 11, 29, 21, 30);
+    expect(localDay(evening.toISOString())).toBe("2026-12-29");
+    expect([localDay("2026-12-29"), localDay("")]).toEqual(["2026-12-29", ""]);
   });
 });

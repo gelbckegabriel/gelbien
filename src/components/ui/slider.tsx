@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { cn, parseAmount, round2 } from "@/lib/utils";
+import { amountText, cn, parseAmount, parseRate, round2 } from "@/lib/utils";
 
 /** Where a slider ends to have room for `v`: a whole number of `step`s */
 export const sliderMax = (v: number, step: number) => Math.max(step, Math.ceil(v / step) * step);
@@ -110,7 +110,7 @@ function ValueField({
       cancelled.current = false;
       return;
     }
-    const n = parseAmount(raw);
+    const n = suffix === "%" ? parseRate(raw) : parseAmount(raw);
     if (Number.isFinite(n)) onCommit(round2(Math.min(Math.max(n, min), max)));
   };
 
@@ -127,7 +127,7 @@ function ValueField({
         ref={input}
         onFocus={() => {
           selectAll.current = true;
-          setText(String(value));
+          setText(suffix === "%" ? String(value) : amountText(value));
         }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}

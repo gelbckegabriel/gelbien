@@ -37,7 +37,7 @@ export function Fixes({ code, data, size = "sm" }: { code: string; data?: Datase
   const recover = async (what: Parameters<typeof recoverSheet>[0], done: MessageKey) => {
     setBusy(what.do);
     try {
-      await recoverSheet(what);
+      await recoverSheet(what, session?.user?.sub);
       await Promise.all([qc.invalidateQueries({ queryKey: ["session"] }), refresh()]);
       toast.success(t(done));
       // what couldn't go to the old one
@@ -96,17 +96,20 @@ export function Fixes({ code, data, size = "sm" }: { code: string; data?: Datase
 
 /**
  * At the top of every page when something's wrong with the spreadsheet that won't clear up by itself, while there's
- * data to look at: it can be read but not written (`meta.warning`), or what's on the screen is an older copy.
+ * data to look at: it can be read but not written (`meta.warning`), some of its rows
+ * can't be read (`meta.problem`), or what's on the screen is an older copy.
  */
 export function SheetTrouble() {
   const { t, f } = useI18n();
   const { data, isFetching } = useDataset();
   const stale = useSheetTrouble();
   const refresh = useRefresh();
-  const code = stale ? codeOf(stale.error) : (data?.meta.warning ?? "");
+  // rows that can't be read: nothing else is wrong, so it's only said when there's nothing worse
+  const problem = stale || data?.meta.warning ? undefined : data?.meta.problem;
+  const code = stale ? codeOf(stale.error) : (data?.meta.warning ?? (problem ? "sheet" : ""));
   const show = !!data && (!!stale || !!code);
-  const reason = stale ? errorReason(stale.error, t) : (reasonForCode(code, t) ?? t("err.why.unknown", { detail: code }));
-  const now = { code, title: t(TITLES[code] ?? "err.title.stale"), reason, since: stale && data ? t("err.since", { time: f.relative(data.meta.syncedAt) }) : "" };
+  const reason = stale ? errorReason(stale.error, t) : problem ? t(`err.sheet.${problem.kind}`, { ...problem }) : (reasonForCode(code, t) ?? t("err.why.unknown", { detail: code }));
+  const now = { code, title: t(problem ? "err.title.unread" : (TITLES[code] ?? "err.title.stale")), reason, since: stale && data ? t("err.since", { time: f.relative(data.meta.syncedAt) }) : "" };
   // it keeps its words while it folds away
   const [last, setLast] = useState(now);
   if (show && (Object.keys(now) as (keyof typeof now)[]).some((k) => now[k] !== last[k])) setLast(now);

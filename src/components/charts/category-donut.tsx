@@ -70,7 +70,7 @@ export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary
                 content={({ active, payload, coordinate }) => {
                   if (!active || !payload?.length) return null;
                   const d = data.find((x) => x.label === payload[0].name);
-                  return d ? <ChartTip at={coordinate} title={d.label} total={f.amount(d.value)} parts={partsOf(d)} of={d.value} written={f.amount} note={t("chart.share", { pct: f.pct(d.value / total), name: f.monthLong(summary.month) })} /> : null;
+                  return d ? <ChartTip at={coordinate} title={d.label} total={f.amount(d.value)} parts={partsOf(d)} of={d.value} written={f.amount} note={t("chart.shareMonth", { pct: f.pct(d.value / total), month: f.monthLong(summary.month) })} /> : null;
                 }}
               />
             </PieChart>

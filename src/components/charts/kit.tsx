@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Card, CardHeader } from "../ui/card";
 import { AnimatedNumber, fitFont } from "../ui/misc";
 
-export const INK = { primary: "#f4f1ea", secondary: "#bdb8ad", muted: "#85817a", grid: "#ffffff0f", axis: "#ffffff1f", surface: "#131316" };
+export const INK = { primary: "#f4f1ea", secondary: "#bdb8ad", muted: "#88847d", grid: "#ffffff0f", axis: "#ffffff1f", surface: "#131316" };
 export const GOLD = "#d9b45f";
 export const GOOD = "#36c47c";
 /** Money in (gifts, side jobs…), kept apart from the income green */
@@ -33,7 +33,9 @@ export function rampColor(value: number, max: number): string {
 
 /** Ink that clears contrast on a ramp cell. */
 export function rampInk(value: number, max: number): string {
-  return rampIndex(value, max) >= 5 ? "#1b1406" : "#e4dfd3";
+  const i = rampIndex(value, max);
+  // in the middle neither the light nor the dark one is enough: that takes white
+  return i >= 4 ? "#1b1406" : i === 3 ? "#ffffff" : "#e4dfd3";
 }
 
 export const axisProps = {

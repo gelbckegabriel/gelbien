@@ -16,6 +16,7 @@ const BY_CODE: Record<string, MessageKey> = {
   lost: "err.why.lost",
   access: "err.why.access",
   sheet: "err.why.sheet",
+  user: "err.why.user",
 };
 
 /** The explanation for a server error code (e.g. a sheet that can be read but not written), if there is one. */

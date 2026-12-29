@@ -9,19 +9,19 @@ import { looksLikeBill } from "@/lib/bill-match";
 import { billFromTransaction } from "@/lib/bills";
 import { useDataset, useMutate } from "@/lib/data/hooks";
 import type { EntryPrefill } from "@/lib/entry-link";
-import { knownMerchants, suggestFromHistory } from "@/lib/finance";
+import { knownMerchants } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { writeLocal } from "@/lib/local";
 import { extraPaymentLink, installmentTransactions } from "@/lib/plans";
 import { keptPrices, newPart, partTotal, pricesOf, sumOfParts, type SplitPart } from "@/lib/split";
 import { CYCLES, PRIORITIES, type Cycle, type Dataset, type MoneyIn, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { cn, isValidISODate, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
+import { amountText, cn, isValidISODate, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
 import { AmountField } from "./entry/amount";
 import { DateField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
 import { EntrySheet, StubActions, type EntryActions } from "./entry/entry-sheet";
-import { expensesOf, fromBill, fromHistory, fromReceipt, initialForm, LAST_PAYMENT_KEY, saveChange, usualFor, usualPriority, type FormState } from "./entry/expense-form";
+import { expensesOf, type FormState, fromBill, fromHistory, fromReceipt, initialForm, LAST_PAYMENT_KEY, lastTimeAt, saveChange, usualFor, usualPriority } from "./entry/expense-form";
 import { Detail, Extras, type Extra } from "./entry/extras";
 import { useEntryLayout } from "./entry/layout";
 import { MoneyInTicket } from "./entry/money-in";
@@ -122,7 +122,7 @@ function ExpenseForm({
     const start = initialForm(ds, loaded?.[0] ?? draft ?? editing);
     if (prefill && !editing) {
       const { amount, merchant, date } = prefill;
-      const last = suggestFromHistory(ds.transactions, merchant);
+      const last = lastTimeAt(ds, merchant);
       return { ...start, ...last, amount, merchant, date, payment: prefill.payment || last?.payment || start.payment };
     }
     // parts carry their own descriptions
@@ -200,7 +200,7 @@ function ExpenseForm({
     touched.current.delete("subcategory");
     // What's usual for it comes along, until it's chosen by hand. Not marked as the user's own, so the next
     // category (passed on the strip, say) brings its own again; a new one without a history goes back to the start.
-    const last = editing || !category ? null : suggestFromHistory(ds.transactions, form.merchant, category);
+    const last = editing || !category ? null : lastTimeAt(ds, form.merchant, category);
     set(usualFor(ds, category, last, editing ? form : initialForm(ds, null), touched.current), false);
     setErrors((e) => ({ ...e, category: undefined }));
     setSuggestedFrom(last?.merchant ?? null);
@@ -222,7 +222,7 @@ function ExpenseForm({
     // the first pick remembers the form as it was; another pick replaces only the purchase
     if (!refundOf) beforeRefundOf.current = { amount: form.amount, merchant: form.merchant, category: form.category, subcategory: form.subcategory };
     setRefundOf(tx);
-    set({ category: tx.category, subcategory: tx.subcategory, merchant: tx.merchant, payment: tx.payment, priority: tx.priority, amount: String(round2(Math.abs(tx.amount))) });
+    set({ category: tx.category, subcategory: tx.subcategory, merchant: tx.merchant, payment: tx.payment, priority: tx.priority, amount: amountText(Math.abs(tx.amount)) });
     setErrors({});
     setSuggestedFrom(null);
   };
@@ -316,16 +316,12 @@ function ExpenseForm({
     const plan = installmentPlan(installments, { amount: tx.amount, date: tx.date, name: tx.description || merchant || category, category, subcategory, merchant, payment }, uid("plan"), tx.updatedAt);
     const txs = installmentTransactions(plan, { ...tx, createdAt: tx.updatedAt, recurring: false, receiptUrl: "" }, () => uid("t"));
     txs[0].receiptUrl = tx.receiptUrl;
-    mutate.mutate({ op: "upsertPlan", plan });
-    mutate.mutate({ op: "addTransactions", txs });
+    mutate.mutate([{ op: "upsertPlan", plan }, { op: "addTransactions", txs }]);
     toast.success(t("plans.inst.saved", { n: txs.length }), {
       description: `${f.money(txs[0].amount)} × ${txs.length} · ${category}`,
       action: {
         label: t("common.undo"),
-        onClick: () => {
-          mutate.mutate({ op: "deleteTransactions", ids: txs.map((x) => x.id) });
-          mutate.mutate({ op: "deletePlan", id: plan.id });
-        },
+        onClick: () => mutate.mutate([{ op: "deleteTransactions", ids: txs.map((x) => x.id) }, { op: "deletePlan", id: plan.id }]),
       },
     });
     return txs[0].id;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fitInLines } from "@/lib/entry";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -16,8 +16,10 @@ const chip = "h-8 max-w-full select-none truncate rounded-full border px-3 text-
  * It's always two lines tall, with none or few of them too, so nothing under it moves as you go from one
  * category to the next. Picking the picked one lets it go.
  */
-export function SubcategoryChips({ names = NONE, value, onChange, hint, empty, className }: { names?: string[]; value: string; onChange: (value: string) => void; hint?: React.ReactNode; /** said instead while there's nothing to choose from */ empty?: React.ReactNode; className?: string }) {
+export function SubcategoryChips({ names: listed = NONE, value, onChange, hint, empty, className }: { names?: string[]; value: string; onChange: (value: string) => void; hint?: React.ReactNode; /** said instead while there's nothing to choose from */ empty?: React.ReactNode; className?: string }) {
   const { t } = useI18n();
+  // one that was deleted since is still what this has: in view, to be let go or kept, not saved again unseen
+  const names = useMemo(() => (value && !listed.includes(value) ? [value, ...listed] : listed), [listed, value]);
   const box = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);

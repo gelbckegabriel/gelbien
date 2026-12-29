@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billDates, billFromTransaction, billTransaction, committedBills, dueBills, monthCharges, priceRises, upcomingBills, withCycle, yearAhead } from "./bills";
+import { billDates, billFromTransaction, billTransaction, chargesBetween, committedBills, dueBills, monthCharges, priceRises, upcomingBills, withCycle, yearAhead } from "./bills";
 import { paidBy } from "./bill-match";
 import { defaultSettings } from "./defaults";
 import type { Subscription, Transaction } from "./types";
@@ -116,6 +116,17 @@ describe("paid bills", () => {
     expect(billTransaction({ sub: sub({ subcategory: "Video streaming" }), date: "2026-10-18" }, ds).subcategory).toBe("Video streaming");
   });
 
+  it("doesn't take from the last one a subcategory or a payment method that's gone, or another category's", () => {
+    const gym = sub({ id: "g", name: "Gym", category: "Health", payment: "" });
+    const last = (category: string) => ({ transactions: [tx({ billId: "g", category, subcategory: "Fitness", payment: "Old card" })], settings: defaultSettings("en") });
+    const health = (subcategories: string[]) => ({ categories: [{ name: "Health", color: "", icon: "", order: 0, subcategories, archived: false }] });
+    const logged = (from: Parameters<typeof billTransaction>[1]) => billTransaction({ sub: gym, date: "2026-10-01" }, from);
+    expect(logged({ ...last("Health"), ...health(["Fitness"]) }).subcategory).toBe("Fitness");
+    expect(logged({ ...last("Health"), ...health(["Dentist"]) }).subcategory).toBe("");
+    expect(logged({ ...last("Leisure"), ...health(["Fitness"]) }).subcategory).toBe("");
+    expect(logged(last("Health")).payment).toBe(defaultSettings("en").paymentMethods[0]);
+  });
+
   it("logs the merchant set on the bill, else the last one's — not the bill's name", () => {
     const rent = sub({ id: "r", name: "Rent", category: "Housing", billingDay: 1 });
     const settings = defaultSettings("en");
@@ -136,6 +147,33 @@ describe("paid bills", () => {
     expect(dueBills(after, "2026-10-09")).toEqual([]);
     // three weeks ahead, across a month, it wouldn't count for this charge: logged on the charge date
     expect(billTransaction({ sub: sub({ billingDay: 1 }), date: "2026-11-01" }, ds, undefined, "2026-10-10").date).toBe("2026-11-01");
+  });
+});
+
+describe("one payment, one charge", () => {
+  const rent = sub({ id: "rent", name: "Rent", category: "Housing", amount: 1500, billingDay: 30 });
+  const pay = (date: string) => tx({ billId: "rent", category: "Housing", date });
+  const paidIn = (transactions: Transaction[], from: string, to: string) => chargesBetween({ subscriptions: [rent], transactions }, from, to).map((c) => [c.date, c.paid?.date ?? null]);
+
+  it("is last month's when it's paid a few days late, and this month's is still to pay", () => {
+    const late = [pay("2027-01-02")];
+    expect(paidIn(late, "2026-12-01", "2027-01-31")).toEqual([["2026-12-30", "2027-01-02"], ["2027-01-30", null]]);
+    // the same asking only about the new month
+    expect(paidIn(late, "2027-01-01", "2027-01-31")).toEqual([["2027-01-30", null]]);
+    expect(committedBills({ subscriptions: [rent], transactions: late }, "2027-01", "2027-01-10").map((c) => c.date)).toEqual(["2027-01-30"]);
+    expect(dueBills({ subscriptions: [rent], transactions: late }, "2027-01-31").map((c) => c.date)).toEqual(["2027-01-30"]);
+    expect(yearAhead(rent, late, "2027-01-10").next).toBe("2027-01-30");
+  });
+
+  it("is next month's when it's paid ahead, once this one's is", () => {
+    const first = { ...rent, billingDay: 1 };
+    const charges = chargesBetween({ subscriptions: [first], transactions: [pay("2027-01-01"), pay("2027-01-28")] }, "2027-01-01", "2027-03-31");
+    expect(charges.map((c) => c.paid?.date ?? null)).toEqual(["2027-01-01", "2027-01-28", null]);
+  });
+
+  it("goes to the charge it's closest to, any day of the month", () => {
+    expect(paidIn([pay("2026-12-15")], "2026-11-01", "2027-01-31")).toEqual([["2026-11-30", null], ["2026-12-30", "2026-12-15"], ["2027-01-30", null]]);
+    expect(paidIn([pay("2026-12-30"), pay("2027-01-29")], "2026-12-01", "2027-01-31")).toEqual([["2026-12-30", "2026-12-30"], ["2027-01-30", "2027-01-29"]]);
   });
 });
 

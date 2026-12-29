@@ -12,11 +12,13 @@ import { MoneyText } from "../ui/misc";
 import { CardBody, PointCard } from "./chart-card";
 import { ChartCard, DataTable, rampColor, rampInk } from "./kit";
 
-// Phones: the categories stay pinned on the left (on the card's own colour) while the months swipe under them.
-// The shadow fills the gap to their left too, or the months would show through it.
-const PIN = "sticky left-0 z-10 bg-[#131316] shadow-[-8px_0_0_0_#131316] sm:static sm:bg-transparent sm:shadow-none";
-// and, once the months have moved, a soft shadow off the pinned column
-const PIN_SHADOW = "after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-gradient-to-r after:from-black/40 after:to-transparent sm:after:hidden";
+// Where the table is wider than the card (phones, and windows that aren't wide) the categories stay pinned on the left
+// while the months go under them.
+const PIN = "sticky left-0 z-10";
+// Once they have: the card's own colour behind the names, a shadow of it over the gap to their left, or the months would
+// show through, and a soft one off the column.
+const PIN_OVER =
+  "bg-[#131316] shadow-[-8px_0_0_0_#131316] after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-gradient-to-r after:from-black/40 after:to-transparent";
 
 /**
  * The old "Resumo Anual" tab as a heatmap: categories × months, brighter = more spent. Wide screens
@@ -32,11 +34,18 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
   const { box, on, over } = useOver<string>();
   const [row, col] = on ? on.key.split("|").map(Number) : [-1, -1];
   const scroller = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ start: true, end: false });
+  /** whether there's more of the table to either side */
+  const [edge, setEdge] = useState({ start: true, end: true });
   const onScroll = () => {
     const el = scroller.current;
     if (el) setEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
   };
+  // the window can get narrower, or wider
+  useEffect(() => {
+    const watch = new ResizeObserver(onScroll);
+    if (scroller.current) watch.observe(scroller.current);
+    return () => watch.disconnect();
+  }, [m.rows.length]);
 
   // the month being looked at, in the middle of what's visible (only matters when the table is wider than the card)
   useEffect(() => {
@@ -64,19 +73,19 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
         <div ref={box} className="relative">
           {on && (
             <PointCard box={box} at={on}>
-              <CardBody title={m.rows[row].name} total={f.amount(m.rows[row].values[col])} note={t("chart.share", { pct: f.pct(m.rows[row].values[col] / (m.monthTotals[col] || 1)), name: f.monthLong(m.months[col]) })} />
+              <CardBody title={m.rows[row].name} total={f.amount(m.rows[row].values[col])} note={t("chart.shareMonth", { pct: f.pct(m.rows[row].values[col] / (m.monthTotals[col] || 1)), month: f.monthLong(m.months[col]) })} />
             </PointCard>
           )}
           <div
             ref={scroller}
             onScroll={onScroll}
             // snapping to months, and never under the pinned names
-            className="-mx-1 snap-x snap-proximity scroll-pl-[7rem] overflow-x-auto overscroll-x-contain px-1 pb-1 sm:scroll-pl-0"
+            className="-mx-1 snap-x snap-proximity scroll-pl-[7rem] overflow-x-auto overscroll-x-contain px-1 pb-1 sm:snap-none"
           >
             <table className="w-max border-separate border-spacing-1 text-[11px] sm:w-full sm:min-w-[720px]">
               <thead>
                 <tr>
-                  <th data-pinned className={PIN} />
+                  <th data-pinned className={cn(PIN, !edge.start && PIN_OVER)} />
                   {m.months.map((mm) => (
                     <th key={mm} data-month={mm} className={cn("snap-start pb-1 text-center font-medium", mm === month ? "text-gold" : "text-ink-3")}>
                       <button onClick={() => setMonth(mm)} className="hover:text-ink">
@@ -90,7 +99,7 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
               <tbody>
                 {m.rows.map((r, ri) => (
                   <tr key={r.name}>
-                    <td className={cn("max-w-[6.5rem] truncate pr-2 text-[12px] text-ink-2 sm:max-w-40", PIN, !edge.start && PIN_SHADOW)}>
+                    <td className={cn("max-w-[6.5rem] truncate pr-2 text-[12px] text-ink-2 sm:max-w-40", PIN, !edge.start && PIN_OVER)}>
                       <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: colorOf.get(r.name) ?? "#6b6a72" }} />
                       {r.name}
                     </td>
@@ -112,7 +121,7 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
                   </tr>
                 ))}
                 <tr>
-                  <td className={cn("pr-2 pt-2 text-[12px] font-semibold text-ink", PIN, !edge.start && PIN_SHADOW)}>{t("common.total")}</td>
+                  <td className={cn("pr-2 pt-2 text-[12px] font-semibold text-ink", PIN, !edge.start && PIN_OVER)}>{t("common.total")}</td>
                   {m.monthTotals.map((v, i) => (
                     <td key={i} className="tabular pt-2 text-center text-[11px] font-semibold text-ink-2">
                       {v ? <MoneyText text={f.moneyCompact(v)} /> : "—"}
@@ -126,7 +135,7 @@ export function YearMatrix({ ds, month }: { ds: Dataset; month: string }) {
           {/* more months this way */}
           <div
             aria-hidden
-            className={cn("pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#131316] to-transparent transition-opacity sm:hidden", edge.end && "opacity-0")}
+            className={cn("pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#131316] to-transparent transition-opacity", edge.end && "opacity-0")}
           />
         </div>
       )}

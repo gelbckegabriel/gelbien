@@ -1,4 +1,5 @@
 import "server-only";
+import { gunzip, gzip, ZIPPED, ZIP_TYPE } from "@/lib/data/gzip";
 import type { Locale } from "@/lib/types";
 import { GoogleApiError, googleErrorCode, refreshAccessToken, type GoogleErrorCode } from "./google";
 import { clearSession, readSession, writeSession, type Session } from "./session";
@@ -6,6 +7,9 @@ import { explainRefusal, findSpreadsheet, spreadsheetFor } from "./sheets";
 
 /** Nobody is signed in, or Google doesn't accept the login anymore */
 class AuthError extends Error {}
+
+/** More was sent than anyone has */
+class TooLarge extends Error {}
 
 interface GoogleContext {
   accessToken: string;
@@ -81,8 +85,37 @@ async function withSession<T>(locale: Locale, fn: (ctx: GoogleContext) => Promis
   }
 }
 
-/** Cheap CSRF guard on top of SameSite=Lax: the app sends this header with every write, and cross-site forms can't. */
-export const isFromApp = (request: Request): boolean => request.headers.get("x-gelbien") === "1";
+/**
+ * What every write is asked first; null when it can go on. The app sends a header with each one that cross-site forms
+ * can't (a cheap CSRF guard, on top of SameSite=Lax), and says who it's from: a page can stay open, or a change wait in the
+ * browser (outbox.ts), while someone else signs in there. What it sends then isn't for their Drive. (This isn't a login
+ * that expired, so the cookie stays.)
+ */
+export async function refusal(request: Request): Promise<Response | null> {
+  if (request.headers.get("x-gelbien") !== "1") return Response.json({ error: "Bad request" }, { status: 400 });
+  const user = request.headers.get("x-gelbien-user");
+  const session = await readSession();
+  if (user && session && session.sub !== user) return Response.json({ error: "Signed in as someone else", code: "user" }, { status: 409 });
+  return null;
+}
+
+/** Far more than anyone's sheet comes to */
+const MOST_BYTES = 64 * 1024 * 1024;
+
+/** What a request brought, zipped or not (see gzip.ts) */
+export async function jsonOf(request: Request): Promise<unknown> {
+  if (request.headers.get(ZIPPED) !== "1" || !request.body) return request.json();
+  const text = await gunzip(request.body, MOST_BYTES);
+  if (text === null) throw new TooLarge("Too large");
+  return JSON.parse(text);
+}
+
+/** `data` as JSON, never cached; zipped, and streamed, for an app that says it can take it (see gzip.ts) */
+export function jsonAnswer(request: Request, data: unknown): Response {
+  const headers = { "Cache-Control": "no-store" };
+  if (request.headers.get(ZIPPED) !== "1") return Response.json(data, { headers });
+  return new Response(gzip(JSON.stringify(data)), { headers: { ...headers, "Content-Type": ZIP_TYPE, [ZIPPED]: "1" } });
+}
 
 /** The status for a cause, where Google's own would mislead the app: to it 429 and 502 are what can wait (canWait in outbox.ts). */
 const STATUS: Partial<Record<GoogleErrorCode, number>> = { rateLimit: 429, dailyLimit: 429, unavailable: 502, setup: 403, blocked: 403 };
@@ -90,6 +123,7 @@ const STATUS: Partial<Record<GoogleErrorCode, number>> = { rateLimit: 429, daily
 /** What a route answers when something went wrong. The app words it for the user by its `code` and `problem` (errors.ts). */
 export function errorResponse(err: unknown): Response {
   if (err instanceof AuthError) return Response.json({ error: err.message, code: "auth" }, { status: 401 });
+  if (err instanceof TooLarge) return Response.json({ error: err.message, code: "invalid" }, { status: 413 });
   if (err instanceof GoogleApiError) {
     const code = googleErrorCode(err);
     return Response.json({ error: err.message, code, problem: err.problem }, { status: STATUS[code] ?? err.status });

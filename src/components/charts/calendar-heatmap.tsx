@@ -8,7 +8,7 @@ import type { Dataset } from "@/lib/types";
 import { useOver } from "@/lib/use-pointed";
 import { addTo, cn, pad, sum, todayISO } from "@/lib/utils";
 import { CardBody, PointCard, topParts } from "./chart-card";
-import { ChartCard, DataTable, GOLD_RAMP, rampColor, rampInk } from "./kit";
+import { ChartCard, DataTable, GOLD_RAMP, INK, rampColor, rampInk } from "./kit";
 
 export function CalendarHeatmap({ ds, summary, className }: { ds: Dataset; summary: MonthSummary; className?: string }) {
   const { t, f } = useI18n();
@@ -63,7 +63,7 @@ export function CalendarHeatmap({ ds, summary, className }: { ds: Dataset; summa
               )}
               style={{
                 background: rampColor(summary.daily[day - 1], max),
-                color: summary.daily[day - 1] > 0 ? rampInk(summary.daily[day - 1], max) : "#85817a",
+                color: summary.daily[day - 1] > 0 ? rampInk(summary.daily[day - 1], max) : INK.muted,
               }}
               aria-label={`${f.day(iso(day))}: ${f.money(summary.daily[day - 1])}`}
             >

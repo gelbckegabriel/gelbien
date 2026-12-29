@@ -4,7 +4,6 @@ import { buildDemoDataset } from "./demo";
 import { budgetStreak, expectedPace, extraPlan, limitsOf, moneyFlow, summarizeMonth, usualPlan } from "./finance";
 import { savingsPlan } from "./goals";
 import { cellToGoes, extraSources, goesDraft, goesOf, goesToCell, moneyUse, newLine, SAVED, AUTO, shareOut } from "./money-goes";
-import { localInsights } from "./insights";
 import { monthReview } from "./review";
 import type { Dataset, MoneyGoes, MoneyIn, Transaction } from "./types";
 
@@ -189,13 +188,6 @@ describe("a month partly paid by extra money", () => {
     // once it's over it counts as kept, as it would with the money given to it
     const streak = (moneyIn: MoneyIn[]) => budgetStreak(ds(moneyIn), month, "2027-01-10").kept;
     expect([streak([]), streak([december(150), december(880, [to("Vacation", 880)])]), streak([december(100), december(880, [to("Vacation", 880)])])]).toEqual([0, 1, 0]);
-  });
-
-  it("doesn't warn about a category it covered whole", () => {
-    const warned = (moneyIn: MoneyIn[]) => localInsights(ds(moneyIn), month, today).map((x) => x.id);
-    expect(warned([])).toContain("over-Leisure");
-    expect(warned([december(100)])).toContain("over-Leisure");
-    expect(warned([december(150)])).not.toContain("over-Leisure");
   });
 
   it("adds up in the review, saved or short", () => {

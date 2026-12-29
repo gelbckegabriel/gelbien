@@ -6,7 +6,7 @@
  */
 import { defaultSettings, guessKind, OTHER_COLOR, templateFor } from "./defaults";
 import type { BudgetLine, Category, Cycle, Dataset, ExpenseType, IncomeLine, Locale, Priority, SubStatus, Subscription, Transaction } from "./types";
-import { compare, normalize, pad, parseAmount, round2, serialToISO } from "./utils";
+import { compare, dateFromText, normalize, pad, parseAmount, round2, serialToISO, uid } from "./utils";
 
 export type SheetData = { sheet: string; data: unknown[][] };
 
@@ -21,14 +21,7 @@ function toISODate(v: unknown): string | null {
     return `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`;
   }
   if (typeof v === "number" && v > 20000 && v < 80000) return serialToISO(v);
-  if (typeof v === "string") {
-    const s = v.trim();
-    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-    const br = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); // dd/mm/yyyy
-    if (br) return `${br[3]}-${pad(Number(br[2]))}-${pad(Number(br[1]))}`;
-  }
-  return null;
+  return (typeof v === "string" && dateFromText(v)) || null;
 }
 
 /** A cell as text; a lone dash is an empty one */
@@ -148,7 +141,7 @@ function readTransactions(sheets: SheetData[], found: Catalog, stamp: string): {
     recurring: list.col("recorrente", "recurring"),
     notes: list.col("observacoes", "notes"),
   };
-  list.rows.forEach((row, i) => {
+  list.rows.forEach((row) => {
     const date = toISODate(row[c.date]);
     const amount = parseAmount(row[c.amount]);
     if (!date || !amount) {
@@ -161,7 +154,8 @@ function readTransactions(sheets: SheetData[], found: Catalog, stamp: string): {
     const payment = text(row[c.payment]);
     found.addPayment(payment);
     transactions.push({
-      id: `imp_${date.replace(/-/g, "")}_${String(i).padStart(4, "0")}`,
+      // not worked out from its row: another workbook would give the same id to something else
+      id: uid("imp"),
       date,
       category: category.name,
       subcategory,
@@ -232,7 +226,7 @@ function readSubscriptions(sheets: SheetData[], found: Catalog): Subscription[] 
     priority: list.col("prioridade", "priority"),
     notes: list.col("observacoes", "notes"),
   };
-  return list.rows.flatMap((row, i): Subscription[] => {
+  return list.rows.flatMap((row): Subscription[] => {
     const name = text(row[c.name]);
     const amount = parseAmount(row[c.amount]);
     if (!name || !amount) return [];
@@ -243,7 +237,7 @@ function readSubscriptions(sheets: SheetData[], found: Catalog): Subscription[] 
     const guessed = WORTHLESS.has(normalize(text(row[c.worth]))) ? "superfluous" : kind === "bill" ? "essential" : "important";
     return [
       {
-        id: `imp_sub_${i}`,
+        id: uid("imp_sub"),
         name,
         category: category ? found.category(category).name : "",
         amount: round2(amount),
@@ -287,7 +281,7 @@ export function importMoneySheet(sheets: SheetData[], locale: Locale, now = new 
   };
 }
 
-/** Merge imported data into an existing dataset (dedupes transactions by date+amount+description). */
+/** Merge imported data into an existing dataset (dedupes transactions by date+amount+description). A category that's there already keeps its spelling, and what comes in takes it. */
 export function mergeImport(existing: Omit<Dataset, "meta">, incoming: Omit<Dataset, "meta">): Omit<Dataset, "meta"> {
   const key = (t: Transaction) => `${t.date}|${t.amount.toFixed(2)}|${normalize(t.description)}|${normalize(t.merchant)}`;
   const seen = new Set(existing.transactions.map(key));
@@ -296,16 +290,21 @@ export function mergeImport(existing: Omit<Dataset, "meta">, incoming: Omit<Data
   for (const c of incoming.categories) {
     const found = categories.find((x) => normalize(x.name) === normalize(c.name));
     if (!found) categories.push({ ...c, order: categories.length });
-    else for (const s of c.subcategories) if (!found.subcategories.includes(s)) found.subcategories.push(s);
+    else for (const s of c.subcategories) if (!found.subcategories.some((x) => normalize(x) === normalize(s))) found.subcategories.push(s);
   }
+  const listed = new Map(categories.map((c) => [normalize(c.name), c]));
+  const filed = <T extends { category: string; subcategory: string }>(x: T): T => {
+    const cat = listed.get(normalize(x.category));
+    return cat ? { ...x, category: cat.name, subcategory: cat.subcategories.find((s) => normalize(s) === normalize(x.subcategory)) ?? x.subcategory } : x;
+  };
   const subNames = new Set(existing.subscriptions.map((s) => normalize(s.name)));
   return {
     ...existing,
     categories,
-    transactions: [...existing.transactions, ...incoming.transactions.filter((t) => !seen.has(key(t)))],
-    budgets: existing.budgets.length ? existing.budgets : incoming.budgets,
+    transactions: [...existing.transactions, ...incoming.transactions.filter((t) => !seen.has(key(t))).map(filed)],
+    budgets: existing.budgets.length ? existing.budgets : incoming.budgets.map((b) => ({ ...b, category: listed.get(normalize(b.category))?.name ?? b.category })),
     incomes: existing.incomes.length ? existing.incomes : incoming.incomes,
-    subscriptions: [...existing.subscriptions, ...incoming.subscriptions.filter((s) => !subNames.has(normalize(s.name)))],
+    subscriptions: [...existing.subscriptions, ...incoming.subscriptions.filter((s) => !subNames.has(normalize(s.name))).map(filed)],
     settings: {
       ...existing.settings,
       paymentMethods: [...new Set([...existing.settings.paymentMethods, ...incoming.settings.paymentMethods])],

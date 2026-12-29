@@ -5,7 +5,7 @@
  * What a category is given raises its limit in that month, only then: it's more to spend there, not overspending.
  */
 import type { MoneyGoes, MoneyIn } from "./types";
-import { addTo, compare, parseAmount, round2, sum, uid } from "./utils";
+import { addTo, amountText, compare, parseAmount, round2, sum, uid } from "./utils";
 
 export interface MoneyUse {
   /** by category */
@@ -127,7 +127,7 @@ export function goesDraft({ goes, amount }: Pick<MoneyIn, "goes" | "amount">): G
   const to = goes.filter((g) => g.category);
   if (!to.length) return { to: goes.length ? SAVED : AUTO, lines: [] };
   const all = Math.abs(sum(to, (g) => g.amount) - amount) < 0.005;
-  return { to: "categories", lines: to.map((g, i) => newLine(g.category, all && i === 0 ? "" : String(g.amount))) };
+  return { to: "categories", lines: to.map((g, i) => newLine(g.category, all && i === 0 ? "" : amountText(g.amount))) };
 }
 
 // ---------- in one cell of the sheet: "Leisure:100|saved:50" ----------

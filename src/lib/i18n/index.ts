@@ -47,12 +47,41 @@ export const usePrefs = create<PrefsState>()(
 
 export type TFn = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
+/** What dates go in the texts as. (Not `name`: that's what the user calls something, and theirs to write.) */
+const DATES = new Set(["month", "date", "day", "low", "from", "to", "was"]);
+const firstWord = (s: string) => /^\p{L}+/u.exec(s)?.[0] ?? "";
+
+/** The names of the months and the days, long and short, as they start a line */
+const dateNames = new Map<Locale, Set<string>>();
+function isDateName(locale: Locale, word: string): boolean {
+  let names = dateNames.get(locale);
+  if (!names) {
+    const all = (["long", "short"] as const).flatMap((width) => [
+      ...Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleDateString(LOCALES[locale].intl, { month: width })),
+      ...Array.from({ length: 7 }, (_, i) => new Date(2026, 1, 1 + i).toLocaleDateString(LOCALES[locale].intl, { weekday: width })),
+    ]);
+    names = new Set(all.map((s) => capitalize(firstWord(s))));
+    dateNames.set(locale, names);
+  }
+  return names.has(word);
+}
+
+/**
+ * A text of the app, with its blanks filled in. Months and days come from the formatters as they start a line ("Dezembro"),
+ * but Portuguese and French write them small inside a sentence: "Gasto em dezembro". French also runs "de" and "que"
+ * into the ones that start with a vowel: "Bilan d'avril".
+ */
 export function translate(locale: Locale, key: MessageKey, vars?: Record<string, string | number>) {
   const template = DICTS[locale][key] ?? en[key] ?? key;
   if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name: string) =>
-    vars[name] === undefined ? `{${name}}` : String(vars[name]),
-  );
+  return template.replace(/(\b(?:de|que) )?\{(\w+)\}/g, (_, before: string = "", name: string, at: number) => {
+    if (vars[name] === undefined) return `${before}{${name}}`;
+    const value = String(vars[name]);
+    const starts = !before && /(^|[.!?] )$/.test(template.slice(0, at));
+    if (locale === "en" || starts || !DATES.has(name) || !isDateName(locale, firstWord(value))) return before + value;
+    const small = value.charAt(0).toLocaleLowerCase() + value.slice(1);
+    return (locale === "fr" && /^[aeiou]/.test(small) ? before.replace(/e $/, "'") : before) + small;
+  });
 }
 
 const capitalize = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);

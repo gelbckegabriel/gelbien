@@ -2,6 +2,7 @@ import { limitsToKeep, replaces } from "../plan-months";
 import { inOrder } from "../reorder";
 import type { Dataset, Mutation } from "../types";
 import { byDate, newestFirst } from "../utils";
+import { hasCategories, hasPayments } from "./renames";
 
 interface WithId {
   id: string;
@@ -45,7 +46,7 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
       return { ...ds, transactions: ds.transactions.filter((t) => t.group !== m.group) };
     case "saveCategories": {
       const { categories, renames, subRenames = [] } = m;
-      if (!renames.length && !subRenames.length) return { ...ds, categories };
+      if ((!renames.length && !subRenames.length) || hasCategories(ds.categories, categories)) return { ...ds, categories };
       const rename = (name: string) => renames.find((r) => r.from === name)?.to ?? name;
       // a subcategory's rename goes by its category's name before this save
       const renameSub = (category: string, sub: string) => subRenames.find((r) => r.category === category && r.from === sub)?.to ?? sub;
@@ -73,7 +74,7 @@ export function applyMutationToDataset(ds: Dataset, m: Mutation): Dataset {
       return { ...ds, subscriptions: without(ds.subscriptions, m.id) };
     case "saveSettings": {
       const { settings, paymentRenames } = m;
-      if (!paymentRenames?.length) return { ...ds, settings };
+      if (!paymentRenames?.length || hasPayments(ds.settings, settings)) return { ...ds, settings };
       const renames = new Map(paymentRenames.map((r) => [r.from, r.to]));
       const renamed = <T extends { payment: string }>(x: T): T => {
         const payment = renames.get(x.payment);

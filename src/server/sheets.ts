@@ -1,15 +1,19 @@
 import "server-only";
+import { hasCategories, hasPayments } from "@/lib/data/renames";
 import { defaultCategories, defaultSettings } from "@/lib/defaults";
+import { cellToGoes, goesToCell } from "@/lib/money-goes";
 import { limitsToKeep, replaces } from "@/lib/plan-months";
 import { inOrder } from "@/lib/reorder";
 import { headerProblem, tabProblem, type LayoutProblem } from "@/lib/sheet-layout";
 import {
-  accountToRow, balanceToRow, budgetToRow, categoriesToRows, colLetter, columnOf, datasetFromRanges, datasetToRanges, goalToRow, incomeToRow, moneyInToRow, planToRow,
-  readRows, rowToBalance, rowToGoal, rowToMoneyIn, rowToPlan, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab, type Cell, type Row, type TabKey,
+  accountToRow, balanceToRow, budgetToRow, categoriesToRows, colLetter, columnOf, datasetFromRanges, datasetToRanges, goalToRow, incomeToRow, markOf, moneyInToRow, planToRow,
+  rowsToCategories, rowsToSettings, rowsWithoutDate, rowToBalance, rowToSubscription, rowToTransaction, settingsToRows, subscriptionToRow, TAB_KEYS, TABS, transactionToRow, wholeTab,
+  type Cell, type Row, type TabKey,
 } from "@/lib/sheet-schema";
 import type { BalanceSnapshot, Dataset, Locale, Mutation, Transaction } from "@/lib/types";
-import { byDate } from "@/lib/utils";
+import { byDate, uid } from "@/lib/utils";
 import { gfetch, GoogleApiError, googleErrorCode, type GoogleErrorCode } from "./google";
+import { whileMarked } from "./sheet-mark";
 
 /**
  * Everything the app does with the user's Google Drive: finding (or making) their spreadsheet, reading it,
@@ -116,27 +120,29 @@ async function readTabs<K extends TabKey>(token: string, id: string, tabs: reado
   return Object.fromEntries(tabs.map((tab, i) => [tab, values[i].slice(1)])) as Record<K, Row[]>;
 }
 
+/** `rows` over all of a tab's, `before`: with blanks over the ones left at the end, and every cell given, or the ones left out would keep what they had */
+function overTab(tab: TabKey, rows: Row[], before: Row[]) {
+  const length = Math.max(rows.length, before.length);
+  return { range: tabRange(tab, `A${FIRST_ROW}`), values: Array.from({ length }, (_, n) => TABS[tab].headers.map((_, i) => rows[n]?.[i] ?? "")) };
+}
+
 /**
- * Writes these tabs again from their first row, whatever was in them. All in one request, over the rows there
- * and with blanks over the ones left at the end. Never cleared first: when Google fails right after that, or the
- * connection does, everything in them would be gone.
+ * Writes these tabs again from their first row, whatever was in them. All in one request, over the rows there.
+ * Never cleared first: when Google fails right after that, or the connection does, everything in them would be gone.
  * `current`: their rows as they are, when they've been read already.
  */
 async function replaceTabs(token: string, id: string, data: Partial<Record<TabKey, Row[]>>, current?: Partial<Record<TabKey, Row[]>>) {
   const tabs = Object.keys(data) as TabKey[];
   const unread = tabs.filter((tab) => !current?.[tab]);
   const before = { ...current, ...(unread.length ? await readTabs(token, id, unread) : {}) };
-  await writeValues(
-    token,
-    id,
-    tabs.map((tab) => {
-      const rows = data[tab]!;
-      const length = Math.max(rows.length, before[tab]!.length);
-      // every cell is given, or the ones left out would keep what they had
-      return { range: tabRange(tab, `A${FIRST_ROW}`), values: Array.from({ length }, (_, n) => TABS[tab].headers.map((_, i) => rows[n]?.[i] ?? "")) };
-    }),
-  );
+  await writeValues(token, id, tabs.map((tab) => overTab(tab, data[tab]!, before[tab]!)));
 }
+
+/** Rows with some of their cells changed, by header, and the rest left as it is: also rows nothing here can read, which would be lost if they were written again from what was read */
+const withCells = <K extends TabKey>(tab: K, rows: Row[], change: Partial<Record<(typeof TABS)[K]["headers"][number], (cell: Cell, row: Row) => Cell>>): Row[] => {
+  const byColumn = new Map(Object.entries(change).map(([header, to]) => [columnOf(tab, header as (typeof TABS)[K]["headers"][number]), to as (cell: Cell, row: Row) => Cell]));
+  return rows.map((row) => row.map((cell, i) => byColumn.get(i)?.(cell, row) ?? cell));
+};
 
 /** The number Google knows a tab by, for the requests that don't take its name */
 async function sheetIdOf(token: string, id: string, tab: TabKey): Promise<number> {
@@ -160,10 +166,11 @@ async function readIds(token: string, id: string, tab: TabKey): Promise<string[]
   return ids.map(firstCell);
 }
 
-/** The row number of a record, or null when it isn't there */
-async function findRow(token: string, id: string, tab: TabKey, recordId: string): Promise<number | null> {
-  const index = (await readIds(token, id, tab)).indexOf(recordId);
-  return index === -1 ? null : index + FIRST_ROW;
+/** The row of each record. One that's there twice (see `once` in sheet-schema.ts) is on its first. */
+function rowsById(ids: string[]): Map<string, number> {
+  const rows = new Map<string, number>();
+  ids.forEach((recordId, i) => rows.has(recordId) || rows.set(recordId, i + FIRST_ROW));
+  return rows;
 }
 
 async function appendRows(token: string, id: string, tab: TabKey, rows: Row[]) {
@@ -179,16 +186,38 @@ async function deleteRows(token: string, id: string, tab: TabKey, rowNumbers: nu
   await changeSheet(token, id, fromTheBottom.map((n) => removeLines(sheetId, "ROWS", n - 1, n)));
 }
 
-/** Writes a record over its row, or at the end when it's new. */
-async function upsertRecord(token: string, id: string, tab: TabKey, row: Row) {
-  const n = await findRow(token, id, tab, firstCell(row));
-  if (n === null) return appendRows(token, id, tab, [row]);
-  await gfetch(token, `${SHEETS}/${id}/values/${encodeURIComponent(rowRange(tab, n))}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [row] }) });
+/** Writes a record over its row, or at the end when it's new. `there`: it's one that was there already */
+async function upsertRecord(token: string, id: string, tab: TabKey, row: Row, there = false) {
+  const find = async () => rowsById(await readIds(token, id, tab)).get(firstCell(row));
+  const add = () => appendRows(token, id, tab, [row]);
+  if (!there && (await find()) === undefined) return add();
+  await onItsOwn(token, id, async () => {
+    const n = await find();
+    if (n === undefined) return add();
+    await gfetch(token, `${SHEETS}/${id}/values/${encodeURIComponent(rowRange(tab, n))}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [row] }) });
+  });
 }
 
-async function deleteRecord(token: string, id: string, tab: TabKey, recordId: string) {
-  const n = await findRow(token, id, tab, recordId);
-  if (n !== null) await deleteRows(token, id, tab, [n]);
+/** The tabs records are deleted from one by one, and the column that tells two with the same id apart (markOf) */
+const MARKED_BY = { transactions: "createdAt", moneyIn: "createdAt", goals: "createdAt", plans: "createdAt", subscriptions: "name", accounts: "name" } as const;
+
+/**
+ * A record that's there twice goes from both rows, or it would come back. Another one that only has its id (see sharedIds)
+ * isn't it, and stays.
+ */
+async function deleteRecords<K extends keyof typeof MARKED_BY>(token: string, id: string, tab: K, recordIds: string[]) {
+  const column = colLetter((columnOf as (tab: TabKey, header: string) => number)(tab, MARKED_BY[tab]) + 1);
+  const [header, ids, marks] = await readValues(token, id, [headerRange(tab), tabRange(tab, "A2:A"), tabRange(tab, `${column}2:${column}`)]);
+  checkHeader(tab, header[0]);
+  const wanted = new Map<string, string | null>(recordIds.map((recordId) => [recordId, null]));
+  const rows = ids.flatMap((row, i) => {
+    const recordId = firstCell(row);
+    const mark = wanted.get(recordId);
+    if (mark === undefined) return [];
+    if (mark === null) wanted.set(recordId, firstCell(marks[i]));
+    return mark === null || mark === firstCell(marks[i]) ? [i + FIRST_ROW] : [];
+  });
+  await deleteRows(token, id, tab, rows);
 }
 
 // ---------------------------------------------------------------------------
@@ -279,6 +308,14 @@ export async function spreadsheetFor(token: string, locale: Locale, ownerName: s
 
 /** Spreadsheets this server instance has already brought up to date */
 const upToDate = new Set<string>();
+/** The number of the first tab of each, for the mark to go on (see sheet-mark.ts) */
+const firstTab = new Map<string, number>();
+
+/**
+ * Runs `work`, which writes over rows by their number or takes some out, while no other server changes the spreadsheet.
+ * What only adds rows at the end can do without: nothing moves them. Never one inside another: it would wait for itself.
+ */
+const onItsOwn = <T>(token: string, id: string, work: () => Promise<T>) => whileMarked(token, id, firstTab.get(id), work);
 
 /**
  * Runs `work` on a spreadsheet that has every tab it needs. Google not finding something in it (400) can mean it was
@@ -304,7 +341,8 @@ async function onSheet<T>(token: string, id: string, work: () => Promise<T>): Pr
  */
 async function ensureTabs(token: string, id: string): Promise<void> {
   if (upToDate.has(id)) return;
-  const meta = await gfetch<{ sheets: { properties: { title: string } }[] }>(token, `${SHEETS}/${id}?fields=sheets.properties.title`);
+  const meta = await gfetch<{ sheets: { properties: { title: string; sheetId: number } }[] }>(token, `${SHEETS}/${id}?fields=sheets.properties.title,sheets.properties.sheetId`);
+  if (meta.sheets[0]) firstTab.set(id, meta.sheets[0].properties.sheetId);
   const titles = new Set(meta.sheets.map((s) => s.properties.title));
   const isThere = (tab: TabKey) => titles.has(TABS[tab].title);
 
@@ -371,52 +409,59 @@ const appendTransactions = (token: string, id: string, txs: Transaction[], rowOf
  * answer got lost on the way back is sent again (see outbox.ts), and mustn't add everything twice.
  */
 async function addTransactions(token: string, id: string, txs: Transaction[]) {
-  const ids = await readIds(token, id, "transactions");
-  const rowOf = new Map(ids.map((txId, i) => [txId, i + FIRST_ROW]));
-  await overwriteTransactions(token, id, txs, rowOf);
-  await appendTransactions(token, id, txs, rowOf);
-}
-
-async function deleteTransactions(token: string, id: string, txIds: string[]) {
-  const wanted = new Set(txIds);
-  const ids = await readIds(token, id, "transactions");
-  await deleteRows(token, id, "transactions", ids.flatMap((txId, i) => (wanted.has(txId) ? [i + FIRST_ROW] : [])));
+  const find = async () => rowsById(await readIds(token, id, "transactions"));
+  const before = await find();
+  if (!txs.some((t) => before.has(t.id))) return appendTransactions(token, id, txs, before);
+  await onItsOwn(token, id, async () => {
+    const rowOf = await find();
+    await overwriteTransactions(token, id, txs, rowOf);
+    await appendTransactions(token, id, txs, rowOf);
+  });
 }
 
 /**
  * Rewrites the parts of split purchase `group`: updates parts that already have a row, deletes
- * the ones left out, appends the new ones. One read, then at most three writes.
+ * the ones left out, appends the new ones.
  */
 async function replaceGroup(token: string, id: string, group: string, txs: Transaction[]) {
   const groupColumn = colLetter(columnOf("transactions", "group") + 1);
-  const [header, ids, groups] = await readValues(token, id, [headerRange("transactions"), tabRange("transactions", "A2:A"), tabRange("transactions", `${groupColumn}2:${groupColumn}`)]);
-  checkHeader("transactions", header[0]);
-  const rows = ids.map((r, i) => ({ id: firstCell(r), n: i + FIRST_ROW, group: firstCell(groups[i]) }));
-  const rowOf = new Map(rows.map((r) => [r.id, r.n]));
   const kept = new Set(txs.map((t) => t.id));
+  const look = async () => {
+    const [header, ids, groups] = await readValues(token, id, [headerRange("transactions"), tabRange("transactions", "A2:A"), tabRange("transactions", `${groupColumn}2:${groupColumn}`)]);
+    checkHeader("transactions", header[0]);
+    const rows = ids.map((r, i) => ({ id: firstCell(r), n: i + FIRST_ROW, group: firstCell(groups[i]) }));
+    return { rowOf: rowsById(rows.map((r) => r.id)), leftOut: rows.filter((r) => r.group === group && !kept.has(r.id)).map((r) => r.n) };
+  };
 
-  // over their rows first, while the numbers still hold
-  await overwriteTransactions(token, id, txs, rowOf);
-  await deleteRows(token, id, "transactions", rows.filter((r) => r.group === group && !kept.has(r.id)).map((r) => r.n));
-  await appendTransactions(token, id, txs, rowOf);
+  const before = await look();
+  if (!before.leftOut.length && !txs.some((t) => before.rowOf.has(t.id))) return appendTransactions(token, id, txs, before.rowOf);
+  await onItsOwn(token, id, async () => {
+    const { rowOf, leftOut } = await look();
+    // over their rows first, while the numbers still hold
+    await overwriteTransactions(token, id, txs, rowOf);
+    await deleteRows(token, id, "transactions", leftOut);
+    await appendTransactions(token, id, txs, rowOf);
+  });
 }
 
 type Change<Op extends Mutation["op"]> = Extract<Mutation, { op: Op }>;
 
 async function saveSettings(token: string, id: string, { settings, paymentRenames }: Change<"saveSettings">) {
-  await replaceTabs(token, id, { settings: settingsToRows(settings) });
-  if (!paymentRenames?.length) return;
+  const saved = settingsToRows(settings);
+  if (!paymentRenames?.length) return replaceTabs(token, id, { settings: saved });
   // Expenses, recurring payments and commitments name their payment method: rewrite just that column, where a name changed.
-  const renames = new Map(paymentRenames.map((r) => [r.from, r.to]));
   const tabs = ["transactions", "subscriptions", "plans"] as const;
-  const current = await readTabs(token, id, tabs);
+  const current = await readTabs(token, id, ["settings", ...tabs]);
+  const done = hasPayments(rowsToSettings(current.settings, settings.locale), settings);
+  const renames = new Map(done ? [] : paymentRenames.map((r) => [r.from, r.to]));
   const columns = tabs.flatMap((tab) => {
     const column = columnOf(tab, "payment");
     const names = current[tab].map((r) => String(r[column] ?? ""));
     if (!names.some((name) => renames.has(name))) return [];
     return [{ range: tabRange(tab, `${colLetter(column + 1)}${FIRST_ROW}`), values: names.map((name) => [renames.get(name) ?? name]) }];
   });
-  await writeValues(token, id, columns);
+  // in one request: with the settings there and the names not yet, sending it again would find it done (see renames.ts)
+  await writeValues(token, id, [overTab("settings", saved, current.settings), ...columns]);
 }
 
 async function saveCategories(token: string, id: string, { categories, renames, subRenames = [] }: Change<"saveCategories">) {
@@ -424,23 +469,19 @@ async function saveCategories(token: string, id: string, { categories, renames, 
   let current: Partial<Record<TabKey, Row[]>> | undefined;
   if (renames.length || subRenames.length) {
     // Everything that names a category or subcategory follows.
-    const named = await readTabs(token, id, ["transactions", "budgets", "subscriptions", "plans", "moneyIn"]);
-    const rename = (name: Cell): Cell => renames.find((r) => r.from === String(name ?? ""))?.to ?? name;
-    // keyed by the category name before this save
-    const renameSub = (category: Cell, sub: Cell): string => subRenames.find((r) => r.category === String(category ?? "") && r.from === String(sub ?? ""))?.to ?? String(sub ?? "");
-    /** The rows with both names brought up to date, the other cells as they are */
-    const renameIn = (tab: "subscriptions" | "plans") => {
-      const [category, subcategory] = [columnOf(tab, "category"), columnOf(tab, "subcategory")];
-      return named[tab].map((r) => r.map((cell, i) => (i === category ? rename(cell) : i === subcategory ? renameSub(r[category], cell) : cell)));
-    };
-    updates.transactions = readRows(named.transactions, rowToTransaction).map((t) =>
-      transactionToRow({ ...t, category: String(rename(t.category)), subcategory: renameSub(t.category, t.subcategory) }),
-    );
-    updates.budgets = named.budgets.map(([month, category, amount]) => [month, rename(category), amount]);
-    updates.subscriptions = renameIn("subscriptions");
-    updates.plans = renameIn("plans");
-    updates.moneyIn = readRows(named.moneyIn, rowToMoneyIn).map((m) => moneyInToRow({ ...m, goes: m.goes.map((g) => ({ ...g, category: String(rename(g.category)) })) }));
+    const named = await readTabs(token, id, ["categories", "subcategories", "transactions", "budgets", "subscriptions", "plans", "moneyIn"]);
     current = named;
+    const text = (cell: Cell) => String(cell ?? "").trim();
+    const rename = (name: Cell): Cell => renames.find((r) => r.from === text(name))?.to ?? name;
+    // keyed by the category name before this save
+    const renameSub = (category: Cell, sub: Cell): Cell => subRenames.find((r) => r.category === text(category) && r.from === text(sub))?.to ?? sub;
+    if (!hasCategories(rowsToCategories(named.categories, named.subcategories), categories)) {
+      for (const tab of ["transactions", "subscriptions", "plans"] as const) {
+        updates[tab] = withCells(tab, named[tab], { category: rename, subcategory: (cell, row) => renameSub(row[columnOf(tab, "category")], cell) });
+      }
+      updates.budgets = withCells("budgets", named.budgets, { category: rename });
+      updates.moneyIn = withCells("moneyIn", named.moneyIn, { goes: (cell) => goesToCell(cellToGoes(text(cell)).map((g) => ({ ...g, category: String(rename(g.category)) }))) });
+    }
   }
   await replaceTabs(token, id, updates, current);
 }
@@ -462,10 +503,18 @@ async function deleteAccount(token: string, id: string, accountId: string) {
   const current = await readTabs(token, id, ["balances", "goals", "plans"]);
   await replaceTabs(token, id, {
     balances: current.balances.filter((r) => firstCell(r) !== accountId),
-    goals: readRows(current.goals, rowToGoal).map((g) => goalToRow({ ...g, accountIds: g.accountIds.filter((a) => a !== accountId) })),
-    plans: readRows(current.plans, rowToPlan).map((p) => planToRow(p.accountId === accountId ? { ...p, accountId: "" } : p)),
+    goals: withCells("goals", current.goals, { accountIds: (cell) => String(cell ?? "").split("|").filter((a) => a.trim() !== accountId).join("|") }),
+    plans: withCells("plans", current.plans, { account: (cell) => (String(cell ?? "").trim() === accountId ? "" : cell) }),
   }, current);
-  await deleteRecord(token, id, "accounts", accountId);
+  await deleteRecords(token, id, "accounts", [accountId]);
+}
+
+/** Everything there is, for something else (an import, a backup). Rows whose date can't be read stay after the new ones: the user has been told to put them right, not that they'd go. */
+async function replaceAll(token: string, id: string, data: Change<"replaceAll">["data"]) {
+  const current = await readTabs(token, id, TAB_KEYS);
+  const rows = datasetToRanges(data);
+  for (const tab of ["transactions", "moneyIn"] as const) rows[tab].push(...rowsWithoutDate(tab, current[tab]).map((n) => current[tab][n - FIRST_ROW]));
+  await replaceTabs(token, id, rows, current);
 }
 
 /**
@@ -483,16 +532,36 @@ async function saveBalances(token: string, id: string, balances: BalanceSnapshot
   const key = (b: BalanceSnapshot) => `${b.accountId}|${b.date}`;
   const incoming = new Set(balances.map(key));
   const current = await readTabs(token, id, ["balances"]);
-  const kept = readRows(current.balances, rowToBalance).filter((b) => !incoming.has(key(b)));
-  await replaceTabs(token, id, { balances: [...kept, ...balances].sort(byDate).map(balanceToRow) }, current);
+  const read = current.balances.map((row) => ({ row, b: rowToBalance(row) }));
+  const kept = read.flatMap(({ b }) => (b && !incoming.has(key(b)) ? [b] : []));
+  // one that can't be read (its date typed wrong, say) stays there to be put right, after the others
+  const unread = read.flatMap(({ row, b }) => (!b && firstCell(row) ? [row] : []));
+  await replaceTabs(token, id, { balances: [...[...kept, ...balances].sort(byDate).map(balanceToRow), ...unread] }, current);
 }
 
 // ---------------------------------------------------------------------------
 // What the API routes use
 // ---------------------------------------------------------------------------
 
-/** The whole dataset, plus `warning` when it can be read but the user has to do something about the sheet. */
-export async function readDataset(token: string, id: string, locale: Locale): Promise<{ data: Omit<Dataset, "meta">; warning?: GoogleErrorCode }> {
+/**
+ * Two imports used to give their first expenses the same ids, and their recurring payments: changing one of those would
+ * change (or delete) the other. From the second on, each gets an id of its own: these are the cells to write.
+ */
+function sharedIds(tab: "transactions" | "subscriptions", rows: Row[]): { range: string; values: Row[] }[] {
+  const marks = new Map<string, string>();
+  return rows.flatMap((row, i) => {
+    const record = tab === "transactions" ? rowToTransaction(row) : rowToSubscription(row);
+    if (!record) return [];
+    const mark = markOf(record);
+    const first = marks.get(record.id);
+    if (first === undefined) marks.set(record.id, mark);
+    // the same mark: it's the same one, there twice
+    return first === undefined || first === mark ? [] : [{ range: tabRange(tab, `A${i + FIRST_ROW}`), values: [[uid(tab === "transactions" ? "imp" : "imp_sub")]] }];
+  });
+}
+
+/** The whole dataset, plus `warning` or `problem` when it can be read but the user has to do something about the sheet. */
+export async function readDataset(token: string, id: string, locale: Locale): Promise<{ data: Omit<Dataset, "meta">; warning?: GoogleErrorCode; problem?: LayoutProblem }> {
   const readAll = () => readTabs(token, id, TAB_KEYS);
   let warning: GoogleErrorCode | undefined;
   const read = onSheet(token, id, readAll).catch(async (err) => {
@@ -504,68 +573,122 @@ export async function readDataset(token: string, id: string, locale: Locale): Pr
   });
   // A sheet in the trash still opens, until Google deletes it for good 30 days later: say so while it can be saved.
   // (Not being able to tell isn't worth failing for.)
-  const [rows, trashed] = await Promise.all([read, isTrashed(token, id).catch(() => false)]);
+  const [asRead, trashed] = await Promise.all([read, isTrashed(token, id).catch(() => false)]);
+  let rows = asRead;
   if (trashed) {
     // unless there's another one by now (started over on another device): that's the one to use
     if (await findSpreadsheet(token)) throw new GoogleApiError(404, "The spreadsheet is in the trash", "inTrash");
     warning = "trashed";
   }
-  return { data: datasetFromRanges(rows, locale), warning };
+  const shared = (all: typeof rows) => [...sharedIds("transactions", all.transactions), ...sharedIds("subscriptions", all.subscriptions)];
+  if (!warning && shared(rows).length) {
+    // read again in turn, so no row moves before its id is written. (Not being able to isn't worth failing for: they stay as they were.)
+    rows = await inTurn(id, () =>
+      onItsOwn(token, id, async () => {
+        await writeValues(token, id, shared(await readAll()));
+        return readAll();
+      }),
+    ).catch(() => asRead);
+  }
+  return { data: datasetFromRanges(rows, locale), warning, problem: undatedRows(rows) };
+}
+
+/** What to put right for the expenses and the money in whose date can't be made out */
+function undatedRows(rows: Record<TabKey, Row[]>): LayoutProblem | undefined {
+  for (const tab of ["transactions", "moneyIn"] as const) {
+    const lines = rowsWithoutDate(tab, rows[tab]);
+    if (lines.length) return { kind: "dates", tab: TABS[tab].title, rows: `${lines.slice(0, 5).join(", ")}${lines.length > 5 ? "…" : ""}` };
+  }
+}
+
+/** The changes going on, by spreadsheet */
+const turns = new Map<string, Promise<unknown>>();
+/** Longer than a change takes, whatever Google does (PATIENCE_MS in google.ts): past it, whatever it's waiting for isn't coming back */
+const LONGEST_TURN_MS = 45_000;
+
+/**
+ * Changes to a spreadsheet go one at a time. Each one finds its rows by their number and then writes to them: with another
+ * device's deletion in between, they'd have moved, and it would write over someone else's row. A save sent again while its first
+ * try is still going would add everything twice. (That's within this server. Between several, see `onItsOwn`; what a save sent
+ * twice at once can still leave there is read once, see `once` in sheet-schema.ts.)
+ */
+async function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(id);
+  const mine = (async () => {
+    if (before) await atMost(before, LONGEST_TURN_MS);
+    return work();
+  })();
+  const over = mine.catch(() => undefined);
+  turns.set(id, over);
+  try {
+    return await mine;
+  } finally {
+    // the last one in line: nobody waits for it
+    if (turns.get(id) === over) turns.delete(id);
+  }
+}
+
+/** Waits for `p`, but no longer than this */
+function atMost(p: Promise<unknown>, ms: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() => clearTimeout(timer));
 }
 
 /**
  * Writes one change to the sheet. It can arrive twice (see outbox.ts), so doing it again has to change nothing.
  * What each one does is the same as in the app: see applyMutationToDataset (reducer.ts).
  */
-export const applyMutation = (token: string, id: string, m: Mutation): Promise<void> => onSheet(token, id, () => write(token, id, m));
+export const applyMutation = (token: string, id: string, m: Mutation): Promise<void> => inTurn(id, () => onSheet(token, id, () => write(token, id, m)));
 
 async function write(token: string, id: string, m: Mutation): Promise<void> {
+  const onIts = (work: () => Promise<void>) => onItsOwn(token, id, work);
   switch (m.op) {
     case "addTransaction":
     case "updateTransaction":
-      return upsertRecord(token, id, "transactions", transactionToRow(m.tx));
+      return upsertRecord(token, id, "transactions", transactionToRow(m.tx), m.op === "updateTransaction");
     case "deleteTransaction":
-      return deleteRecord(token, id, "transactions", m.id);
+      return onIts(() => deleteRecords(token, id, "transactions", [m.id]));
     case "addTransactions":
       return addTransactions(token, id, m.txs);
     case "deleteTransactions":
-      return deleteTransactions(token, id, m.ids);
+      return onIts(() => deleteRecords(token, id, "transactions", m.ids));
     case "saveTransactionGroup":
       return replaceGroup(token, id, m.group, m.txs);
     case "deleteTransactionGroup":
       return replaceGroup(token, id, m.group, []);
     case "saveCategories":
-      return saveCategories(token, id, m);
+      // only the names in other tabs are found by their rows
+      return m.renames.length || m.subRenames?.length ? onIts(() => saveCategories(token, id, m)) : saveCategories(token, id, m);
     case "saveBudget":
-      return saveBudget(token, id, m);
+      return onIts(() => saveBudget(token, id, m));
     case "upsertSubscription":
       return upsertRecord(token, id, "subscriptions", subscriptionToRow(m.sub));
     case "deleteSubscription":
-      return deleteRecord(token, id, "subscriptions", m.id);
+      return onIts(() => deleteRecords(token, id, "subscriptions", [m.id]));
     case "saveSettings":
-      return saveSettings(token, id, m);
+      return m.paymentRenames?.length ? onIts(() => saveSettings(token, id, m)) : saveSettings(token, id, m);
     case "upsertAccount":
       return upsertRecord(token, id, "accounts", accountToRow(m.account));
     case "deleteAccount":
-      return deleteAccount(token, id, m.id);
+      return onIts(() => deleteAccount(token, id, m.id));
     case "orderAccounts":
-      return orderAccounts(token, id, m.ids);
+      return onIts(() => orderAccounts(token, id, m.ids));
     case "saveBalances":
-      return saveBalances(token, id, m.balances);
+      return onIts(() => saveBalances(token, id, m.balances));
     case "upsertGoal":
       return upsertRecord(token, id, "goals", goalToRow(m.goal));
     case "deleteGoal":
-      return deleteRecord(token, id, "goals", m.id);
+      return onIts(() => deleteRecords(token, id, "goals", [m.id]));
     case "upsertPlan":
       return upsertRecord(token, id, "plans", planToRow(m.plan));
     case "deletePlan":
-      return deleteRecord(token, id, "plans", m.id);
+      return onIts(() => deleteRecords(token, id, "plans", [m.id]));
     case "upsertMoneyIn":
       return upsertRecord(token, id, "moneyIn", moneyInToRow(m.entry));
     case "deleteMoneyIn":
-      return deleteRecord(token, id, "moneyIn", m.id);
+      return onIts(() => deleteRecords(token, id, "moneyIn", [m.id]));
     case "replaceAll":
-      return replaceTabs(token, id, datasetToRanges(m.data));
+      return onIts(() => replaceAll(token, id, m.data));
     default: {
       // doesn't compile when a mutation is missing above
       const never: never = m;

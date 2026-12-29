@@ -10,6 +10,7 @@ import type { Dataset, Mutation } from "../types";
 import { uid } from "../utils";
 import { applyMutationToDataset } from "./reducer";
 import { ApiError } from "./api-error";
+import { upgradeDataset } from "./upgrade";
 
 export const OUTBOX_KEY = "gelbien.outbox";
 
@@ -185,8 +186,11 @@ export function createOutbox({ storage, send, alone, onHeld, onSent, onRefused }
     return sent;
   }
 
-  /** `ds` with what's still waiting on top: what the user sees never goes back to before their change. */
-  const over = (ds: Dataset, user: string) => pending(user).reduce((d, h) => h.ms.reduce(applyMutationToDataset, d), ds);
+  /**
+   * `ds` with what's still waiting on top: what the user sees never goes back to before their change. One can have waited
+   * since before an update of the app: brought up to date as it goes in, or the first thing to read a newer field crashes.
+   */
+  const over = (ds: Dataset, user: string) => pending(user).reduce((d, h) => h.ms.reduce((before, m) => upgradeDataset(applyMutationToDataset(before, m)), d), ds);
 
   /** The sheet, as it will be. Read again when a change was confirmed meanwhile: the copy may be from before it. */
   async function load(user: string, readSheet: () => Promise<Dataset>): Promise<Dataset> {

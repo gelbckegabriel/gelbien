@@ -11,7 +11,7 @@ import { knownMerchants } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { CYCLES, type Cycle, type Dataset, type Priority, type SubKind, type SubStatus, type Subscription } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
-import { addDays, cn, daysBetween, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
+import { addDays, amountText, cn, daysBetween, parseAmount, round2, sum, todayISO, uid } from "@/lib/utils";
 import { AmountField } from "./entry/amount";
 import { DateField, DayField, SelectField, TextField } from "./entry/cells";
 import { SubcategoryChips } from "./entry/chips";
@@ -78,7 +78,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
       },
   );
   const merchants = useMemo(() => knownMerchants(ds.transactions).slice(0, 200), [ds.transactions]);
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
+  const [amount, setAmount] = useState(editing ? amountText(editing.amount) : "");
   const [noting, setNoting] = useState(false);
   // what's missing is only said once it was tried to be saved
   const [tried, setTried] = useState(false);
@@ -242,7 +242,7 @@ function SubscriptionForm({ ds, open, editing, onClose }: { ds: Dataset; open: b
                       {" "}
                       <span className="text-ink-2">{t("rec.average", { n: past.length, amount: f.money(average) })}</span>{" "}
                       {average !== value && (
-                        <button type="button" onClick={() => setAmount(String(average))} className="rounded-md font-medium text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
+                        <button type="button" onClick={() => setAmount(amountText(average))} className="rounded-md font-medium text-gold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-gold/60">
                           {t("rec.useAverage")}
                         </button>
                       )}

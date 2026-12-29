@@ -11,7 +11,9 @@ export type LayoutProblem =
   | { kind: "renamed"; tab: string; now: string }
   | { kind: "missing"; tab: string }
   | { kind: "columns"; tab: string; column: string }
-  | { kind: "header"; tab: string };
+  | { kind: "header"; tab: string }
+  /** `rows`: their numbers, "57, 60". The rest of the sheet can be used. */
+  | { kind: "dates"; tab: string; rows: string };
 
 const text = (row: Row): string[] => row.map((cell) => String(cell ?? "").trim().toLowerCase());
 const headersOf = (tab: TabKey): string[] => text([...TABS[tab].headers]);

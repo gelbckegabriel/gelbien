@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ExternalLink, LogOut, RefreshCw, Trash2, UserRound } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { forgetKeys } from "@/lib/ai/config";
 import { ask } from "@/lib/ask";
 import { errorReason } from "@/lib/data/errors";
 import { useLatestDataset, useLatestError, useMode } from "@/lib/data/hooks";
@@ -17,7 +18,7 @@ import { Card } from "../ui/card";
 import { codeOf, Fixes, hasFix } from "./sheet-trouble";
 import { GuardedLink } from "./unsaved";
 
-/** Forget what this browser keeps from the sheet: the cached data, AI insights and chats. The sheet itself is untouched. */
+/** Forget what this browser keeps from the sheet: the cached data and chats (and AI insights, from when there were any). The sheet itself is untouched. */
 export function clearCachedData() {
   try {
     for (const k of Object.keys(localStorage)) {
@@ -28,7 +29,17 @@ export function clearCachedData() {
   }
 }
 
-/** Sign out and forget this browser's copy — works even when the data or the server can't be reached. Asks first if that loses changes. */
+/** What was typed here that isn't in the sheet, and isn't for whoever comes next: the AI's keys, the last loan tried, how the last expense was paid */
+function forgetWhatWasTyped() {
+  forgetKeys();
+  try {
+    for (const k of ["gelbien.loanCalc", "gelbien.lastPayment"]) localStorage.removeItem(k);
+  } catch {
+    /* storage blocked: nothing kept either */
+  }
+}
+
+/** Sign out and forget this browser's copy and what was typed in it — works even when the data or the server can't be reached. Asks first if that loses changes. */
 export function useSignOut() {
   const { mode, session } = useMode();
   const { t } = useI18n();
@@ -47,6 +58,7 @@ export function useSignOut() {
     if (user) outbox.forget(user);
     setDemo(false);
     clearCachedData();
+    forgetWhatWasTyped();
     qc.clear();
     router.replace("/login");
   };

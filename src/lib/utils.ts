@@ -86,6 +86,25 @@ export function isValidISODate(s: string): boolean {
   return ISO_DATE.test(s) && !Number.isNaN(Date.parse(s));
 }
 
+/**
+ * A day written by hand, as in a spreadsheet: "2026-12-31", "31/12/2026", "31.12.2026". The day comes first, unless it can't
+ * ("12/31/2026"). "" when it isn't a day there is.
+ */
+export function dateFromText(text: string): string {
+  const s = text.trim();
+  const [, y, m, d] = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/.exec(s) ?? [];
+  const [, a, b, year] = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s) ?? [];
+  const [month, day] = y ? [Number(m), Number(d)] : Number(b) > 12 ? [Number(a), Number(b)] : [Number(b), Number(a)];
+  const inMonth = `${y ?? year}-${pad(month)}`;
+  return ISO_MONTH.test(inMonth) && day >= 1 && day <= daysInMonth(inMonth) ? `${inMonth}-${pad(day)}` : "";
+}
+
+/** The day of a timestamp where the user is: saved in UTC, an evening in Calgary is already tomorrow. "" without one. */
+export function localDay(stamp: string): string {
+  const at = stamp.length > 10 ? new Date(stamp) : null;
+  return at && !Number.isNaN(at.getTime()) ? todayISO(at) : dateFromText(stamp);
+}
+
 /** Excel / Google Sheets serial date → YYYY-MM-DD (epoch 1899-12-30). */
 export function serialToISO(serial: number): string {
   const ms = Math.round((serial - 25569) * 86400 * 1000);
@@ -95,26 +114,33 @@ export function serialToISO(serial: number): string {
 
 // ---------- numbers ----------
 
-/** Parse numbers typed by humans: "12,50", "$1,234.50", "1.234,50", 12 */
+/** One to three digits, then groups of three behind the same sign: "1.500", "1,234,567" */
+const THOUSANDS = /^-?[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$/;
+
+/**
+ * An amount of money typed by a person: "12,50", "$1,234.50", "1.234,50", 12. Money has two decimals at most, so three
+ * digits after a sign are thousands, whichever it is: "1.500" is fifteen hundred. (A rate isn't money: see parseRate.)
+ */
 export function parseAmount(v: unknown): number {
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
   if (typeof v !== "string") return 0;
   let s = v.trim().replace(/[^\d,.\-]/g, "");
-  if (!s) return 0;
-  const lastComma = s.lastIndexOf(",");
-  const lastDot = s.lastIndexOf(".");
-  if (lastComma > -1 && lastDot > -1) {
-    // whichever separator comes last is the decimal separator
-    if (lastComma > lastDot) s = s.replace(/\./g, "").replace(",", ".");
-    else s = s.replace(/,/g, "");
-  } else if (lastComma > -1) {
-    // "12,50" → decimal comma; "1,234" (3 digits after) → thousands
-    const decimals = s.length - lastComma - 1;
-    s = decimals === 3 && s.indexOf(",") === lastComma ? s.replace(",", "") : s.replace(/,/g, ".");
-  }
+  const comma = s.lastIndexOf(",");
+  const dot = s.lastIndexOf(".");
+  // with both, the last one is the decimal separator
+  if (comma > -1 && dot > -1) s = comma > dot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else s = THOUSANDS.test(s) ? s.replace(/[.,]/g, "") : s.replace(/,/g, ".");
   const n = Number.parseFloat(s);
   return Number.isFinite(n) ? n : 0;
 }
+
+/** A rate or a percentage typed by a person: its sign is always the decimal one, "4,125" is a little over four */
+export function parseRate(v: unknown): number {
+  return typeof v === "string" ? Number.parseFloat(v.replace(/[^\d,.\-]/g, "").replace(/,/g, ".")) || 0 : parseAmount(v);
+}
+
+/** An amount as a field is filled in with it. To the cent: a third decimal (from a sheet edited by hand) would be read back as thousands. */
+export const amountText = (n: number): string => String(round2(n));
 
 /** To the cent */
 export function round2(n: number): number {

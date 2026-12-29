@@ -4,8 +4,10 @@ import { AnimatePresence, motion, useDragControls, usePresence, useReducedMotion
 import { Dialog } from "radix-ui";
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { EASE_OUT, coverRadius, painted, tapOrigin } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/use-media";
+import { useStillPage } from "@/lib/use-still-page";
 import { cn } from "@/lib/utils";
 
 interface SheetProps {
@@ -46,10 +48,12 @@ export function Sheet(props: SheetProps) {
 const FALL_MS = 340;
 
 function SheetLayer({ onOpenChange, title, header, description, children, footer, className, wide }: SheetProps) {
+  const { t } = useI18n();
   const mobile = useMediaQuery("(max-width: 639px)");
   const reduce = useReducedMotion();
   const drag = useDragControls();
   const [present, safeToRemove] = usePresence();
+  useStillPage(present);
   // set when it's swiped away: then it falls from where the finger left it (the ref for the closing
   // animation, worked out as it starts; the state for what renders)
   const swiped = useRef(false);
@@ -133,7 +137,7 @@ function SheetLayer({ onOpenChange, title, header, description, children, footer
   const closeButton = (
     <Dialog.Close
       className={cn("relative z-10 rounded-lg text-ink-3 transition hover:bg-white/5 hover:text-ink", mobile ? "-ml-1 grid h-10 w-10 place-items-center rounded-xl text-ink-2" : "-mr-1 p-1.5")}
-      aria-label="Close"
+      aria-label={t("common.close")}
     >
       {mobile ? <ChevronLeft className="h-6 w-6" /> : <X className="h-5 w-5" />}
     </Dialog.Close>

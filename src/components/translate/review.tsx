@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { friendlyAiError, translateCategoryNames } from "@/lib/ai/client";
+import { translateCategoryNames } from "@/lib/ai/client";
 import { useActiveAi } from "@/lib/ai/config";
+import { aiErrorReason } from "@/lib/ai/errors";
 import { useDataset, useLatestDataset, useMutate, useSaving } from "@/lib/data/hooks";
 import { paymentLook, writtenIn } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
@@ -117,7 +118,7 @@ function useReview(ds: Dataset, open: boolean, close: () => void): Review {
       setAi({ status: "idle", filled: withAi(rowsNow.current, answer).filter((r) => r.by === "ai" && !r.edited && isAsked(r)).length });
     } catch (err) {
       if (late) setAi({ status: "failed", error: t("cfg.tr.aiSlow"), filled: 0 });
-      else if (!stop.signal.aborted) setAi({ status: "failed", error: friendlyAiError(err), filled: 0 });
+      else if (!stop.signal.aborted) setAi({ status: "failed", error: aiErrorReason(err, t), filled: 0 });
     } finally {
       window.clearTimeout(limit);
     }

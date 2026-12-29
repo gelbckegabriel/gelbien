@@ -104,13 +104,15 @@ export function limitChanges(ds: Dataset, month: string, recent: MonthSummary[],
   const [s] = recent;
   if (!s || s.budgetTotal <= 0) return [];
   const now = effectiveBudget(ds.budgets, month).lines;
+  const hidden = new Set(ds.categories.filter((c) => c.archived).map((c) => c.name));
   return s.byCategory
     .flatMap((c): LimitChange[] => {
       const from = now[c.name] ?? 0;
       const own = usualIn(s, c.name);
       const average = averageOf(recent, c.name)!;
       const change = (to: number, why: LimitChange["why"], months = 0): LimitChange[] => [{ category: c.name, color: c.color, icon: c.icon, from, to, average, why, months }];
-      if (from <= 0) return own >= 50 && average >= 20 ? change(roundUp(average), "none") : [];
+      // one that was hidden isn't asked back into the plan
+      if (from <= 0) return !hidden.has(c.name) && own >= 50 && average >= 20 ? change(roundUp(average), "none") : [];
       const over = recent.filter((r) => usualIn(r, c.name) > from).length;
       const more = roundUp(average);
       if (over >= 2 && own > from && more > from) return change(more, "over", over);

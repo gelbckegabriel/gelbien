@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newPart } from "@/lib/split";
 import type { Dataset, Subscription, Transaction } from "@/lib/types";
-import { expensesOf, typeOf, usualPriority } from "./expense-form";
+import { expensesOf, fromHistory, initialForm, lastTimeAt, typeOf, usualPriority } from "./expense-form";
 
 const tx = (p: Partial<Transaction>): Transaction =>
   ({ id: "x", date: "2026-12-01", amount: 10, category: "", subcategory: "", description: "", merchant: "", payment: "Credit", type: "variable", priority: "important", group: "", prices: [], ...p }) as Transaction;
@@ -67,5 +67,38 @@ describe("a fixed cost, without asking", () => {
   it("goes with the purchase, for its refund", () => {
     const [refund] = expensesOf(tx({ amount: -1650 }), null, { before: [], bills: [], refundOf: tx({ type: "fixed" }) });
     expect(refund.type).toBe("fixed");
+  });
+});
+
+describe("what a shop's history fills in", () => {
+  const listed = (name: string, subcategories: string[], archived = false) => ({ name, subcategories, archived, color: "", icon: "", order: 0 });
+  const ds = (categories: ReturnType<typeof listed>[], paymentMethods = ["Credit", "Debit"]) =>
+    ({
+      categories,
+      settings: { paymentMethods },
+      transactions: [
+        tx({ category: "Groceries", subcategory: "Supermarket", merchant: "Costco", payment: "Debit", date: "2026-11-20" }),
+        tx({ category: "Home", subcategory: "Cleaning", merchant: "Costco", payment: "Credit", date: "2026-10-02" }),
+      ],
+    }) as unknown as Dataset;
+  const filled = (from: Dataset) => fromHistory(from, "costco", initialForm(from, null), new Set(), false);
+  const home = listed("Home", ["Cleaning"]);
+
+  it("is all of the last time there, while it can still be picked", () => {
+    expect(filled(ds([listed("Groceries", ["Supermarket"]), home]))).toMatchObject({ merchant: "Costco", patch: { category: "Groceries", subcategory: "Supermarket", payment: "Debit" } });
+  });
+
+  it("never brings back a subcategory or a payment method that was deleted", () => {
+    const from = ds([listed("Groceries", ["Bakery"]), home], ["Credit"]);
+    expect(filled(from)).toMatchObject({ patch: { category: "Groceries", subcategory: "" } });
+    expect(filled(from)!.patch.payment).toBeUndefined();
+    // nor when the category is picked by hand first
+    expect(lastTimeAt(from, "Costco", "Groceries")).toMatchObject({ subcategory: "", payment: "" });
+  });
+
+  it("goes back to the time before when the category was hidden, or is only about the shop when there's none", () => {
+    expect(filled(ds([listed("Groceries", ["Supermarket"], true), home]))).toMatchObject({ patch: { category: "Home", subcategory: "Cleaning" } });
+    const none = filled(ds([listed("Groceries", ["Supermarket"], true)]))!;
+    expect([none.patch.category, none.patch.payment]).toEqual([undefined, "Debit"]);
   });
 });

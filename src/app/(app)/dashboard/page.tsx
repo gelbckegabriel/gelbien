@@ -104,6 +104,8 @@ function Dashboard() {
           the cards beside it stretch to that height and their charts grow to fill it — no gaps. */}
       <Stagger data-by-month className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-12">
+      {/* the page starts with what needs doing, not with a title: this one is for screen readers */}
+      <h1 className="sr-only">{t("nav.dashboard")}</h1>
           <Hero s={s} sources={sources} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatTile

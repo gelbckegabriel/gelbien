@@ -7,16 +7,12 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { summarizeMonth } from "../finance";
 import type { Dataset, Locale } from "../types";
 import { todayISO } from "../utils";
 import type { AiSettings } from "./config";
 import { buildFinanceContext, LANGUAGE_NAME } from "./context";
-
-export interface ChatTurn {
-  role: "user" | "assistant";
-  content: string;
-}
+import { AiError } from "./errors";
+import type { ChatTurn } from "./turns";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
@@ -43,16 +39,8 @@ async function gemini(ai: AiSettings) {
 
 type Effort = "low" | "medium" | "high";
 
-/** Per-model request extras: effort where supported, server-side refusal fallback on Opus 5. */
-function claudeExtras(model: string, effort: Effort) {
-  const supportsEffort = model !== "claude-haiku-4-5";
-  const extras: { betas?: string[]; fallbacks?: "default" } = {};
-  if (model === "claude-opus-5") {
-    extras.betas = [FALLBACK_BETA];
-    extras.fallbacks = "default";
-  }
-  return { extras, effort: supportsEffort ? effort : undefined };
-}
+/** When the model declines, another one answers in the same request (a purchase at a pharmacy can look like something else). Haiku has none to fall back on. */
+const fallback = (model: string): { betas?: string[]; fallbacks?: "default" } => (model.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" });
 
 interface JsonRequest<T> {
   schema: z.ZodType<T>;
@@ -64,32 +52,37 @@ interface JsonRequest<T> {
   /** the snapshot of the user's finances, after `system`: kept in the provider's cache between requests */
   context?: string;
   effort: Effort;
-  /** the error when the model won't */
-  refused?: string;
+  /** what it is to say when the model won't */
+  refused?: AiError["why"];
   /** stops asking */
   signal?: AbortSignal;
 }
 
 /** Asks for an answer in the shape of `schema`, from whichever provider the user has. */
-async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, context, effort: wanted, refused = "the model declined this request", signal }: JsonRequest<T>): Promise<T> {
+async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, context, effort, refused = "refused", signal }: JsonRequest<T>): Promise<T> {
   if (ai.provider === "anthropic") {
     const client = await anthropic(ai);
     const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
-    const { extras, effort } = claudeExtras(ai.model, wanted);
-    const res = await client.beta.messages.parse(
+    const format = betaZodOutputFormat(schema);
+    const res = await client.beta.messages.create(
       {
         model: ai.model,
         max_tokens: 16000,
         ...(system ? { system: context ? cachedSystem(system, context) : system } : {}),
         messages: [{ role: "user", content: file ? [claudeFile(file), { type: "text", text: ask }] : ask }],
-        output_config: { format: betaZodOutputFormat(schema), ...(effort ? { effort } : {}) },
-        ...extras,
+        output_config: { format, effort },
+        ...fallback(ai.model),
       },
       { signal },
     );
-    if (res.stop_reason === "refusal") throw new Error(refused);
-    if (!res.parsed_output) throw new Error("the model returned an unexpected format");
-    return res.parsed_output;
+    if (res.stop_reason === "refusal") throw new AiError(refused);
+    // anything else than a normal end (cut short, or it never got to the shape asked for) is a piece of JSON
+    if (res.stop_reason !== "end_turn") throw new AiError("unfinished");
+    try {
+      return format.parse(res.content.map((block) => (block.type === "text" ? block.text : "")).join(""));
+    } catch {
+      throw new AiError("unfinished");
+    }
   }
 
   const client = await gemini(ai);
@@ -103,7 +96,11 @@ async function askForJson<T>(ai: AiSettings, { schema, ask, file, system, contex
       abortSignal: signal,
     },
   });
-  return schema.parse(JSON.parse(res.text ?? "{}"));
+  try {
+    return schema.parse(JSON.parse(res.text ?? ""));
+  } catch {
+    throw new AiError("unfinished");
+  }
 }
 
 /** The instructions, then the user's snapshot: the long part, cached so a chat doesn't pay for it every time */
@@ -117,18 +114,6 @@ const claudeFile = ({ mediaType, base64 }: ReceiptInput): Anthropic.Beta.BetaCon
     ? { type: "document", source: { type: "base64", media_type: mediaType, data: base64 } }
     : { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } };
 
-export function friendlyAiError(err: unknown): string {
-  const e = err as { status?: number; message?: string; name?: string };
-  if (e?.name === "AbortError") return "cancelled";
-  const status = e?.status;
-  if (status === 401 || status === 403) return "invalid API key or no access to this model";
-  if (status === 429) return "rate limit reached — wait a minute and try again";
-  if (status === 529 || status === 503) return "the provider is overloaded — try again shortly";
-  if (status === 400 && /credit|billing/i.test(e?.message ?? "")) return "your API account has no credit left";
-  const msg = e?.message ?? String(err);
-  return msg.length > 160 ? `${msg.slice(0, 160)}…` : msg;
-}
-
 /** Throws when the key or the model is no good */
 export async function testConnection(ai: AiSettings): Promise<void> {
   if (ai.provider === "anthropic") {
@@ -138,52 +123,6 @@ export async function testConnection(ai: AiSettings): Promise<void> {
     const client = await gemini(ai);
     await client.models.get({ model: ai.model });
   }
-}
-
-// ---------------------------------------------------------------------------
-// Insights
-// ---------------------------------------------------------------------------
-
-// Lenient on purpose: the SDK passes enums to the model as descriptions, so strict
-// enums would make one near-miss value fail the whole response. Normalized below.
-const insightSchema = z.object({
-  insights: z
-    .array(
-      z.object({
-        tone: z.string().describe("One of: good | warn | bad | info"),
-        title: z.string().describe("Headline, max ~60 characters"),
-        body: z.string().describe("One or two sentences with concrete numbers and, when useful, an action"),
-      }),
-    )
-    .describe("3 to 5 insights, most important first"),
-});
-
-const TONES = ["good", "warn", "bad", "info"] as const;
-export interface AiInsight {
-  tone: (typeof TONES)[number];
-  title: string;
-  body: string;
-}
-
-function normalizeInsights(raw: z.infer<typeof insightSchema>): AiInsight[] {
-  return raw.insights.map(({ tone, title, body }) => {
-    const said = tone.toLowerCase().trim();
-    // "warning" is a warn; anything else unheard of just informs
-    return { tone: TONES.find((x) => x === said) ?? (said.startsWith("warn") ? "warn" : "info"), title, body };
-  });
-}
-
-export async function generateInsights(ai: AiSettings, ds: Dataset, month: string, locale: Locale): Promise<AiInsight[]> {
-  const context = buildFinanceContext(ds);
-  const s = summarizeMonth(ds, month);
-  const ask = [
-    `Today is ${todayISO()}. Analyze ${month} (${s.isCurrent ? `in progress: day ${s.elapsed} of ${s.days}` : s.isPast ? "complete" : "not started"}).`,
-    "Give 3-5 insights that a thoughtful friend who is great with money would point out: patterns, risks, wins, and one or two specific ways to save.",
-    "Compare against previous months and the budget where relevant. Avoid restating totals the user can already see unless they matter.",
-    `Write in ${LANGUAGE_NAME[locale]}.`,
-  ].join("\n");
-
-  return normalizeInsights(await askForJson(ai, { schema: insightSchema, ask, system: assistantInstructions(locale), context, effort: "medium" }));
 }
 
 // ---------------------------------------------------------------------------
@@ -259,15 +198,14 @@ export async function streamChat(
 
   if (ai.provider === "anthropic") {
     const client = await anthropic(ai);
-    const { extras, effort } = claudeExtras(ai.model, "medium");
     const stream = client.beta.messages.stream(
       {
         model: ai.model,
         max_tokens: 64000,
         system: cachedSystem(assistantInstructions(locale), context),
         messages: history.map((turn, i) => ({ role: turn.role, content: said(turn, i) })),
-        ...(effort ? { output_config: { effort } } : {}),
-        ...extras,
+        output_config: { effort: "medium" },
+        ...fallback(ai.model),
       },
       { signal },
     );
@@ -275,7 +213,7 @@ export async function streamChat(
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") onText(event.delta.text);
     }
     const final = await stream.finalMessage();
-    if (final.stop_reason === "refusal") onText("\n\n_(The model declined to answer this.)_");
+    if (final.stop_reason === "refusal") throw new AiError("refused");
     return;
   }
 
@@ -338,5 +276,5 @@ export async function parseReceipt(ai: AiSettings, input: ReceiptInput, ds: Data
     `Write the description in ${LANGUAGE_NAME[locale]}. Use null for anything you cannot find, and list every guessed field in "uncertain".`,
   ].join("\n");
 
-  return askForJson(ai, { schema, ask, file: input, effort: "low", refused: "the model declined to read this file" });
+  return askForJson(ai, { schema, ask, file: input, effort: "low", refused: "refusedFile" });
 }

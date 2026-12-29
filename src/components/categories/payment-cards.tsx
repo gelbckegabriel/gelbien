@@ -3,10 +3,11 @@
 import { Check, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ICONS } from "@/components/icons";
+import { usedBy, type InUse } from "@/lib/category-uses";
 import { PAYMENT_ICONS, paymentLook } from "@/lib/defaults";
 import { useI18n } from "@/lib/i18n";
 import { cn, normalize, uid } from "@/lib/utils";
-import { LookPopover, type Uses } from "./category-panel";
+import { LookPopover, useAskToRemove, useUsage } from "./category-panel";
 import { DragList } from "../ui/drag-list";
 import type { PaymentDraft } from "./draft";
 
@@ -17,8 +18,10 @@ const ROUND = "relative z-10 grid h-9 w-9 shrink-0 place-items-center rounded-xl
  * The cards and accounts you pay with, each a small card in its own colour: its icon changes the look, its name
  * is typed over in place, and the dots put them in the order every form shows them.
  */
-export function PaymentCards({ items, uses, onChange }: { items: PaymentDraft[]; uses: Uses; onChange: (items: PaymentDraft[]) => void }) {
+export function PaymentCards({ items, uses, onChange }: { items: PaymentDraft[]; uses: InUse; onChange: (items: PaymentDraft[]) => void }) {
   const { t } = useI18n();
+  const usage = useUsage();
+  const askToRemove = useAskToRemove();
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const taken = (name: string, key?: string) => items.some((p) => p.key !== key && normalize(p.name) === normalize(name));
@@ -95,7 +98,7 @@ export function PaymentCards({ items, uses, onChange }: { items: PaymentDraft[];
           const look = p.style ?? paymentLook(p.name);
           const Icon = ICONS[look.icon] ?? ICONS.CreditCard;
           const edit = editing?.key === p.key ? editing : null;
-          const n = p.original ? uses.get(p.original) ?? 0 : 0;
+          const used = usedBy(uses, p.original);
           return (
             <div
               className={cn(CARD, "group/card relative transition-shadow duration-200", held && "shadow-[0_18px_34px_-6px_#000000b3]")}
@@ -116,9 +119,9 @@ export function PaymentCards({ items, uses, onChange }: { items: PaymentDraft[];
                       type="button"
                       // pressing it mustn't leave the field first, which would close it under the finger
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
+                      onClick={async () => {
                         setEditing(null);
-                        onChange(items.filter((x) => x.key !== p.key));
+                        if (await askToRemove(p.name, used, "cfg.removePayment")) onChange(items.filter((x) => x.key !== p.key));
                       }}
                       aria-label={t("common.delete")}
                       title={t("common.delete")}
@@ -145,7 +148,7 @@ export function PaymentCards({ items, uses, onChange }: { items: PaymentDraft[];
                   className="cursor-text rounded-lg px-1 pb-0.5 text-left outline-none after:absolute after:inset-0 after:rounded-[18px] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-gold/60"
                 >
                   <span className={cn("line-clamp-2 text-[15px] font-medium leading-tight [overflow-wrap:anywhere]", p.original && p.original !== p.name ? "text-gold-bright" : "text-ink")}>{p.name}</span>
-                  <span className="mt-0.5 block text-[12.5px] text-[#d3cec4]">{n === 0 ? t("cfg.unused") : n === 1 ? t("cfg.usageOne") : t("cfg.usage", { count: n })}</span>
+                  <span className="mt-0.5 block text-[12.5px] text-[#d3cec4]">{usage(used)}</span>
                 </button>
               )}
             </div>

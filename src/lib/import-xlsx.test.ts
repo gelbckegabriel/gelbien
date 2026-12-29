@@ -105,6 +105,21 @@ describe("importMoneySheet", () => {
     expect(merged.subscriptions).toHaveLength(2);
   });
 
+  it("gives every record an id of its own, also when another workbook has something else on that row", () => {
+    const again = importMoneySheet(WORKBOOK, "pt", new Date("2026-10-25T00:00:00Z")).data;
+    const merged = mergeImport(res.data, { ...again, transactions: again.transactions.map((t) => ({ ...t, description: `${t.description} 2` })), subscriptions: again.subscriptions.map((s) => ({ ...s, name: `${s.name} 2` })) });
+    expect([merged.transactions.length, new Set(merged.transactions.map((t) => t.id)).size]).toEqual([8, 8]);
+    expect([merged.subscriptions.length, new Set(merged.subscriptions.map((s) => s.id)).size]).toEqual([4, 4]);
+  });
+
+  it("files what comes in under the categories there are, however they're spelled", () => {
+    const mine = { ...res.data, transactions: [], subscriptions: [], budgets: [], categories: [{ ...res.data.categories[0], name: "MORADIA", subcategories: ["ALUGUEL"] }] };
+    const merged = mergeImport(mine, res.data);
+    expect(merged.categories.filter((c) => c.name.toLowerCase() === "moradia").map((c) => [c.name, c.subcategories])).toEqual([["MORADIA", ["ALUGUEL", "Mudança"]]]);
+    expect(merged.transactions.find((t) => t.description === "Aluguel")).toMatchObject({ category: "MORADIA", subcategory: "ALUGUEL" });
+    expect(merged.budgets[0]).toMatchObject({ category: "MORADIA", amount: 1500 });
+  });
+
   it("leaves what it merges into as it was, in case it can't be saved", () => {
     const existing = { ...res.data, categories: [{ ...res.data.categories[0], subcategories: ["Mine"] }] };
     const before = structuredClone(existing);

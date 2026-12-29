@@ -6,7 +6,7 @@
  * A schedule can hold the contributions back (a later start, skipped months of the
  * year); the money already there keeps growing through those months.
  */
-import { recentAverages, summarizeMonth, usualPlan } from "./finance";
+import { monthsUsed, recentAverages, summarizeMonth, usualPlan } from "./finance";
 import { installmentsOwed } from "./plans";
 import { isDebt, isLongTerm, type Account, type BalanceSnapshot, type Dataset, type Goal } from "./types";
 import { addDays, addMonths, byDate, clamp, currentMonth, daysBetween, lastDayOf, monthOf, monthRange, monthsBetween, pad, round2, sum, todayISO } from "./utils";
@@ -266,12 +266,12 @@ export function netWorthSeries(ds: WorthData, endMonth = currentMonth(), count =
   });
 }
 
-/** Average monthly change of the given accounts, measured from their check-ins over the last `months` months. */
+/** What the given accounts grow by a month together: each at its own pace, going by its check-ins over the last `months` months. */
 export function accountsMonthlyGrowth(ds: Pick<Dataset, "accounts" | "balances">, accountIds: string[], months = 6, today = todayISO()): number | null {
   if (!accountIds.length) return null;
   const since = `${addMonths(monthOf(today), -months)}-01`;
   let total = 0;
-  let span = 0;
+  let any = false;
   for (const id of accountIds) {
     const account = ds.accounts.find((a) => a.id === id);
     if (!account) continue;
@@ -282,10 +282,10 @@ export function accountsMonthlyGrowth(ds: Pick<Dataset, "accounts" | "balances">
     const days = daysBetween(first.date, last.date);
     // two check-ins days apart say nothing about a month
     if (days < 20) continue;
-    total += signedBalance(account, last.balance) - signedBalance(account, first.balance);
-    span = Math.max(span, days / 30.44);
+    total += (signedBalance(account, last.balance) - signedBalance(account, first.balance)) / (days / 30.44);
+    any = true;
   }
-  return span > 0 ? round2(total / span) : null;
+  return any ? round2(total) : null;
 }
 
 export interface CheckInStatus {
@@ -443,11 +443,11 @@ export function goalsWaitingFor(goals: Goal[], goalId: string): Set<string> {
   return out;
 }
 
-/** Average monthly spending marked "superfluous" over the previous `n` complete months. */
+/** Average monthly spending marked "superfluous" over the previous `n` complete months that have any expense. */
 export function avgSuperfluous(ds: Pick<Dataset, "transactions">, today = todayISO(), n = 3): number {
   const months = monthRange(addMonths(monthOf(today), -1), n);
   const superfluous = ds.transactions.filter((t) => t.priority === "superfluous" && months.includes(monthOf(t.date)));
-  return round2(Math.max(0, sum(superfluous, (t) => t.amount) / n));
+  return round2(Math.max(0, sum(superfluous, (t) => t.amount) / Math.max(1, monthsUsed(ds, months))));
 }
 
 /**

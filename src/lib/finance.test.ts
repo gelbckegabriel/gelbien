@@ -22,7 +22,6 @@ import {
   runway,
   runwayCost,
   subcategorySpend,
-  subscriptionTotals,
   suggestBudget,
   suggestFromHistory,
   summarizeMonth,
@@ -30,7 +29,6 @@ import {
   yearMatrix,
 } from "./finance";
 import { applyMutationToDataset } from "./data/reducer";
-import { localInsights } from "./insights";
 import { monthReview, planWith, verdictOf } from "./review";
 import type { Dataset, MoneyIn, Transaction } from "./types";
 
@@ -258,16 +256,6 @@ describe("trend, year matrix, subscriptions and runway", () => {
   it("normalizes subscription cycles to monthly cost", () => {
     expect(monthlyCost({ amount: 120, cycle: "annual" })).toBe(10);
     expect(monthlyCost({ amount: 30, cycle: "quarterly" })).toBe(10);
-    const totals = subscriptionTotals([
-      { id: "a", name: "A", category: "", amount: 10, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "", merchant: "", varies: false },
-      { id: "b", name: "B", category: "", amount: 120, cycle: "annual", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
-      { id: "c", name: "C", category: "", amount: 15, cycle: "monthly", billingDay: 1, payment: "", status: "trial", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
-      { id: "d", name: "D", category: "", amount: 99, cycle: "monthly", billingDay: 1, payment: "", status: "cancelled", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "subscription", subcategory: "", merchant: "", varies: false },
-    ]);
-    expect(totals.activeMonthly).toBe(20);
-    expect(totals).toMatchObject({ billsMonthly: 10, subscriptionsMonthly: 10, subscriptionCount: 1 });
-    expect(totals.activeYearly).toBe(240);
-    expect(totals.trialMonthly).toBe(15);
   });
 
   it("measures the runway against the budget plus a margin, not the months' swings", () => {
@@ -304,6 +292,13 @@ describe("helpers", () => {
     expect(suggestBudget(ds, "2026-09")).toEqual({ Groceries: 210 });
   });
 
+  it("suggests from the months there are: one of history isn't spread over three", () => {
+    const ds = dataset([tx({ date: "2026-08-03", amount: 600, category: "Groceries" })]);
+    expect(suggestBudget(ds, "2026-09")).toEqual({ Groceries: 600 });
+    expect(suggestBudget(dataset([...ds.transactions, tx({ date: "2026-07-03", amount: 10, category: "Leisure" })]), "2026-09")).toEqual({ Groceries: 300, Leisure: 10 });
+    expect(suggestBudget(dataset([]), "2026-09")).toEqual({});
+  });
+
   it("prefills from the latest expense at the same merchant (accent/case-insensitive)", () => {
     const hist = [
       tx({ date: "2026-08-01", amount: 5, category: "Eating out", subcategory: "Coffee", merchant: "Café Olé" }),
@@ -314,16 +309,6 @@ describe("helpers", () => {
     // with the category already picked: the last time there in that one
     expect(suggestFromHistory(hist, "Café Olé", "Groceries")).toMatchObject({ category: "Groceries" });
     expect(suggestFromHistory(hist, "Café Olé", "Housing")).toBeNull();
-  });
-
-  it("produces over-budget and deficit insights", () => {
-    const ds = dataset(
-      [tx({ date: "2026-09-02", amount: 900, category: "Groceries" })],
-      { budgets: [{ month: "default", category: "Groceries", amount: 500 }], incomes: [{ month: "default", gross: 0, net: 800, note: "" }] },
-    );
-    const keys = localInsights(ds, "2026-09", "2026-09-20").map((i) => i.key);
-    expect(keys).toContain("over");
-    expect(keys).toContain("deficit");
   });
 });
 
@@ -402,16 +387,17 @@ describe("money flow with money in", () => {
   const from = (flow: ReturnType<typeof month>, name: string) => flow.categories.find((c) => c.name === name)!.from;
   // every source is used up exactly, and every category is fully paid
   const balances = (flow: ReturnType<typeof month>) => {
-    const out = (k: "income" | "extra" | "deficit") => flow.categories.reduce((a, c) => a + c.from[k], 0) + (k === "deficit" ? 0 : flow.savedFrom[k]);
+    const out = (k: "income" | "extra" | "deficit" | "refunds") => flow.categories.reduce((a, c) => a + c.from[k], 0) + (k === "income" || k === "extra" ? flow.savedFrom[k] : 0);
     expect(out("income")).toBeCloseTo(flow.income);
     expect(out("extra")).toBeCloseTo(flow.extra);
     expect(out("deficit")).toBeCloseTo(flow.deficit);
-    for (const c of flow.categories) expect(c.from.income + c.from.extra + c.from.deficit).toBeCloseTo(c.value);
+    expect(out("refunds")).toBeCloseTo(flow.refunds);
+    for (const c of flow.categories) expect(c.from.income + c.from.extra + c.from.deficit + c.from.refunds).toBeCloseTo(c.value);
   };
 
   it("sends extra money to what went over, then to savings", () => {
     const flow = month(2000, 200, 169, 800);
-    expect(from(flow, "Groceries")).toEqual({ income: 100, extra: 69, deficit: 0 });
+    expect(from(flow, "Groceries")).toEqual({ income: 100, extra: 69, deficit: 0, refunds: 0 });
     expect(from(flow, "Housing").extra).toBe(0);
     expect(flow.savedFrom.extra).toBe(131);
     balances(flow);
@@ -423,9 +409,20 @@ describe("money flow with money in", () => {
     expect(from(short, "Groceries").extra).toBeGreaterThan(50);
     balances(short);
     const none = month(2000, 0, 169, 800);
-    expect(from(none, "Groceries")).toEqual({ income: 169, extra: 0, deficit: 0 });
+    expect(from(none, "Groceries")).toEqual({ income: 169, extra: 0, deficit: 0, refunds: 0 });
     balances(none);
     balances(month(0, 300, 120, 100));
+  });
+
+  it("counts a category that got back more than it spent as money in, so both sides stay the same", () => {
+    // 200 back on groceries, against 800 of housing: 600 of the income is left to pay for it
+    const flow = month(2000, 0, -200, 800);
+    expect(flow).toMatchObject({ income: 2000, refunds: 200, saved: 1400, total: 600 });
+    expect(from(flow, "Housing")).toEqual({ income: 600, extra: 0, deficit: 0, refunds: 200 });
+    balances(flow);
+    // with savings drawn on, and extra money, as well
+    balances(month(300, 0, -200, 800));
+    balances(month(300, 100, -200, 1200));
   });
 });
 
@@ -464,9 +461,11 @@ describe("reducer", () => {
       tx({ date: "2026-09-01", amount: 1, category: "Moradia", subcategory: "Aluguel" }),
       tx({ date: "2026-09-02", amount: 1, category: "Outros", subcategory: "Aluguel" }),
     ]);
+    const look = { color: "#6b6a72", icon: "Package", archived: false };
+    const categories = [{ ...look, name: "Housing", order: 0, subcategories: ["Rent"] }, { ...look, name: "Outros", order: 1, subcategories: ["Aluguel"] }];
     const next = applyMutationToDataset(ds, {
       op: "saveCategories",
-      categories: ds.categories,
+      categories,
       renames: [{ from: "Moradia", to: "Housing" }],
       subRenames: [{ category: "Moradia", from: "Aluguel", to: "Rent" }],
     });
@@ -476,7 +475,7 @@ describe("reducer", () => {
     ]);
     const withBill = applyMutationToDataset(
       { ...ds, subscriptions: [{ id: "s", name: "Aluguel", category: "Moradia", amount: 1, cycle: "monthly", billingDay: 1, payment: "", status: "active", trialEnd: "", priority: "important", notes: "", nextCharge: "", kind: "bill", subcategory: "Aluguel", merchant: "", varies: false }] },
-      { op: "saveCategories", categories: ds.categories, renames: [{ from: "Moradia", to: "Housing" }], subRenames: [{ category: "Moradia", from: "Aluguel", to: "Rent" }] },
+      { op: "saveCategories", categories, renames: [{ from: "Moradia", to: "Housing" }], subRenames: [{ category: "Moradia", from: "Aluguel", to: "Rent" }] },
     );
     expect(withBill.subscriptions.map((s) => [s.category, s.subcategory])).toEqual([["Housing", "Rent"]]);
   });
@@ -617,6 +616,12 @@ describe("month review", () => {
         ["Groceries", "over", 600, 680, 3],
         ["Gifts", "none", 0, 60, 0],
       ]);
+    });
+
+    it("doesn't ask for a limit on a category that was hidden", () => {
+      const gifts = { name: "Gifts", color: "", icon: "", order: 9, subcategories: [], archived: true };
+      const hidden = { ...ds, categories: [...ds.categories.filter((c) => c.name !== "Gifts"), gifts] };
+      expect(monthReview(hidden, "2026-08", "2026-09-28").next.changes.map((c) => c.category)).toEqual(["Personal care", "Groceries"]);
     });
 
     it("goes by the next month's own plan, and leaves old months alone", () => {

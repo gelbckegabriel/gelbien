@@ -5,6 +5,7 @@ import { buildDemoDataset, DEMO_VERSION } from "../demo";
 import { daysBetween, todayISO } from "../utils";
 import type { Dataset, Locale, Mutation, SessionInfo } from "../types";
 import { ApiError } from "./api-error";
+import { canUnzip, jsonIn, jsonRequest, ZIPPED } from "./gzip";
 import { createOutbox, type Held, type Sent } from "./outbox";
 import { applyMutationToDataset } from "./reducer";
 import { upgradeDataset } from "./upgrade";
@@ -14,12 +15,19 @@ export { ApiError };
 
 /** Long enough for a slow save, short enough that a form isn't left hanging where there's hardly a signal */
 const SEND_MS = 20_000;
+/** A whole backup, or an import, can be years of expenses for Google to write */
+const SEND_ALL_MS = 90_000;
+
+/** What says it's the app that asks, and who for: refused (409) if someone else has signed in here since */
+const from = (user: string | undefined): Record<string, string> => ({ "x-gelbien": "1", ...(user && { "x-gelbien-user": user }) });
 
 /** What the server answered, or an ApiError with its reason */
 async function json<T>(res: Response): Promise<T> {
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error || res.statusText, body.code, body.problem);
-  return body as T;
+  const body = (await jsonIn(res).catch(() => null)) as (T & { error?: string; code?: string; problem?: ApiError["problem"] }) | null;
+  if (!res.ok) throw new ApiError(res.status, body?.error || res.statusText, body?.code, body?.problem);
+  // cut short on the way, or a network's own page in the server's place: nothing was read, which isn't that there's nothing
+  if (body === null) throw new TypeError("not the server");
+  return body;
 }
 
 export async function fetchSession(): Promise<SessionInfo> {
@@ -39,12 +47,13 @@ interface DataSource {
 
 /** Writes one change to the sheet of `user`: refused (409) if someone else has signed in here since it was made. */
 async function sendToSheet(m: Mutation, user: string, locale: Locale): Promise<{ syncedAt: string }> {
+  const { body, headers } = await jsonRequest(m);
   const res = await json<{ syncedAt?: string }>(
     await fetch(`/api/data?locale=${locale}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-gelbien": "1", "x-gelbien-user": user },
-      body: JSON.stringify(m),
-      signal: AbortSignal.timeout(SEND_MS),
+      headers: { ...headers, ...from(user) },
+      body,
+      signal: AbortSignal.timeout(m.op === "replaceAll" ? SEND_ALL_MS : SEND_MS),
     }),
   );
   // a network's own page answering in the server's place: it hasn't been saved
@@ -76,7 +85,7 @@ export const outbox = createOutbox({
 /** The user's sheet. Changes go through the outbox, which keeps what can't be sent yet. */
 export function googleSource(locale: Locale, user: string): DataSource {
   return {
-    load: () => outbox.load(user, async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store" })))),
+    load: () => outbox.load(user, async () => upgradeDataset(await json<Dataset>(await fetch(`/api/data?locale=${locale}`, { cache: "no-store", headers: canUnzip() ? { [ZIPPED]: "1" } : undefined })))),
     apply: (ms) => outbox.push(user, ms),
   };
 }
@@ -166,14 +175,15 @@ export function clearDemo() {
   }
 }
 
-/** For a spreadsheet that's gone: takes it out of Drive's trash, or makes another with `data` in it (empty without). */
-export async function recoverSheet(what: { do: "restore" } | { do: "new"; locale: Locale; data?: Dataset }): Promise<void> {
-  await json(await fetch("/api/sheet", { method: "POST", headers: { "Content-Type": "application/json", "x-gelbien": "1" }, body: JSON.stringify(what) }));
+/** For a spreadsheet that's gone: takes it out of `user`'s Drive's trash, or makes another there with `data` in it (empty without). */
+export async function recoverSheet(what: { do: "restore" } | { do: "new"; locale: Locale; data?: Dataset }, user: string | undefined): Promise<void> {
+  const { body, headers } = await jsonRequest(what);
+  await json(await fetch("/api/sheet", { method: "POST", headers: { ...headers, ...from(user) }, body }));
 }
 
-export async function uploadReceiptFile(file: Blob, name: string): Promise<{ id: string; url: string }> {
+export async function uploadReceiptFile(file: Blob, name: string, user: string | undefined): Promise<{ id: string; url: string }> {
   const form = new FormData();
   form.set("file", file, name);
   form.set("name", name);
-  return json(await fetch("/api/receipts", { method: "POST", headers: { "x-gelbien": "1" }, body: form }));
+  return json(await fetch("/api/receipts", { method: "POST", headers: from(user), body: form }));
 }

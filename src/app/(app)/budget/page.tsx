@@ -29,12 +29,12 @@ import { useUi, useView } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
 import { useLinkParams } from "@/lib/use-link-params";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, currentMonth, parseAmount, round2, sum, todayISO } from "@/lib/utils";
+import { addMonths, amountText, currentMonth, parseAmount, round2, sum, todayISO } from "@/lib/utils";
 
 /** The month as it goes, or the plan behind it */
 type Side = "month" | "plan";
 
-const str = (n: number) => (n ? String(round2(n)) : "");
+const str = (n: number) => (n ? amountText(n) : "");
 
 /** Where a plan for every month is saved from `month`: the limits and the income each start where there's one before them to keep (plan-months.ts) */
 function savedFor(ds: Dataset, month: string) {
@@ -159,7 +159,14 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
   // one that was hidden or removed is still here while the month has a limit for it, or money in that was for it
   const categories = known.filter((c) => !c.archived || parseAmount(draft.lines[c.name]) > 0 || summary.given[c.name] > 0);
   // biggest spending first (ties keep the category order); spending doesn't change while limits are typed, so rows stay put
-  const ordered = order === "spent" ? [...categories].sort((a, b) => (spentBy.get(b.name) ?? 0) - (spentBy.get(a.name) ?? 0)) : categories;
+  const inOrder = (list: Category[]) => (order === "spent" ? [...list].sort((a, b) => (spentBy.get(b.name) ?? 0) - (spentBy.get(a.name) ?? 0)) : list);
+
+  // On the plan, a hidden one with a limit keeps its line while that's typed over: erased first, it would be gone from
+  // under the cursor.
+  const limited = known.filter((c) => c.archived && parseAmount(draft.lines[c.name]) > 0).map((c) => c.name);
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set(limited));
+  if (limited.some((name) => !kept.has(name))) setKept(new Set([...kept, ...limited]));
+  const onTicket = known.filter((c) => !c.archived || kept.has(c.name));
 
   // everything below follows the plan as it's being typed, saved or not
   const limits = Object.fromEntries(categories.map((c) => [c.name, parseAmount(draft.lines[c.name])]));
@@ -197,7 +204,10 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
     }
     toast.success(t("budget.saved"));
   };
-  const reset = () => setDraft(initial);
+  const reset = () => {
+    setDraft(initial);
+    setKept(new Set());
+  };
   useUnsavedChanges(dirty, { save, discard: reset, monthScoped: true });
 
   // saved from the plan: the coin turns back to the month
@@ -239,7 +249,7 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
               month={month}
               draft={draft}
               setDraft={setDraft}
-              categories={ordered.filter((c) => !c.archived || limits[c.name] > 0)}
+              categories={inOrder(onTicket)}
               spentBy={spentBy}
               billsBy={billsBy}
               committedBy={committedBy}
@@ -257,7 +267,8 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
                 mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });
                 toast.success(t("budget.saved"));
               }}
-              onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, str(usual[c.name] ?? 0)])) }))}
+              // a hidden one was put away: it keeps the limit it has, and doesn't get one
+              onSuggest={() => setDraft((d) => ({ ...d, lines: Object.fromEntries(ds.categories.map((c) => [c.name, c.archived ? (d.lines[c.name] ?? "") : str(usual[c.name] ?? 0)])) }))}
               onCopy={() => {
                 const prev = draftFor(ds, addMonths(month, -1));
                 setDraft((d) => ({ ...d, gross: prev.gross, net: prev.net, lines: prev.lines }));

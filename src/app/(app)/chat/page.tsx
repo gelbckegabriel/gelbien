@@ -11,8 +11,10 @@ import { PageGate } from "@/components/shell/page-gate";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card, PageHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/misc";
-import { friendlyAiError, streamChat, type ChatTurn } from "@/lib/ai/client";
+import { streamChat } from "@/lib/ai/client";
 import { ANTHROPIC_MODELS, GEMINI_MODELS, useActiveAi } from "@/lib/ai/config";
+import { aiErrorReason } from "@/lib/ai/errors";
+import { answered, toSend, type ChatTurn } from "@/lib/ai/turns";
 import { useDataset, useMode } from "@/lib/data/hooks";
 import { useI18n } from "@/lib/i18n";
 import { readLocalJson, writeLocal } from "@/lib/local";
@@ -22,7 +24,7 @@ import { cn } from "@/lib/utils";
 const MAX_TURNS = 30;
 
 function useChatHistory(key: string) {
-  const [turns, setTurns] = useState(() => readLocalJson<ChatTurn[]>(key) ?? []);
+  const [turns, setTurns] = useState(() => answered(readLocalJson<ChatTurn[]>(key) ?? []));
   useEffect(() => writeLocal(key, turns.slice(-MAX_TURNS)), [key, turns]);
   return [turns, setTurns] as const;
 }
@@ -32,6 +34,8 @@ function Markdown({ text }: { text: string }) {
     <div className="prose-chat text-[14px] leading-relaxed text-ink-2">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        // an answer has no pictures of its own: one would only be a way for something written in a receipt to call home
+        disallowedElements={["img"]}
         components={{
           p: (p) => <p className="mb-3 last:mb-0" {...p} />,
           strong: (p) => <strong className="font-semibold text-ink" {...p} />,
@@ -115,7 +119,7 @@ function Chat() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      await streamChat(ai, ds, locale, history.slice(-MAX_TURNS), (delta) => {
+      await streamChat(ai, ds, locale, toSend(history, MAX_TURNS), (delta) => {
         setTurns((cur) => {
           const next = [...cur];
           const last = next[next.length - 1];
@@ -124,11 +128,10 @@ function Chat() {
         });
       }, controller.signal);
     } catch (err) {
-      if (!controller.signal.aborted) {
-        setError(friendlyAiError(err));
-        setTurns((cur) => (cur[cur.length - 1]?.content ? cur : cur.slice(0, -1)));
-      }
+      if (!controller.signal.aborted) setError(aiErrorReason(err, t));
     } finally {
+      // stopped, or failed, before its first word
+      setTurns(answered);
       setStreaming(false);
       abort.current = null;
       inputRef.current?.focus();

@@ -2,6 +2,7 @@
 
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { useStillPage } from "@/lib/use-still-page";
 import { isAsked, isChanged, isOurs, nameAfter } from "@/lib/translate-names";
 import { CategoryIcon } from "../icons";
 import { Button } from "../ui/button";
@@ -25,6 +26,8 @@ interface QuickProps {
 export function QuickReview({ review, open, phone, onClose, onSeeAll }: QuickProps) {
   const { t } = useI18n();
   const title = t("cfg.tr.ask");
+  // names are typed in it, and only a Sheet does this by itself
+  useStillPage(open && phone);
   const flags = <FlagPair review={review} className="h-[34px] w-[34px]" />;
   const save = (
     <Button variant="primary" size={phone ? "lg" : "md"} onClick={review.save} disabled={!review.canSave} className={phone ? "w-full short:w-auto short:grow short:px-3" : "px-7"}>

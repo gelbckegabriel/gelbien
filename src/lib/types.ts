@@ -1,3 +1,5 @@
+import type { LayoutProblem } from "./sheet-layout";
+
 export type Locale = "pt" | "en" | "fr";
 export const LOCALE_IDS: Locale[] = ["pt", "en", "fr"];
 /** The language something asks for (a link, a cell in the sheet); null when it isn't one of ours */
@@ -297,6 +299,8 @@ export interface DatasetMeta {
   syncedAt: string;
   /** The sheet could be read but not written — why (an error code, e.g. "storage"); changes won't save */
   warning?: string;
+  /** some rows of the sheet can't be read, and so aren't counted: what to put right in them */
+  problem?: LayoutProblem;
 }
 
 export interface Dataset {

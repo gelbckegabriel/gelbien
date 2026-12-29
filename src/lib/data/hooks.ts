@@ -1,12 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useI18n, usePrefs } from "../i18n";
 import { linkedPaymentChanges, linkedPlanChanges } from "../plans";
 import type { Dataset, Mutation, PrepayMode, SessionInfo } from "../types";
 import { useUi } from "../ui-store";
+import { uid } from "../utils";
 import { errorReason } from "./errors";
 import { applyMutationToDataset } from "./reducer";
 import { canWait, type Sent } from "./outbox";
@@ -81,17 +82,17 @@ export interface MutateOptions {
 }
 
 interface Vars extends MutateOptions {
-  m: Mutation;
+  ms: Mutation[];
   /** The form stays on screen with the user's edits (onFailure, or a dialog awaiting save()). */
   kept?: boolean;
 }
 
 /**
- * Writes that go along with one (see linkedPlanChanges and linkedPaymentChanges: an extra payment's
+ * A change with the writes that go along with it (see linkedPlanChanges and linkedPaymentChanges: an extra payment's
  * expense deleted takes it off its loan; a loan corrected updates the payments logged at its old figure).
- * Worked out when the change is applied — against everything written before it — and sent right after it.
+ * Worked out when the change is applied — against everything written before it — and sent in that order.
  */
-const followUps = new WeakMap<Vars, Mutation[]>();
+const inFull = new WeakMap<Vars, Mutation[]>();
 /** how removed extra payments affected their loan, so an undo puts them back as they were */
 const removedModes = new Map<string, PrepayMode>();
 
@@ -103,21 +104,27 @@ export function useMutate() {
   const { mutate, mutateAsync } = useMutation<Sent, Error, Vars, { prev?: Dataset }>({
     // Writes go one at a time, in order, so row lookups in the sheet never race each other: the outbox
     // sees to that, and keeps the ones that can't be sent (no signal) until they can.
-    mutationFn: (vars) => source!.apply([vars.m, ...(followUps.get(vars) ?? [])]),
+    mutationFn: (vars) => source!.apply(inFull.get(vars) ?? vars.ms),
     // offline too: by default they'd be held back in memory, and lost when the app is closed
     networkMode: "always",
     onMutate: async (vars) => {
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<Dataset>(key);
       if (prev) {
-        let next = applyMutationToDataset(prev, vars.m);
-        // an extra payment's expense changed: its loan follows…
-        const plans = linkedPlanChanges(prev, next, removedModes);
-        for (const f of plans) next = applyMutationToDataset(next, f);
-        // …and a loan changed (by the user or just above): its logged payments follow
-        const payments = linkedPaymentChanges(prev, next, next.settings.currency);
-        for (const f of payments) next = applyMutationToDataset(next, f);
-        followUps.set(vars, [...plans, ...payments]);
+        let next = prev;
+        const all: Mutation[] = [];
+        for (const m of vars.ms) {
+          const before = next;
+          next = applyMutationToDataset(before, m);
+          // an extra payment's expense changed: its loan follows…
+          const plans = linkedPlanChanges(before, next, removedModes);
+          for (const f of plans) next = applyMutationToDataset(next, f);
+          // …and a loan changed (by the user or just above): its logged payments follow
+          const payments = linkedPaymentChanges(before, next, next.settings.currency);
+          for (const f of payments) next = applyMutationToDataset(next, f);
+          all.push(m, ...plans, ...payments);
+        }
+        inFull.set(vars, all);
         qc.setQueryData<Dataset>(key, next);
       }
       return { prev };
@@ -151,10 +158,13 @@ export function useMutate() {
   });
   return useMemo(
     () => ({
-      /** Apply now, sync in the background. On failure the change is rolled back and explained. */
-      mutate: (m: Mutation, opts?: MutateOptions) => mutate({ m, ...opts }),
+      /**
+       * Apply now, sync in the background. On failure the change is rolled back and explained. What only makes sense
+       * together (a loan and its accounts) goes in one call: sent in order, and none of the rest once one is refused.
+       */
+      mutate: (m: Mutation | Mutation[], opts?: MutateOptions) => mutate({ ms: [m].flat(), ...opts }),
       /** For dialogs that stay open until the sheet confirms: rejects (after rollback + toast) on failure. */
-      save: (m: Mutation) => mutateAsync({ m, kept: true }),
+      save: (m: Mutation | Mutation[]) => mutateAsync({ ms: [m].flat(), kept: true }),
     }),
     [mutate, mutateAsync],
   );
@@ -179,6 +189,22 @@ export function useSaving() {
     }
   };
   return [saving, run] as const;
+}
+
+/**
+ * The ids of what a dialog adds, by what each one is ("plan", "debt"), the same for as long as it's open. Part of what was
+ * saved can be in the sheet when the rest is refused: saved again, it's written over instead of added twice.
+ */
+export function useNewIds() {
+  const [ids] = useState(() => new Map<string, string>());
+  return useCallback(
+    (prefix: string, what = prefix) => {
+      const id = ids.get(what) ?? uid(prefix);
+      ids.set(what, id);
+      return id;
+    },
+    [ids],
+  );
 }
 
 /** Reads the sheet again */

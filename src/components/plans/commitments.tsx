@@ -38,7 +38,7 @@ export function Commitments({ ds }: { ds: Dataset }) {
         action={
           <div className="flex items-center gap-1.5">
             {/* try one before taking it on */}
-            <Button size="sm" variant="ghost" onClick={() => edit(null, true)}>
+            <Button size="sm" variant="ghost" onClick={() => edit(null, true)} aria-label={t("plans.simulate")}>
               <Calculator className="h-4 w-4" /> <span className="hidden sm:inline">{t("plans.simulate")}</span>
             </Button>
             <Button size="sm" variant="outline" onClick={() => edit(null)}>

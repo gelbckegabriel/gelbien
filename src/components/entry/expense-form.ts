@@ -5,7 +5,7 @@ import { suggestFromHistory } from "@/lib/finance";
 import { readLocal } from "@/lib/local";
 import { keptPrices, partTotal, type SplitPart } from "@/lib/split";
 import { PRIORITIES, type Dataset, type ExpenseType, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
-import { addTo, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addTo, amountText, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 
 export interface FormState {
   amount: string;
@@ -31,7 +31,7 @@ export const LAST_PAYMENT_KEY = "gelbien.lastPayment";
 export function initialForm(ds: Dataset, from: Transaction | null): FormState {
   if (from) {
     const { date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl } = from;
-    return { amount: String(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl };
+    return { amount: amountText(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl };
   }
   const methods = ds.settings.paymentMethods;
   return {
@@ -47,6 +47,22 @@ export function initialForm(ds: Dataset, from: Transaction | null): FormState {
     recurring: false,
     notes: "",
     receiptUrl: "",
+  };
+}
+
+/**
+ * What was entered the last time at a shop (in `category`, when one is given), as far as it can still be picked. A category
+ * that was hidden since, or a subcategory or payment method that was deleted, was taken off the forms on purpose: a shop's
+ * history mustn't bring it back, least of all where it can't be seen. The time before is used instead, if it was in another category.
+ */
+export function lastTimeAt(ds: Dataset, merchant: string, category?: string): ReturnType<typeof suggestFromHistory> {
+  const offered = new Map(ds.categories.filter((c) => !c.archived || c.name === category).map((c) => [c.name, c.subcategories]));
+  const last = suggestFromHistory(ds.transactions.filter((t) => offered.has(t.category)), merchant, category);
+  if (!last) return null;
+  return {
+    ...last,
+    subcategory: offered.get(last.category)!.includes(last.subcategory) ? last.subcategory : "",
+    payment: ds.settings.paymentMethods.includes(last.payment) ? last.payment : "",
   };
 }
 
@@ -67,7 +83,7 @@ export function usualPriority(ds: Dataset, merchant: string, category: string): 
  * What usually goes with a category just picked, except what's been chosen by hand: the last time at this
  * shop, if it was in this category, else what this category mostly is. `start` is for one without a history.
  */
-export function usualFor(ds: Dataset, category: string, last: ReturnType<typeof suggestFromHistory>, start: FormState, touched: Touched): Partial<FormState> {
+export function usualFor(ds: Dataset, category: string, last: ReturnType<typeof lastTimeAt>, start: FormState, touched: Touched): Partial<FormState> {
   const usual: Partial<FormState> = { subcategory: last?.subcategory ?? "" };
   if (!touched.has("priority")) usual.priority = last?.priority ?? habitFor(ds, category) ?? start.priority;
   if (!touched.has("payment") && last?.payment) usual.payment = last.payment;
@@ -83,14 +99,14 @@ export function fromHistory(ds: Dataset, merchant: string, form: FormState, touc
   const any = suggestFromHistory(ds.transactions, merchant);
   if (!any) return null;
   const chosen = isSplit || touched.has("category") ? form.category : "";
-  const last = isSplit ? null : chosen ? suggestFromHistory(ds.transactions, merchant, chosen) : any;
+  const last = isSplit ? null : lastTimeAt(ds, merchant, chosen || undefined);
   const patch: Partial<FormState> = {};
   if (last) {
     if (!chosen) patch.category = last.category;
     if (!chosen || !touched.has("subcategory")) patch.subcategory = last.subcategory;
     if (!touched.has("priority")) patch.priority = last.priority;
   }
-  const payment = last?.payment || any.payment;
+  const payment = [last?.payment, any.payment].find((p) => p && ds.settings.paymentMethods.includes(p));
   if (!touched.has("payment") && payment) patch.payment = payment;
   return Object.keys(patch).length ? { patch, merchant: any.merchant } : null;
 }
@@ -98,7 +114,7 @@ export function fromHistory(ds: Dataset, merchant: string, form: FormState, touc
 /** What a recurring expense picked from the list fills in: only what's still empty */
 export function fromBill(ds: Dataset, sub: Subscription, form: FormState, touched: Touched): Partial<FormState> {
   const patch: Partial<FormState> = {};
-  if (!parseAmount(form.amount)) patch.amount = String(sub.amount);
+  if (!parseAmount(form.amount)) patch.amount = amountText(sub.amount);
   if (!form.category && ds.categories.some((c) => c.name === sub.category)) Object.assign(patch, { category: sub.category, subcategory: sub.subcategory });
   if (!form.merchant.trim() && sub.merchant) patch.merchant = sub.merchant;
   if (!form.description.trim()) patch.description = sub.name;
@@ -112,7 +128,7 @@ export function fromReceipt(ds: Dataset, read: ReceiptResult, touched: Touched):
   const put = <K extends keyof FormState>(field: K, value: FormState[K] | null | undefined) => {
     if (value && !touched.has(field)) patch[field] = value;
   };
-  if (read.amount !== null) put("amount", String(round2(Math.abs(read.amount))));
+  if (read.amount !== null) put("amount", amountText(Math.abs(read.amount)));
   if (read.date && isValidISODate(read.date) && read.date <= todayISO()) put("date", read.date);
   put("merchant", read.merchant);
   put("description", read.description);

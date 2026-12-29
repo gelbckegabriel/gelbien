@@ -25,6 +25,7 @@ import { KeptLink, keepLink } from "./entry-link";
 import { LanguageChips, LanguageMenu } from "./language";
 import { BottomNav, DesktopFab, RouteWarmup, Sidebar } from "./nav";
 import { LoadError } from "./load-error";
+import { NewMonth } from "./new-month";
 import { OfflineCopy } from "./offline-copy";
 import { OutboxSync, useSyncText, WaitingLine } from "./outbox-sync";
 import { useGate } from "./page-gate";
@@ -288,6 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <RouteWarmup />
           <OfflineCopy />
           <OutboxSync />
+          <NewMonth />
         </>
       )}
       {ready && (

@@ -8,21 +8,36 @@ import { Button } from "@/components/ui/button";
 import { LookPicker } from "@/components/ui/look-picker";
 import { Badge } from "@/components/ui/misc";
 import { NameField } from "@/components/ui/name-field";
+import { ask } from "@/lib/ask";
+import { usedBy, type InUse } from "@/lib/category-uses";
 import { CATEGORY_ICON_GROUPS } from "@/lib/defaults";
 import { inkOn } from "@/lib/entry";
-import { useI18n } from "@/lib/i18n";
+import { subKey } from "@/lib/expense-list";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import type { PaymentStyle } from "@/lib/types";
 import { cn, normalize, uid } from "@/lib/utils";
 import { DragList, LIFTED } from "../ui/drag-list";
 import type { Draft, SubDraft } from "./draft";
 
-/** How many expenses use each category, and each of its subcategories (`Category\nSubcategory`), by the names they had when loaded */
-export type Uses = Map<string, number>;
-export const usesOf = (uses: Uses, c: Draft, sub?: SubDraft) => (!c.original || (sub && !sub.original) ? 0 : uses.get(sub ? `${c.original}\n${sub.original}` : c.original) ?? 0);
+/** What uses a category, or one of its subcategories, by the names they had when loaded */
+const usesOf = (uses: InUse, c: Draft, sub?: SubDraft) => usedBy(uses, sub ? (c.original && sub.original && subKey(c.original, sub.original)) : c.original);
 
-function useUsage() {
+/** The same, in words */
+export function useUsage() {
   const { t } = useI18n();
-  return (n: number) => (n === 0 ? t("cfg.unused") : n === 1 ? t("cfg.usageOne") : t("cfg.usage", { count: n }));
+  return ({ expenses, others }: ReturnType<typeof usedBy>) =>
+    expenses === 0 ? t(others ? "cfg.usedElsewhere" : "cfg.unused") : expenses === 1 ? t("cfg.usageOne") : t("cfg.usage", { count: expenses });
+}
+
+/**
+ * Asks before a name that's in use is taken off its list (a subcategory, a payment method). Unlike a category it can't be
+ * hidden instead: what uses it keeps the name, but it's not there to pick any more.
+ */
+export function useAskToRemove() {
+  const { t } = useI18n();
+  const usage = useUsage();
+  return async (name: string, uses: ReturnType<typeof usedBy>, title: MessageKey) =>
+    !uses.any || (await ask({ icon: Trash2, title: t(title), detail: `${name} · ${usage(uses)}`, body: t("cfg.removeUsed"), action: t("common.delete") }));
 }
 
 function Disc({ c, on, className }: { c: PaymentStyle; on: boolean; className?: string }) {
@@ -58,7 +73,7 @@ export function CategoryRow({
   onRename,
 }: {
   c: Draft;
-  uses: Uses;
+  uses: InUse;
   grip: React.ReactNode;
   held: boolean;
   picked: boolean;
@@ -106,7 +121,7 @@ export function CategoryRow({
 }
 
 /** Beside the list, what's open has a heading of its own */
-export function PanelHead({ c, uses, taken, fresh, withLook, onChange }: { c: Draft; uses: Uses; taken: boolean; fresh: boolean; /** there's room for it beside the name */ withLook: boolean; onChange: (patch: Partial<Draft>) => void }) {
+export function PanelHead({ c, uses, taken, fresh, withLook, onChange }: { c: Draft; uses: InUse; taken: boolean; fresh: boolean; /** there's room for it beside the name */ withLook: boolean; onChange: (patch: Partial<Draft>) => void }) {
   const usage = useUsage();
   return (
     <div className="flex items-center gap-3.5 px-5 py-4">
@@ -164,7 +179,7 @@ export function LookPopover({
 }
 
 /** What's inside a category: its subcategories in order, and what can be done with it */
-export function PanelBody({ c, uses, withLook, onChange, onRemove }: { c: Draft; uses: Uses; /** where there's no heading for it to be in */ withLook: boolean; onChange: (patch: Partial<Draft>) => void; onRemove: () => void }) {
+export function PanelBody({ c, uses, withLook, onChange, onRemove }: { c: Draft; uses: InUse; /** where there's no heading for it to be in */ withLook: boolean; onChange: (patch: Partial<Draft>) => void; onRemove: () => void }) {
   const { t } = useI18n();
   return (
     <>
@@ -189,8 +204,9 @@ export function PanelBody({ c, uses, withLook, onChange, onRemove }: { c: Draft;
   );
 }
 
-function Subcategories({ c, uses, onChange }: { c: Draft; uses: Uses; onChange: (subs: SubDraft[]) => void }) {
+function Subcategories({ c, uses, onChange }: { c: Draft; uses: InUse; onChange: (subs: SubDraft[]) => void }) {
   const { t } = useI18n();
+  const askToRemove = useAskToRemove();
   const items = c.subs;
   const [value, setValue] = useState("");
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
@@ -215,7 +231,8 @@ function Subcategories({ c, uses, onChange }: { c: Draft; uses: Uses; onChange: 
         {(s, grip, held) => {
           const edit = editing?.key === s.key ? editing : null;
           const renamed = !!s.original && s.original !== s.name;
-          const n = usesOf(uses, c, s);
+          const used = usesOf(uses, c, s);
+          const n = used.expenses;
           return (
             <div
               className={cn(
@@ -233,9 +250,9 @@ function Subcategories({ c, uses, onChange }: { c: Draft; uses: Uses; onChange: 
                   onType={(name) => setEditing({ key: s.key, name })}
                   onDone={commit}
                   onCancel={() => setEditing(null)}
-                  onRemove={() => {
+                  onRemove={async () => {
                     setEditing(null);
-                    onChange(items.filter((x) => x.key !== s.key));
+                    if (await askToRemove(s.name, used, "cfg.removeSub")) onChange(items.filter((x) => x.key !== s.key));
                   }}
                 />
               ) : (

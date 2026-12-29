@@ -12,6 +12,8 @@ import {
   planSchedule,
   planStanding,
   type PlanPayment,
+  installmentsOwed,
+  trackedFrom,
 } from "./plans";
 import type { Plan, RateChange, Transaction } from "./types";
 import { newestFirst, round2 } from "./utils";
@@ -188,10 +190,27 @@ describe("a new rate only changes the payments from then on", () => {
   });
 });
 
+describe("something bought in the evening", () => {
+  // west of Greenwich it's already tomorrow in the timestamp, east of it it can still be yesterday
+  const at = (y: number, m: number, d: number, h: number) => new Date(y, m - 1, d, h, 30).toISOString();
+
+  it.each([1, 12, 23])("is owed from that same day (%i:30)", (hour) => {
+    const laptop = plan({ id: "lap", kind: "installments", price: 1200, downPayment: 0, rate: 0, count: 12, firstDate: "2026-12-29", createdAt: at(2026, 12, 29, hour) });
+    const transactions = planSchedule(laptop).map((pay, i) => ({ id: `${i}`, date: pay.date, amount: pay.amount, billId: "lap" }) as Transaction);
+    expect(installmentsOwed({ plans: [laptop], transactions }, "2026-12-29")).toBe(1100);
+    expect(installmentsOwed({ plans: [laptop], transactions }, "2026-12-28")).toBe(0);
+  });
+
+  it.each([1, 23])("is tracked from its own month (%i:30)", (hour) => {
+    expect(trackedFrom(plan({ firstDate: "2026-12-15", createdAt: at(2026, 12, 31, hour) }))).toBe("2026-12-15");
+    expect(trackedFrom(plan({ firstDate: "2026-06-15", createdAt: at(2026, 12, 1, hour) }))).toBe("2026-12-01");
+  });
+});
+
 describe("one-time payments and extras, at the edges", () => {
   it("pays the loan off when the one-time payment is more than what's owed", () => {
     // added once it was all paid: every payment before then happened
-    const p = plan({ price: 30000, downPayment: 0, count: 60, prepayments: [{ month: "2027-06", amount: 999999, mode: "shorten" }], createdAt: "2027-07-01T00:00:00.000Z" });
+    const p = plan({ price: 30000, downPayment: 0, count: 60, prepayments: [{ month: "2027-06", amount: 999999, mode: "shorten" }], createdAt: "2027-07-01T18:00:00.000Z" });
     const s = expectSound(p);
     expect(endOf(s)).toBe("2027-06");
     expect(balanceAt(p, "2027-06-15")).toBe(0);

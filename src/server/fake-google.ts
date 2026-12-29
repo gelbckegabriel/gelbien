@@ -10,10 +10,17 @@ interface Tab {
 }
 type Spreadsheet = Map<string, Tab>;
 
+interface NamedRange {
+  namedRangeId: string;
+  name: string;
+}
+
 /** The changes to a spreadsheet the app asks for (see changeSheet) */
 interface SheetRequest {
   addSheet?: { properties: { title: string } };
   updateSheetProperties?: { properties: { sheetId: number; title: string } };
+  addNamedRange?: { namedRange: NamedRange };
+  deleteNamedRange?: { namedRangeId: string };
   deleteDimension?: { range: { sheetId: number; dimension: "ROWS" | "COLUMNS"; startIndex: number; endIndex: number } };
 }
 interface Body {
@@ -62,6 +69,8 @@ function write(book: Spreadsheet, range: string, values: Row[]): boolean {
 
 export function fakeGoogle() {
   const books = new Map<string, Spreadsheet>();
+  /** the named ranges of each spreadsheet */
+  const named = new Map<string, NamedRange[]>();
   /** what's in the user's Drive, and what each file is marked with */
   const files: { id: string; mark: string; trashed: boolean }[] = [];
   /** answers instead of the usual ones (null: the usual one after all) */
@@ -88,11 +97,27 @@ export function fakeGoogle() {
     return {};
   }
 
+  /** Like Google: every request goes through, or none of them does. False when one can't: an id or a name that's taken, or that isn't there. */
+  function nameRanges(id: string, requests: SheetRequest[]): boolean {
+    let ranges = [...(named.get(id) ?? [])];
+    for (const { addNamedRange, deleteNamedRange } of requests) {
+      const range = addNamedRange?.namedRange;
+      if (range && ranges.some((r) => r.namedRangeId === range.namedRangeId || r.name === range.name)) return false;
+      if (range) ranges.push(range);
+      if (deleteNamedRange && !ranges.some((r) => r.namedRangeId === deleteNamedRange.namedRangeId)) return false;
+      if (deleteNamedRange) ranges = ranges.filter((r) => r.namedRangeId !== deleteNamedRange.namedRangeId);
+    }
+    named.set(id, ranges);
+    return true;
+  }
+
   function sheets(method: string, url: URL, body: Body): Response {
     const [, id, what] = /^\/v4\/spreadsheets\/([^/:]+)(.*)$/.exec(decodeURIComponent(url.pathname))!;
     const book = books.get(id);
     if (!book) return answer({ error: { message: "Requested entity was not found." } }, 404);
+    if (what === "" && url.searchParams.get("fields")!.startsWith("namedRanges")) return answer({ namedRanges: named.get(id) });
     if (what === "") return answer({ sheets: [...book].map(([title, { sheetId }]) => ({ properties: { title, sheetId } })) });
+    if (what === ":batchUpdate" && !nameRanges(id, body.requests)) return answer({ error: { message: "Invalid requests" } }, 400);
     if (what === ":batchUpdate") return answer({ replies: body.requests.map((r) => change(book, r)) });
     if (what === "/values:batchGet") {
       const ranges = url.searchParams.getAll("ranges");
@@ -137,6 +162,7 @@ export function fakeGoogle() {
 
   return {
     books,
+    named,
     /** Google answers with this from here on, when it isn't null */
     answerWith: (f: typeof instead) => (instead = f),
     /** Every spreadsheet put in the trash: they can still be opened from there */

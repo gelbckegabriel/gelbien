@@ -5,7 +5,7 @@
  */
 import { paidBy } from "./bill-match";
 import type { Dataset, Plan, PlanExtra, Prepayment, PrepayMode, RateChange, Subscription, Transaction } from "./types";
-import { addDays, addMonths, byDate, compare, dayOf, daysBetween, daysInMonth, ISO_DATE, monthOf, pad, round2, sum, todayISO } from "./utils";
+import { addDays, addMonths, byDate, compare, dayOf, daysBetween, daysInMonth, ISO_DATE, localDay, monthOf, pad, round2, sum, todayISO } from "./utils";
 
 export interface PlanPayment {
   /** 1-based */
@@ -508,7 +508,8 @@ export function installmentTransactions(p: Plan, base: Omit<Transaction, "id" | 
 
 /** From when a plan's payments are tracked: the month it was added (earlier ones happened before Gelbien knew of it) */
 export function trackedFrom(p: Plan): string {
-  const added = /^\d{4}-\d{2}/.test(p.createdAt) ? `${monthOf(p.createdAt)}-01` : "";
+  const day = localDay(p.createdAt);
+  const added = day && `${monthOf(day)}-01`;
   return added > p.firstDate ? added : p.firstDate;
 }
 
@@ -549,7 +550,7 @@ export function installmentsOwed(ds: Partial<Pick<Dataset, "plans" | "transactio
   let owed = 0;
   for (const p of ds.plans ?? []) {
     const running = p.status === "active" || asOf < p.endedOn;
-    if (p.kind !== "installments" || !running || !p.countAsDebt || (p.createdAt && p.createdAt.slice(0, 10) > asOf)) continue;
+    if (p.kind !== "installments" || !running || !p.countAsDebt || localDay(p.createdAt) > asOf) continue;
     for (const t of ds.transactions ?? []) if (t.billId === p.id && t.date > asOf) owed += t.amount;
     // the ones that were to come when the rest was cancelled were owed until then; their expenses are gone
     if (p.status !== "active") owed += sum(planSchedule(p).filter((pay) => pay.date > p.endedOn), (pay) => pay.amount);

@@ -17,6 +17,7 @@ import { downloadFile } from "@/lib/files";
 import { useI18n } from "@/lib/i18n";
 import { importMoneySheet, mergeImport, type ImportResult } from "@/lib/import-xlsx";
 import type { Dataset } from "@/lib/types";
+import { todayISO } from "@/lib/utils";
 import { datasetSchema } from "@/lib/validation";
 import { ActionTile } from "./tile";
 
@@ -67,7 +68,7 @@ function Copies({ ds }: { ds: Dataset }) {
       const { default: readExcelFile } = await import("read-excel-file/browser");
       const sheets = await readExcelFile(file);
       const result = importMoneySheet(sheets as never, locale);
-      if (!result.stats.transactions && !result.stats.categories) throw new Error("no Money Sheet tabs found");
+      if (!result.stats.transactions && !result.stats.categories) throw new Error(t("prof.data.importNoTabs"));
       setPending(result);
       setFound(result.stats);
     } catch (err) {
@@ -110,7 +111,7 @@ function Copies({ ds }: { ds: Dataset }) {
     }
   };
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = todayISO();
   const backup = () => {
     const data: Omit<Dataset, "meta"> = {
       transactions: ds.transactions,
@@ -200,11 +201,12 @@ function FileInput({ onFile, ...props }: { onFile: (file: File) => Promise<void>
 }
 
 function OfflineCopy() {
-  const { t } = useI18n();
+  const { t, f } = useI18n();
   const { mode } = useMode();
   const refresh = useRefresh();
   const [bytes, setBytes] = useState(cachedBytes);
-  const size = bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const inUnits = (n: number, unit: string, digits: number) => new Intl.NumberFormat(f.intl, { style: "unit", unit, maximumFractionDigits: digits }).format(n);
+  const size = bytes > 1024 * 1024 ? inUnits(bytes / 1024 / 1024, "megabyte", 1) : inUnits(Math.max(1, bytes / 1024), "kilobyte", 0);
   return (
     <ActionTile
       icon={Trash2}

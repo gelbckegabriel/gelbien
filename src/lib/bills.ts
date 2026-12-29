@@ -2,7 +2,7 @@
  * Recurring bills (the Subscriptions list): when they are charged, whether a charge was already
  * logged, and the expense to log for one. Pure, so it runs the same in demo and Google mode.
  */
-import { looksLikeBill, paidBy } from "./bill-match";
+import { looksLikeBill, paidBy, paymentsByCharge } from "./bill-match";
 import { guessKind } from "./defaults";
 import { loanPayments, planCharges, planSchedule } from "./plans";
 import type { Cycle, Dataset, Plan, Subscription, Transaction } from "./types";
@@ -60,6 +60,17 @@ export function billDates(sub: Subscription, from: string, to: string): string[]
   return out;
 }
 
+/** How far off a charge can be and still be the one an expense paid instead: a monthly bill's is at most the month before's, or the next */
+const REACH: Record<Cycle, number> = { weekly: 7, monthly: 38, bimonthly: 0, quarterly: 0, semiannual: 0, annual: 0 };
+
+/** A bill's charges between `from` and `to`, each with the expense that paid it, if any */
+function chargesOf(sub: Subscription, from: string, to: string, transactions: Transaction[]): LoggedCharge[] {
+  const around = billDates(sub, addDays(from, -REACH[sub.cycle]), addDays(to, REACH[sub.cycle]));
+  if (!around.some((d) => d >= from && d <= to)) return [];
+  const paid = paymentsByCharge(sub, around, transactions);
+  return around.filter((d) => d >= from && d <= to).map((date) => ({ sub, date, paid: paid.get(date) }));
+}
+
 export interface YearAhead {
   /** twelve months in a row, from this one — or from the next when nothing is charged in what's left of it */
   months: { month: string; charges: number; /** this month's, already logged */ paid: boolean }[];
@@ -78,7 +89,8 @@ export function yearAhead(sub: Subscription, transactions: Transaction[], today 
   const free = sub.status === "trial" ? sub.trialEnd : "";
   const month = monthOf(today);
   const inMonth = (m: string) => (running ? billDates(live, `${m}-01`, lastDayOf(m)).filter((d) => d > free) : []);
-  const isPaid = (d: string) => !dayless && !!paidBy(sub, d, transactions);
+  const paid = dayless ? [] : chargesOf(live, `${month}-01`, `${addMonths(month, 12)}-28`, transactions).filter((c) => c.paid).map((c) => c.date);
+  const isPaid = (d: string) => paid.includes(d);
   // this month: what's still to come, and what was paid
   const left = inMonth(month).filter((d) => d >= today || isPaid(d));
   const first = left.length ? month : addMonths(month, 1);
@@ -105,13 +117,14 @@ export const chargeKey = (c: BillCharge) => `${c.sub.id}|${c.date}`;
 
 /** Every charge between `from` and `to` (inclusive) — loan payments included — by date, each with the expense that paid it, if any. */
 export function chargesBetween(ds: BillsData, from: string, to: string): LoggedCharge[] {
-  const bills = ds.subscriptions.flatMap((sub) => billDates(sub, from, to).map((date): LoggedCharge => ({ sub, date, paid: paidBy(sub, date, ds.transactions) })));
+  const bills = ds.subscriptions.flatMap((sub) => chargesOf(sub, from, to, ds.transactions));
   const loans = (ds.plans ?? []).flatMap((plan) => {
     const schedule = planSchedule(plan, ds.settings?.currency);
-    // a loan payment also counts as paid whenever the loan counts it (one logged on another day, paid ahead): worked out only if it comes to that
-    let counted: (Transaction | undefined)[] | undefined;
-    const countedFor = (date: string) => (counted ??= loanPayments(plan, schedule, ds.transactions).by)[schedule.findIndex((p) => p.date === date)];
-    return planCharges(plan, from, to, ds.settings?.currency).map((c): LoggedCharge => ({ ...c, paid: paidBy(c.sub, c.date, ds.transactions) ?? countedFor(c.date) }))
+    const charges = planCharges(plan, from, to, ds.settings?.currency);
+    if (!charges.length) return [];
+    // the payments the loan counts, each for one of its own (also one logged on another day, or paid ahead)
+    const { by } = loanPayments(plan, schedule, ds.transactions);
+    return charges.map((c): LoggedCharge => ({ ...c, paid: by[schedule.findIndex((p) => p.date === c.date)] }))
       // nobody's asked about one it was stopped before paying
       .filter((c) => plan.status === "active" || c.paid);
   });
@@ -203,20 +216,24 @@ export function priceRises(ds: Pick<Dataset, "subscriptions" | "transactions">, 
  * The expense to log when a bill is marked paid — copying how the last one was logged, if any. `amount` is
  * what it was this time, for one that changes.
  * `paidOn` is for a charge paid ahead of time: the expense is dated that day when it still counts
- * for this charge (see paidBy), otherwise on the charge date.
+ * for this charge (see paidBy), otherwise on the charge date. What the bill doesn't say is only taken from the last one
+ * while it's still there: a subcategory or a payment method deleted since isn't brought back.
  */
-export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" | "settings">, now = new Date().toISOString(), paidOn?: string, amount = c.sub.amount): Transaction {
+export function billTransaction(c: BillCharge, ds: Pick<Dataset, "transactions" | "settings"> & Partial<Pick<Dataset, "categories">>, now = new Date().toISOString(), paidOn?: string, amount = c.sub.amount): Transaction {
   const { sub } = c;
   const last = ds.transactions.find((t) => t.billId === sub.id || (!t.billId && looksLikeBill(t, sub)));
+  const listed = ds.categories?.find((x) => x.name === sub.category)?.subcategories;
+  const lastSubcategory = last && last.category === sub.category && (!listed || listed.includes(last.subcategory)) ? last.subcategory : "";
+  const lastPayment = last && ds.settings.paymentMethods.includes(last.payment) ? last.payment : "";
   const countsOn = (date: string) => !!paidBy(sub, c.date, [{ date, billId: sub.id, category: "", merchant: "", description: "" }]);
   return {
     id: uid("t"),
     date: paidOn && paidOn < c.date && countsOn(paidOn) ? paidOn : c.date,
     category: sub.category,
-    subcategory: sub.subcategory || last?.subcategory || "",
+    subcategory: sub.subcategory || lastSubcategory,
     description: sub.name,
     amount: round2(amount),
-    payment: sub.payment || last?.payment || ds.settings.paymentMethods[0] || "",
+    payment: sub.payment || lastPayment || ds.settings.paymentMethods[0] || "",
     type: "fixed",
     // the bill's own priority; a loan's payment as the last one was logged
     priority: c.plan ? (last?.priority ?? "important") : sub.priority,

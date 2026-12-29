@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../defaults";
 import type { Dataset } from "../types";
 import { datasetSchema } from "../validation";
+import { summarizeMonth } from "../finance";
+import { buildDemoDataset } from "../demo";
+import { toCacheText } from "./cache-text";
+import { createOutbox } from "./outbox";
 import { RECORD, restoreCache, upgradeDataset } from "./upgrade";
 
 // A dataset as the first release stored it: before split purchases, bill links, recurring kinds /
@@ -54,6 +58,20 @@ describe("upgradeDataset", () => {
   });
 });
 
+describe("dates typed by hand in the sheet", () => {
+  const typed = (date: string) => ({ ...stored(), transactions: [{ ...stored().transactions[0], date }] });
+
+  it("are read in a copy from before they were, and one that can't be is left out: it would crash the page", () => {
+    expect(upgradeDataset(typed("31/12/2026")).transactions[0].date).toBe("2026-12-31");
+    expect(upgradeDataset(typed("last Friday")).transactions).toEqual([]);
+  });
+
+  it("don't keep a backup from being restored", () => {
+    expect(datasetSchema.parse(typed("31/12/2026")).transactions[0].date).toBe("2026-12-31");
+    expect(datasetSchema.safeParse(typed("last Friday")).success).toBe(false);
+  });
+});
+
 describe("restoreCache", () => {
   it("upgrades the sheet this browser cached under an older version, before anything reads it", () => {
     const session = { user: { email: "me@example.com" } };
@@ -84,5 +102,47 @@ describe("restoreCache", () => {
     const over = (ds: Dataset, user: string) => ({ ...ds, transactions: user === "user-1" ? [] : ds.transactions });
     const [q] = restoreCache(cached, over).clientState.queries;
     expect((q.state.data as Dataset).transactions).toEqual([]);
+  });
+
+  it("brings changes up to date that have been waiting since before an update", () => {
+    const user = "user-1";
+    const old = <T extends object>(record: T, ...added: (keyof T)[]) => Object.fromEntries(Object.entries(record).filter(([k]) => !added.includes(k as keyof T)));
+    const waiting = [
+      { op: "upsertMoneyIn", entry: old({ ...RECORD.moneyIn, id: "in", date: "2026-08-20", amount: 50 }, "goes") },
+      { op: "addTransaction", tx: old({ ...RECORD.transactions, id: "t2", date: "2026-08-20", category: "Groceries", amount: 5 }, "prices", "group", "billId") },
+      // goes through the money in there is, the one above included
+      { op: "saveCategories", categories: [{ ...FIRST_RELEASE.categories[0], name: "Food" }], renames: [{ from: "Groceries", to: "Food" }] },
+    ];
+    const kept = JSON.stringify([{ id: "w", user, ms: waiting }]);
+    const nothing = () => undefined;
+    const box = createOutbox({ storage: () => ({ getItem: () => kept, setItem: nothing, removeItem: nothing }), send: async () => ({ syncedAt: "" }), alone: (fn) => fn(), onHeld: nothing, onSent: nothing, onRefused: nothing });
+    const cached = JSON.stringify({ clientState: { queries: [{ queryKey: ["dataset", "google", user], state: { data: FIRST_RELEASE } }] } });
+    const ds = restoreCache(cached, box.over).clientState.queries[0].state.data as Dataset;
+    expect(ds.moneyIn).toEqual([{ ...RECORD.moneyIn, id: "in", date: "2026-08-20", amount: 50, goes: [] }]);
+    expect(ds.transactions.map((t) => [t.id, t.category, t.prices])).toEqual([["t2", "Food", []], ["t1", "Food", []]]);
+    expect(summarizeMonth(ds, "2026-08", "2026-08-21").total).toBe(125.5);
+  });
+});
+
+describe("this browser's copy, as it's written down", () => {
+  const client = (data: unknown) => ({ timestamp: 1, buster: "v5", clientState: { mutations: [], queries: [{ queryKey: ["session"], state: { status: "success", data: { user: { sub: "u1" } } } }, { queryKey: ["dataset", "google", "u1"], state: { status: "success", data } }] } }) as never;
+  const demo = buildDemoDataset("en", "2026-12-21");
+  const ds: Dataset = { ...demo, transactions: [{ ...demo.transactions[0], description: "Café — 日本 😀 \\u0041", prices: [1, 2.5] }, ...demo.transactions.slice(1)] };
+
+  it("comes back exactly as it was", () => {
+    const back = restoreCache(toCacheText(client(ds)));
+    expect(back.clientState.queries[1].state.data).toEqual(ds);
+    expect(back.clientState.queries[0].state.data).toEqual({ user: { sub: "u1" } });
+  });
+
+  it("takes half the room, and never the two bytes a letter that one long dash costs the whole text", () => {
+    const text = toCacheText(client(ds));
+    expect([...text].every((c) => c.charCodeAt(0) < 256)).toBe(true);
+    const each = (n: number) => toCacheText(client({ ...ds, transactions: Array.from({ length: n }, (_, i) => demo.transactions[i % demo.transactions.length]) })).length;
+    expect((each(2_000) - each(1_000)) / 1_000).toBeLessThan(230);
+  });
+
+  it("is still read when it's from before it was written like this", () => {
+    expect(restoreCache(JSON.stringify(client(ds))).clientState.queries[1].state.data).toEqual(ds);
   });
 });

@@ -4,15 +4,15 @@ import { Archive, CreditCard, History, PiggyBank, StickyNote, Trash2 } from "luc
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ask } from "@/lib/ask";
-import { useMutate, useSaving } from "@/lib/data/hooks";
+import { useMutate, useNewIds, useSaving } from "@/lib/data/hooks";
 import { INSTITUTIONS } from "@/lib/defaults";
 import { accountAhead, accountHistory, checkInStatus, latestBalances } from "@/lib/goals";
 import { planStanding } from "@/lib/plans";
 import { useI18n } from "@/lib/i18n";
 import type { Course } from "@/lib/plot";
-import { ACCOUNT_TYPES, DEBT_TYPES, isDebt, type Account, type AccountType, type Dataset } from "@/lib/types";
+import { ACCOUNT_TYPES, DEBT_TYPES, isDebt, type Account, type AccountType, type Dataset, type Mutation } from "@/lib/types";
 import { useView } from "@/lib/ui-store";
-import { addMonths, clamp, currentMonth, monthOf, parseAmount, round2, todayISO, uid } from "@/lib/utils";
+import { addMonths, amountText, clamp, currentMonth, monthOf, parseAmount, parseRate, round2, todayISO } from "@/lib/utils";
 import { DataTable, GOLD, GOOD } from "../charts/kit";
 import { CourseChart, CourseSpark, WAS_COLOR } from "../charts/plan-charts";
 import { AmountField } from "../entry/amount";
@@ -56,6 +56,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const { t, f } = useI18n();
   const mutate = useMutate();
   const [saving, run] = useSaving();
+  const newId = useNewIds();
   const { wide, swipe } = useEntryLayout();
   const strip = useRef<StripHandle>(null);
   const now = currentMonth();
@@ -66,7 +67,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const [ownColor, setOwnColor] = useState(!!account && account.color.toLowerCase() !== TYPE_COLOR[account.type]);
   const [name, setName] = useState(account?.name ?? "");
   const [institution, setInstitution] = useState(account?.institution ?? "");
-  const [balance, setBalance] = useState(last ? String(last.balance) : "");
+  const [balance, setBalance] = useState(last ? amountText(last.balance) : "");
   const [archived, setArchived] = useState(account?.archived ?? false);
   const [notes, setNotes] = useState(account?.notes ?? "");
   const [noting, setNoting] = useState(!!account?.notes);
@@ -91,7 +92,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const typed = balance.trim() === "" ? null : round2(parseAmount(balance));
   const current = typed ?? last?.balance ?? 0;
   const changed = !!last && typed !== null && typed !== last.balance;
-  const depValue = type === "property" ? clamp(round2(parseAmount(depreciation)), 0, 100) : 0;
+  const depValue = type === "property" ? clamp(round2(parseRate(depreciation)), 0, 100) : 0;
   const history = accountHistory(account ? ds.balances : [], account?.id ?? "", now);
   // a loan from the Budget page keeps what it owes here: it's paid off when its last payment is
   const loan = account && owe ? ds.plans.find((p) => p.accountId === account.id && p.status === "active") : undefined;
@@ -105,7 +106,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
   const save = async () => {
     if (saving) return;
     const next: Account = {
-      id: account?.id ?? uid("acc"),
+      id: account?.id ?? newId("acc"),
       name: name.trim() || kind,
       institution: institution.trim(),
       type,
@@ -116,14 +117,14 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
       depreciation: depValue,
       hadBefore: joined && hadBefore,
     };
-    const writes = [mutate.save({ op: "upsertAccount", account: next })];
+    const writes: Mutation[] = [{ op: "upsertAccount", account: next }];
     const closing = archived && !account?.archived;
     // A closed account drops to zero so it stops counting toward net worth from now on.
-    if (closing) writes.push(mutate.save({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: 0 }] }));
+    if (closing) writes.push({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: 0 }] });
     else if (typed !== null && (!last || last.balance !== typed)) {
-      writes.push(mutate.save({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: typed }] }));
+      writes.push({ op: "saveBalances", balances: [{ accountId: next.id, date: todayISO(), balance: typed }] });
     }
-    if (!(await run(() => Promise.all(writes)))) return;
+    if (!(await run(() => mutate.save(writes)))) return;
     toast.success(t("acc.saved"));
     onClose();
   };
@@ -135,11 +136,11 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
     // its balances out of every past month's net worth. Once closed, deleting erases it for good.
     if (!account.archived && ds.balances.some((b) => b.accountId === account.id && b.date < todayISO())) {
       if (!(await ask({ icon: Archive, tone: "gold", title: t("acc.closeInstead"), detail: account.name, body: t("acc.closeBody"), action: t("acc.close") }))) return;
-      const writes = [
-        mutate.save({ op: "upsertAccount", account: { ...account, archived: true } }),
-        mutate.save({ op: "saveBalances", balances: [{ accountId: account.id, date: todayISO(), balance: 0 }] }),
+      const writes: Mutation[] = [
+        { op: "upsertAccount", account: { ...account, archived: true } },
+        { op: "saveBalances", balances: [{ accountId: account.id, date: todayISO(), balance: 0 }] },
       ];
-      if (!(await run(() => Promise.all(writes)))) return;
+      if (!(await run(() => mutate.save(writes)))) return;
       toast.success(t("acc.closed"));
       onClose();
       return;
@@ -275,7 +276,7 @@ export function AccountDialog({ ds, open, account, onClose }: { ds: Dataset; ope
             : [],
           legendNote: changed ? undefined : t(owe ? "acc.hist.noteOwed" : "acc.hist.note"),
           changed,
-          onReset: () => setBalance(last ? String(last.balance) : ""),
+          onReset: () => setBalance(last ? amountText(last.balance) : ""),
           sliders: [],
         }
       : undefined;

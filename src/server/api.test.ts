@@ -6,6 +6,7 @@ import { GET as session } from "@/app/api/auth/session/route";
 import { GET as readData, POST as writeData } from "@/app/api/data/route";
 import { POST as writeReceipt } from "@/app/api/receipts/route";
 import { POST as recoverSheet } from "@/app/api/sheet/route";
+import { gunzip, gzip, jsonIn, jsonRequest, ZIPPED } from "@/lib/data/gzip";
 import { applyMutationToDataset } from "@/lib/data/reducer";
 import { buildDemoDataset } from "@/lib/demo";
 import { extraPaymentLink } from "@/lib/plans";
@@ -146,6 +147,262 @@ describe("every change", () => {
     // the answer to a save can get lost on the way back: it's sent again
     expect((await send(m)).status).toBe(200);
     expect(content(await (await read()).json())).toEqual(after);
+    // and nothing's left in it of how it was done (sheet-mark.ts)
+    expect([...google.named.values()].flat()).toEqual([]);
+  });
+});
+
+describe("years of expenses", () => {
+  const { meta, ...data } = everything();
+  void meta;
+  const many: Mutation = { op: "replaceAll", data: { ...data, transactions: Array.from({ length: 6_000 }, (_, i) => ({ ...data.transactions[i % data.transactions.length], id: `t${i}`, group: "", billId: "" })) } };
+
+  it("go zipped both ways, far under what Vercel takes", async () => {
+    await signIn();
+    const { body, headers } = await jsonRequest(many);
+    expect(headers[ZIPPED]).toBe("1");
+    expect((body as Blob).size).toBeLessThan(JSON.stringify(many).length / 5);
+    const url = `${ORIGIN}/api/data?locale=en`;
+    expect((await writeData(new Request(url, { method: "POST", headers: { ...headers, "x-gelbien": "1", "x-gelbien-user": "u1" }, body }))).status).toBe(200);
+
+    const asked = () => readData(new Request(url, { headers: { [ZIPPED]: "1" } }));
+    expect((await (await asked()).blob()).size).toBeLessThan(1_000_000);
+    const res = await asked();
+    // Next takes it off, and the browser would be left with something it can't read
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(((await jsonIn(res)) as Dataset).transactions).toHaveLength(6_000);
+    // one that doesn't ask, from before this, gets it as it was
+    expect(((await (await read()).json()) as Dataset).transactions).toHaveLength(6_000);
+  });
+
+  it("a small one goes as it is, and one that unzips into too much is turned away", async () => {
+    expect((await jsonRequest({ op: "deleteGoal", id: "g" })).body).toBe('{"op":"deleteGoal","id":"g"}');
+    expect(await gunzip(gzip("x".repeat(5_000)), 4_000)).toBeNull();
+    expect(await gunzip(gzip("é — 日本"), 4_000)).toBe("é — 日本");
+  });
+
+  it("an answer that was cut short is no answer, never an empty one", async () => {
+    const whole = await new Response(gzip(JSON.stringify(data))).arrayBuffer();
+    const cut = (length: number, headers: HeadersInit) => jsonIn(new Response(whole.slice(0, length), { headers }));
+    await expect(cut(whole.byteLength, { [ZIPPED]: "1" })).resolves.toMatchObject({ settings: data.settings });
+    await expect(cut(whole.byteLength / 2, { [ZIPPED]: "1" })).rejects.toThrow();
+    await expect(jsonIn(new Response("<html>Sign in to this Wi-Fi"))).rejects.toThrow();
+  });
+});
+
+describe("renames that meet", () => {
+  const start = everything();
+  const used = (ds: Dataset, of: "category" | "payment") => {
+    const by: Record<string, number> = {};
+    for (const t of ds.transactions) by[t[of]] = (by[t[of]] ?? 0) + 1;
+    return by;
+  };
+  /** The two first categories with expenses, and the two first payment methods */
+  const [a, b] = start.categories.map((c) => c.name).filter((name) => used(start, "category")[name]);
+  const [visa, debit] = Object.keys(used(start, "payment"));
+  const called = (to: Record<string, string>) => (name: string) => to[name] ?? name;
+  const categories = (to: Record<string, string>): Mutation => ({
+    op: "saveCategories",
+    categories: start.categories.map((c) => ({ ...c, name: called(to)(c.name) })),
+    renames: Object.entries(to).map(([from, name]) => ({ from, to: name })),
+  });
+  const payments = (to: Record<string, string>): Mutation => ({
+    op: "saveSettings",
+    settings: { ...start.settings, paymentMethods: start.settings.paymentMethods.map(called(to)) },
+    paymentRenames: Object.entries(to).map(([from, name]) => ({ from, to: name })),
+  });
+
+  it.each([
+    ["a category takes the name of another that's renamed too", "category", categories({ [a]: b, [b]: "Third" }), { [b]: used(start, "category")[a], Third: used(start, "category")[b] }],
+    ["two categories swap names", "category", categories({ [a]: b, [b]: a }), { [b]: used(start, "category")[a], [a]: used(start, "category")[b] }],
+    ["the same with payment methods", "payment", payments({ [visa]: debit, [debit]: "Third" }), { [debit]: used(start, "payment")[visa], Third: used(start, "payment")[debit] }],
+  ] as const)("%s: sent again, or laid over the sheet that has it, nothing gets mixed", async (_, of, m, expected) => {
+    await signIn();
+    await send({ op: "replaceAll", data: start });
+    for (let sent = 0; sent < 2; sent++) {
+      expect((await send(m)).status).toBe(200);
+      const now = (await (await read()).json()) as Dataset;
+      expect(used(now, of)).toMatchObject(expected);
+      expect(used(applyMutationToDataset(now, m), of)).toEqual(used(now, of));
+    }
+  });
+});
+
+describe("changes that meet", () => {
+  const some = everything().transactions.slice(0, 6).map((t, i) => ({ ...t, id: `r${i}`, description: `row ${i}`, group: "", billId: "" }));
+  const left = async () => ((await (await read()).json()) as Dataset).transactions.map((t) => `${t.id}: ${t.description}`).sort();
+  /** Google takes its time to write: long enough for anything else to get in between */
+  const slowly = (isWrite: (method: string, url: string) => boolean) => {
+    const real = google.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (isWrite(init?.method ?? "GET", decodeURIComponent(url))) await new Promise((resolve) => setTimeout(resolve, 30));
+      return real(url, init);
+    });
+  };
+  beforeEach(async () => {
+    await signIn();
+    await send({ op: "replaceAll", data: { ...everything(), transactions: some } });
+  });
+
+  it("an expense changed as another device deletes one above it is written over its own row", async () => {
+    slowly((method) => method === "PUT");
+    await Promise.all([send({ op: "updateTransaction", tx: { ...some[3], description: "changed" } }), send({ op: "deleteTransaction", id: "r1" })]);
+    expect(await left()).toEqual(["r0: row 0", "r2: row 2", "r3: changed", "r4: row 4", "r5: row 5"]);
+  });
+
+  it("a save sent again while the first try is still going isn't added twice", async () => {
+    slowly((_, url) => url.includes(":append"));
+    const add = { op: "addTransaction", tx: { ...some[0], id: "new" } };
+    await Promise.all([send(add), send(add)]);
+    const { rows } = [...google.books.values()][0].get("Transactions")!;
+    expect(rows.filter((r) => r[0] === "new")).toHaveLength(1);
+  });
+
+  it("one that fails doesn't hold up the next", async () => {
+    google.answerWith((method) => (method === "PUT" ? answer({ error: { message: "down" } }, 503) : null));
+    const [refused, deleted] = await Promise.all([send({ op: "updateTransaction", tx: some[3] }), send({ op: "deleteTransaction", id: "r1" })]);
+    expect([refused.status, deleted.status]).toEqual([502, 200]);
+  });
+
+  it("one that's in the sheet twice (two servers, say) counts once, and both go when it's deleted", async () => {
+    const { rows } = [...google.books.values()][0].get("Transactions")!;
+    rows.push([...rows[2]]);
+    expect(await left()).toHaveLength(6);
+    await send({ op: "deleteTransaction", id: "r1" });
+    expect(await left()).toEqual(["r0: row 0", "r2: row 2", "r3: row 3", "r4: row 4", "r5: row 5"]);
+  });
+
+  it("gives an id of its own to an expense, or a recurring payment, that got another's from an import", async () => {
+    const twice = { ...some[0], id: "imp_20261201_0000" };
+    const [bill] = everything().subscriptions;
+    await send({
+      op: "replaceAll",
+      data: {
+        ...everything(),
+        transactions: [{ ...twice, description: "Milk", createdAt: "2026-12-01T10:00:00.000Z" }, { ...twice, description: "Bread", createdAt: "2026-12-05T10:00:00.000Z" }],
+        subscriptions: [{ ...bill, id: "imp_sub_0", name: "Netflix" }, { ...bill, id: "imp_sub_0", name: "Spotify" }],
+      },
+    });
+    // deleted from a page opened before they had one each: only the first of them goes, as it always did
+    const { rows } = [...google.books.values()][0].get("Transactions")!;
+    const both = rows.map((row) => [...row]);
+    await send({ op: "deleteTransaction", id: twice.id });
+    expect(rows.slice(1).map((row) => row[4]).filter(Boolean)).toEqual(["Bread"]);
+    rows.splice(0, rows.length, ...both);
+
+    const ds = (await (await read()).json()) as Dataset;
+    expect(new Set(ds.transactions.map((t) => t.id)).size).toBe(2);
+    expect(new Set(ds.subscriptions.map((s) => s.id)).size).toBe(2);
+    // the sheet has them now: the right one goes
+    await send({ op: "deleteTransaction", id: ds.transactions.find((t) => t.description === "Bread")!.id });
+    const after = (await (await read()).json()) as Dataset;
+    expect(after.transactions.map((t) => t.description)).toEqual(["Milk"]);
+    expect(after.subscriptions.map((s) => s.name)).toEqual(["Netflix", "Spotify"]);
+  });
+});
+
+describe("changes that meet on two servers", () => {
+  const some = everything().transactions.slice(0, 6).map((t, i) => ({ ...t, id: `r${i}`, description: `row ${i}`, group: "", billId: "" }));
+  const left = async () => ((await (await read()).json()) as Dataset).transactions.map((t) => `${t.id}: ${t.description}`).sort();
+  const changed: Mutation = { op: "updateTransaction", tx: { ...some[3], description: "changed" } };
+  const id = () => [...google.books.keys()][0];
+  /** Another server: the same code, with nothing in common but the spreadsheet */
+  const another = async () => {
+    vi.resetModules();
+    const { POST } = await import("@/app/api/data/route");
+    return (m: Mutation) => POST(new Request(`${ORIGIN}/api/data?locale=en`, { method: "POST", headers: { "x-gelbien": "1", "x-gelbien-user": "u1" }, body: JSON.stringify(m) }));
+  };
+  /** What Google does with a request, by what's in it; null for the usual */
+  const when = (does: (method: string, body: string) => Promise<Response | null> | null) => {
+    const real = google.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (await does(init?.method ?? "GET", String(init?.body ?? ""))) ?? real(url, init));
+  };
+  const slow = () => new Promise<null>((resolve) => setTimeout(resolve, 30, null));
+
+  beforeEach(async () => {
+    await signIn();
+    await send({ op: "replaceAll", data: { ...everything(), transactions: some } });
+  });
+
+  it("an expense changed as another device deletes one above it is written over its own row", async () => {
+    const sendThere = await another();
+    when((method) => (method === "PUT" ? slow() : null));
+    await Promise.all([send(changed), sendThere({ op: "deleteTransaction", id: "r1" })]);
+    expect(await left()).toEqual(["r0: row 0", "r2: row 2", "r3: changed", "r4: row 4", "r5: row 5"]);
+  });
+
+  it("two deletions take out their own rows, and two check-ins are both kept", async () => {
+    const sendThere = await another();
+    when((_, body) => (/deleteDimension|"Balances/.test(body) ? slow() : null));
+    await Promise.all([send({ op: "deleteTransaction", id: "r4" }), sendThere({ op: "deleteTransaction", id: "r1" })]);
+    expect(await left()).toEqual(["r0: row 0", "r2: row 2", "r3: row 3", "r5: row 5"]);
+
+    const checkIn = (balance: number): Mutation => ({ op: "saveBalances", balances: [{ accountId: `acc_${balance}`, date: "2026-12-21", balance }] });
+    await Promise.all([send(checkIn(11)), sendThere(checkIn(22))]);
+    const { balances } = (await (await read()).json()) as Dataset;
+    expect(balances.filter((b) => [11, 22].includes(b.balance))).toHaveLength(2);
+    expect(google.named.get(id())).toEqual([]);
+  });
+
+  it("what a server left behind when it went away is taken over, by one", async () => {
+    const [mark, turn] = ["gelbien_saving", "gelbien_turn_gone"];
+    google.named.set(id(), [{ namedRangeId: mark, name: `${mark}_${Date.now() - 61_000}` }, { namedRangeId: turn, name: turn }, { namedRangeId: "mine", name: "Rent" }]);
+    const sendThere = await another();
+    const answers = await Promise.all([send(changed), sendThere({ op: "deleteTransaction", id: "r1" })]);
+    expect(answers.map((r) => r.status)).toEqual([200, 200]);
+    expect(await left()).toEqual(["r0: row 0", "r2: row 2", "r3: changed", "r4: row 4", "r5: row 5"]);
+    // the user's own ranges are theirs
+    expect(google.named.get(id())).toEqual([{ namedRangeId: "mine", name: "Rent" }]);
+  });
+
+  it("one that's still at it is waited for, and then the change is told to wait, but nothing that's only added", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      google.named.set(id(), [{ namedRangeId: "gelbien_saving", name: `gelbien_saving_${Date.now()}` }]);
+      expect((await send({ op: "addTransaction", tx: { ...some[0], id: "r6", description: "row 6" } })).status).toBe(200);
+      let answer: Response | undefined;
+      void send(changed).then((res) => (answer = res));
+      // a pause at a time, with a real moment in between for all that isn't a pause
+      for (let i = 0; i < 60 && !answer; i++) {
+        await vi.advanceTimersByTimeAsync(250);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(await status(answer!)).toEqual([502, "unavailable"]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await left()).toEqual(["r0: row 0", "r1: row 1", "r2: row 2", "r3: row 3", "r4: row 4", "r5: row 5", "r6: row 6"]);
+  });
+
+  it("one whose mark went in but whose answer was lost doesn't keep the next one waiting", async () => {
+    const real = google.fetch;
+    let lost = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const res = await real(url, init);
+      return String(init?.body ?? "").includes("addNamedRange") && !lost++ ? answer({ error: { message: "gone" } }, 503) : res;
+    });
+    expect((await send(changed)).status).toBe(502);
+    expect(google.named.get(id())).toEqual([]);
+    expect((await send(changed)).status).toBe(200);
+    expect(await left()).toContain("r3: changed");
+  });
+
+  it("goes on without a mark where Google won't have any, and past one that couldn't be taken off", async () => {
+    const refuse = (what: string, code: number) => when((_, body) => (body.includes(what) ? Promise.resolve(answer({ error: { message: "no" } }, code)) : null));
+    const sendThere = await another();
+    refuse("addNamedRange", 400);
+    expect((await sendThere(changed)).status).toBe(200);
+    expect(await left()).toContain("r3: changed");
+
+    refuse("deleteNamedRange", 503);
+    expect((await send({ op: "deleteTransaction", id: "r1" })).status).toBe(200);
+    expect(google.named.get(id())).toHaveLength(2);
+    vi.stubGlobal("fetch", google.fetch);
+    const before = Date.now();
+    expect((await send({ op: "deleteTransaction", id: "r2" })).status).toBe(200);
+    expect(Date.now() - before).toBeLessThan(1_000);
+    expect(await left()).toEqual(["r0: row 0", "r3: changed", "r4: row 4", "r5: row 5"]);
+    expect(google.named.get(id())).toEqual([]);
   });
 });
 
@@ -197,6 +454,19 @@ describe("what's refused", () => {
     expect((await send({ op: "deleteGoal", id: "" })).status).toBe(400);
     expect((await send({ op: "dropEverything" })).status).toBe(400);
     expect(JSON.stringify([...google.books.values()].map((b) => [...b]))).toBe(sheet);
+  });
+
+  it("doesn't put a receipt, or a new spreadsheet, in the Drive of whoever signed in since", async () => {
+    await signIn();
+    const files = google.books.size;
+    const form = new FormData();
+    form.set("file", new File(["x"], "r.png", { type: "image/png" }));
+    const other = { "x-gelbien": "1", "x-gelbien-user": "u2" };
+    expect(await status(await writeReceipt(new Request(`${ORIGIN}/api/receipts`, { method: "POST", headers: other, body: form })))).toEqual([409, "user"]);
+    expect(await status(await recoverSheet(new Request(`${ORIGIN}/api/sheet`, { method: "POST", headers: other, body: JSON.stringify({ do: "new", locale: "en" }) })))).toEqual([409, "user"]);
+    expect(google.books.size).toBe(files);
+    // it isn't a login that expired
+    expect((await (await session()).json()).user).toMatchObject({ sub: "u1" });
   });
 
   it("only takes receipts it can keep", async () => {
@@ -402,6 +672,29 @@ describe("a spreadsheet changed by hand", () => {
     expect((await send({ op: "deleteTransaction", id: "mine" })).status).toBe(400);
     expect((await send({ op: "saveTransactionGroup", group: "g", txs: [] })).status).toBe(400);
     expect(JSON.stringify(rows)).toBe(as);
+  });
+
+  it("reads a date typed as text, and says which rows it can't make out, without ever losing them", async () => {
+    const { rows } = book().get("Transactions")!;
+    const [mine] = rows.slice(1);
+    const typed = (id: string, date: string) => mine.map((cell, i) => (i === 0 ? id : i === 1 ? date : cell));
+    rows.push(typed("typed", "31/12/2026"), typed("odd", "last Friday"));
+    const ds = (await (await read()).json()) as Dataset;
+    expect(new Map(ds.transactions.map((t) => [t.id, t.date]))).toEqual(new Map([["typed", "2026-12-31"], ["mine", mine[1]]]));
+    expect(ds.meta.problem).toEqual({ kind: "dates", tab: "Transactions", rows: "4" });
+
+    // its category renamed, it's still there to be put right
+    const { category } = ds.transactions[0];
+    await send({ op: "saveCategories", categories: ds.categories.map((c) => (c.name === category ? { ...c, name: "Renamed" } : c)), renames: [{ from: category, to: "Renamed" }] });
+    expect(rows.slice(1).map((r) => [r[0], r[2]])).toEqual([["mine", "Renamed"], ["typed", "Renamed"], ["odd", "Renamed"]]);
+    // nor does it go with an import, which writes everything again
+    const { meta, ...data } = ds;
+    void meta;
+    await send({ op: "replaceAll", data: { ...data, transactions: data.transactions.map((t) => ({ ...t, category: "Renamed" })) } });
+    expect(rows.slice(1).map((r) => r[0]).sort()).toEqual(["mine", "odd", "typed"]);
+    rows[3][1] = "2026-12-18";
+    const after = (await (await read()).json()) as Dataset;
+    expect([after.transactions.length, after.meta.problem]).toEqual([3, undefined]);
   });
 
   it("says so when the row with the columns' names is gone", async () => {
