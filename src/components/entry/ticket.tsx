@@ -124,10 +124,10 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
 }
 
 /** Larger screens: the ticket lying on its side, what's written on it and a stub to tear off */
-export function WideTicket({ stub, stubClass, actions, children, paper, style }: { stub: React.ReactNode; stubClass?: string; actions?: React.ReactNode; children: React.ReactNode; /** the part that's written on, without the stub */ paper?: React.Ref<HTMLDivElement>; style?: React.CSSProperties }) {
+export function WideTicket({ stub, stubClass, actions, children, style }: { stub: React.ReactNode; stubClass?: string; actions?: React.ReactNode; children: React.ReactNode; style?: React.CSSProperties }) {
   return (
     <div data-ticket className="flex min-h-[464px] short:min-h-[410px]" style={style}>
-      <div ref={paper} className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
+      <div data-paper className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
         {children}
       </div>
       <div aria-hidden className="ticket-edge tear-v" />

@@ -4,7 +4,7 @@ import { copyOf } from "@/lib/copy-of";
 import { eachInto, inPlaceOf, wordInto, type Speck } from "@/lib/dust";
 import { painted } from "@/lib/motion";
 import { POUR, reachedAt, sandBetween, sandOfPairs, seenAcross, type Sand, type Seen } from "@/lib/pour";
-import { canvasOf, changesBetween, marksOf, picksIn, specksOf, wordsOf, type Choice, type Group, type Mark } from "./dust";
+import { canvasOf, changesBetween, marksOf, namedIn, picksIn, specksOf, wordsOf, type Choice, type Group, type Mark } from "./dust";
 import { drawer, footOf, GRAINS, inkOf, START } from "./pour";
 
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -67,22 +67,41 @@ function viewOf(el: HTMLElement) {
 }
 type View = ReturnType<typeof viewOf>;
 
-/** Leaves out of a copy what's below the view: a page goes on for long, and a copy of all of it takes its time. */
+/** An empty box in the place of `twin`, as big as what it's a copy of: whatever is around it stays exactly where it was */
+function hollow(from: Element, twin: HTMLElement) {
+  const { display } = getComputedStyle(from);
+  const { width, height } = from.getBoundingClientRect();
+  // (something in it, or it could be hidden for being empty)
+  twin.replaceChildren(document.createElement("i"));
+  Object.assign(twin.style, {
+    display: display.startsWith("table") ? display : display.startsWith("inline") ? "inline-block" : "block",
+    visibility: "hidden",
+    boxSizing: "border-box",
+    flex: "none",
+    padding: "0",
+    border: "0",
+    ...Object.fromEntries((["width", "minWidth", "maxWidth"] as const).map((k) => [k, px(width)])),
+    ...Object.fromEntries((["height", "minHeight", "maxHeight"] as const).map((k) => [k, px(height)])),
+  });
+}
+
+/**
+ * Leaves out of a copy what's below the view: a page goes on for long, and a copy of all of it takes its time. Only what's
+ * in it goes, its place stays: without that, what can grow (the top of a ticket) took the room and jumped down.
+ */
 export function trim(from: HTMLElement, copy: HTMLElement, bottom: number) {
   const copies = [...copy.children];
-  let cut = false;
   [...from.children].forEach((child, i) => {
     // a page visited before, kept in the background
     if (child instanceof HTMLElement && child.style.display === "none") return copies[i].remove();
     const r = child.getBoundingClientRect();
     if (!r.height || r.bottom <= bottom) return;
-    if (r.top >= bottom) {
-      copies[i].remove();
-      cut = true;
-    } else if (child instanceof HTMLElement) trim(child, copies[i] as HTMLElement, bottom);
+    if (r.top < bottom) {
+      if (child instanceof HTMLElement) trim(child, copies[i] as HTMLElement, bottom);
+    } else if (child instanceof HTMLElement) hollow(child, copies[i] as HTMLElement);
+    // a drawing: it's only not drawn
+    else (copies[i] as SVGElement).style.visibility = "hidden";
   });
-  // as tall as it was, with what's left where it was
-  if (cut) Object.assign(copy.style, { height: px(from.offsetHeight), alignContent: "start" });
 }
 
 const eased = (n: number) => {
@@ -209,6 +228,7 @@ interface Chart {
   svg: SVGSVGElement;
   box: DOMRect;
   ink: Speck[];
+  becomes?: string;
 }
 
 /** The charts among some marks: where they are, and what they're made of from the corner of `view`. What's as dark as a card (the outline of a dot) is no sand. */
@@ -217,16 +237,17 @@ const chartsIn = (marks: Mark[], view: View): Chart[] =>
     .filter((m) => m.chart)
     .map((m) => {
       const svg = m.of as SVGSVGElement;
-      return { svg, box: svg.getBoundingClientRect(), ink: inkOf([svg], view, view.width, view.height).filter((s) => Math.max(s.r, s.g, s.b) > 60) };
+      return { svg, becomes: m.becomes, box: svg.getBoundingClientRect(), ink: inkOf([svg], view, view.width, view.height).filter((s) => Math.max(s.r, s.g, s.b) > 60) };
     });
 
-/** Which chart each one becomes: itself, or the one that's in its place now. One that has neither is on its own. */
+/** Which chart each one becomes: itself, the one it goes by the same name as (`data-becomes`), or the one that's in its place now. One that has neither is on its own. */
 function sameCharts(gone: Chart[], come: Chart[]): [Chart | undefined, Chart | undefined][] {
   const left = [...come];
   const over = (a: DOMRect, b: DOMRect) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > Math.min(a.width, b.width) / 2;
   const pairs = gone.map((was): [Chart, Chart | undefined] => {
     const i = left.findIndex((c) => c.svg === was.svg);
-    const at = i >= 0 ? i : left.findIndex((c) => !gone.some((g) => g.svg === c.svg) && over(c.box, was.box));
+    const named = was.becomes ? left.findIndex((c) => c.becomes === was.becomes) : -1;
+    const at = i >= 0 ? i : named >= 0 ? named : left.findIndex((c) => !gone.some((g) => g.svg === c.svg) && over(c.box, was.box));
     return [was, at >= 0 ? left.splice(at, 1)[0] : undefined];
   });
   return [...pairs, ...left.map((is): [undefined, Chart] => [undefined, is])];
@@ -279,6 +300,13 @@ export function slideOver(swap: () => void, way: 1 | -1, from?: Element | null) 
   if (still(el)) return swap();
   // (pourChart may have kept it long)
   el.style.minHeight = "";
+  gather(el, swap, "side", way);
+}
+
+/** The other side of one part of a form (what's written on a ticket): the rest of it isn't touched. Only for one that's as tall on both, with the form at its top. */
+export function slidePart(el: HTMLElement, swap: () => void, way: 1 | -1) {
+  finish?.();
+  if (still(el)) return swap();
   gather(el, swap, "side", way);
 }
 
@@ -336,7 +364,15 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
   settle([old]);
   // (not `visibility`: a field in it would lose the focus)
   el.style.opacity = "0";
-  if (side) scroller.scrollTop = 0;
+  // a form that was scrolled down: all of what it's seen through changes
+  const down = side && scroller !== document.scrollingElement && scroller.scrollTop > 0;
+  if (side) {
+    // the other side starts at its top; what covers it stays where it is on the screen, however far down this one was
+    const was = cover.getBoundingClientRect().top;
+    scroller.scrollTop = 0;
+    const by = cover.getBoundingClientRect().top - was;
+    if (by) cover.style.top = px(parseFloat(cover.style.top) - by);
+  }
 
   let frame = 0;
   let limit = 0;
@@ -384,7 +420,7 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
     if (behind) stay.was.forEach(behind.keep);
 
     // from its own top, or the screen's: what was scrolled past the top of a page goes under its title
-    const top = side ? Math.max(view.top, now.at.top) : view.top;
+    const top = side && !down ? Math.max(view.top, now.at.top) : view.top;
     // with what bleeds out of it on either side (a strip of icons that goes on past the edge of the screen)
     const left = Math.max(view.left, now.at.left - BLEED);
     const place = { left, top, width: Math.min(view.right, now.at.left + now.at.width + BLEED) - left, height: view.bottom - top };
@@ -406,7 +442,13 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
     const nowPicks = picksIn(after);
     const grains = picksInto(wasPicks, nowPicks, changed, read, { width, way });
     const ofPicks = new Set([...wasPicks, ...nowPicks].flatMap((p) => [...(p.icon?.marks ?? []), ...(p.name?.marks ?? [])]));
-    const others = (marks: Mark[]) => wordsOf(marks.filter((m) => m.dust && !ofPicks.has(m)));
+    const others = (marks: Mark[]) => wordsOf(marks.filter((m) => m.dust && !ofPicks.has(m) && !(m.becomes && goes.has(m.becomes))));
+    // what has its place somewhere else there goes to it
+    const [wasNamed, nowNamed] = [namedIn(changed.was), namedIn(changed.now)];
+    const goes = new Set([...wasNamed.keys()].filter((name) => nowNamed.has(name)));
+    const far = [...goes].map((name) => [wasNamed.get(name)!, nowNamed.get(name)!]);
+    const [farWas, farNow] = [0, 1].map((side) => read(far.map((x) => x[side]), most));
+    far.forEach(([w, n], i) => grains.push(...sandOfPairs(wordInto(farWas[i], farNow[i]), { width, way, tall: Math.max(w.at.bottom - w.at.top, n.at.bottom - n.at.top), apart: true })));
     const [a, b] = [others(changed.was), others(changed.now)];
     const [was, is] = [read(a, most), read(b, most)];
     for (const [i, j] of inPlaceOf(a.map((w) => w.at), b.map((w) => w.at))) {
@@ -417,7 +459,8 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
     for (const [was, is] of sameCharts(gone, come)) {
       const [a, b] = [from(was?.ink ?? []), from(is?.ink ?? [])];
       const across = Math.max(was?.box.width ?? 0, is?.box.width ?? 0);
-      grains.push(...sandBetween(a, b, { width, way, count: Math.round(GRAINS * Math.min(1.5, across / 400)) }));
+      const apart = !!was && !!is && was.svg !== is.svg && was.becomes === is.becomes && !!was.becomes;
+      grains.push(...sandBetween(a, b, { width, way, apart, count: Math.round(GRAINS * Math.min(1.5, across / 400)) }));
     }
     const sand = canvasOf(width, height, scale);
     sand.className = "sweep-sand";

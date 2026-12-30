@@ -91,7 +91,7 @@ export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
               <div className="flex min-h-5 items-center whitespace-nowrap">{point.label}</div>
               {!wide && point.sub && <div className="text-xs leading-4">{point.sub}</div>}
             </div>
-            <div className={cn("tabular-nums whitespace-nowrap font-semibold leading-tight tracking-tight text-ink", wide && "mt-0.5", value)}>{point.value}</div>
+            <div data-becomes={`path-${key}`} className={cn("tabular-nums whitespace-nowrap font-semibold leading-tight tracking-tight text-ink", wide && "mt-0.5", value)}>{point.value}</div>
             {wide && point.sub && <div className="mt-1 text-[12.5px] leading-[1.45] text-ink-3">{point.sub}</div>}
           </li>
         ))}
@@ -105,18 +105,18 @@ export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
 export function PathAcross({ path, still }: { path: PlanPath; /** nothing there moves it */ still?: boolean }) {
   const Icon = path.icon;
   const at = (p: PathPoint) => p.plain ?? p;
-  const col = (p: PathPoint, className: string, value: string) => (
+  const col = (key: string, p: PathPoint, className: string, value: string) => (
     <div className={cn("min-w-0", className)}>
       <div className="whitespace-nowrap text-[11.5px] leading-4 text-ink-3">{at(p).label}</div>
-      <div className={cn("tabular-nums mt-0.5 whitespace-nowrap font-semibold leading-tight tracking-tight", value)}>{at(p).value}</div>
+      <div data-becomes={`path-${key}`} className={cn("tabular-nums mt-0.5 whitespace-nowrap font-semibold leading-tight tracking-tight", value)}>{at(p).value}</div>
     </div>
   );
   return (
     <div className="px-[18px] pb-3.5 pt-1.5">
       <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-        {col(path.start, "text-left", "text-[15px] text-ink max-[359px]:text-[13px]")}
-        {col(path.each, "text-center", "text-[21px] text-gold-bright max-[359px]:text-lg")}
-        {col(path.end, "text-right", "text-[15px] text-ink max-[359px]:text-[13px]")}
+        {col("start", path.start, "text-left", "text-[15px] text-ink max-[359px]:text-[13px]")}
+        {col("each", path.each, "text-center", "text-[21px] text-gold-bright max-[359px]:text-lg")}
+        {col("end", path.end, "text-right", "text-[15px] text-ink max-[359px]:text-[13px]")}
       </div>
       <div aria-hidden className="relative mt-2 flex h-[30px] items-center">
         <span className="absolute inset-x-[13px] border-t-2 border-dashed border-white/20" />

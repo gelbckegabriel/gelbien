@@ -54,6 +54,17 @@ describe("sandBetween", () => {
     expect(start(-1, true)).toBeGreaterThan(start(-1, false) + 0.4);
   });
 
+  it("is off in time to be there as the other shows, when that's somewhere else", () => {
+    // a small one on the right, a wide one that shows from the left
+    const [small, wide] = [bar(150, 40, 80), bar(0, width, 20)];
+    const late = (apart: boolean) => {
+      const some = sandBetween(small, wide, { width, count: 600, apart, random: seeded() }).filter((g) => g.to.x < 40);
+      return some.reduce((n, g) => n + g.end, 0) / some.length;
+    };
+    expect(late(true)).toBeLessThan(late(false) - 0.3);
+    for (const g of sandBetween(small, wide, { width, count: 600, apart: true, random: seeded() })) expect(g.end - g.start).toBeGreaterThan(0.2);
+  });
+
   it("blows a chart away when its numbers take its place, and back in", () => {
     const [away, back] = [sandBetween(bar(0, width, 20), [], { width, count: 100 }), sandBetween([], bar(0, width, 20), { width, count: 100 })];
     expect(new Set(away.map((g) => g.loose))).toEqual(new Set(["leaving"]));

@@ -1,12 +1,13 @@
 "use client";
 
 import { BarChart3, ChevronLeft, ChevronRight, SlidersHorizontal, Table2, type LucideIcon } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Legend } from "../charts/kit";
 import { pourChart } from "../pour";
+import { slideOver, slidePart } from "../slide-over";
 import { ExtraPills, Extras, type Extra } from "./extras";
 import { noteTone, NoteCard, PathAcross, PathDown, type PlanPath } from "./path";
 import { Part, Rule, Tear, Teeth, WideTicket } from "./ticket";
@@ -86,44 +87,37 @@ export interface Simulation {
 export function PathTicket(props: PathTicketProps) {
   const { wide, simulate: sim, path, actions } = props;
   const { t } = useI18n();
-  const reduce = useReducedMotion();
   // phones: what needs a look has a box, over what turns it over
   const boxed = path.note?.tone === "warn" && !sim?.hint;
   const TurnIcon = sim?.icon ?? SlidersHorizontal;
   const turnLabel = sim?.label ?? t("plans.simulate");
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  const paper = useRef<HTMLDivElement>(null);
-  const turning = useRef(false);
+  // it was longer than its other side is
+  const wasCut = useRef(false);
   // as tall as the side it was turned from, so the window stays where it is
   const [tall, setTall] = useState(0);
 
-  // Turned over like a card: up to its edge, the other side drawn, and down again. The stub stays.
+  // The other side comes in like a coin's: the small line on the button grows into the chart, and goes back into it. It
+  // comes from the side that line is on.
   const turn = (on: boolean) => {
-    if (!sim || turning.current) return;
+    const el = box.current;
+    if (!sim || !el) return;
+    const way = on === wide ? -1 : 1;
+    const scroller = el.closest(".overflow-y-auto");
+    // no taller than what's in view: a long details side scrolls, its other side doesn't have to
+    const room = scroller ? scroller.clientHeight - (el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop) - 20 : Infinity;
+    const cut = el.offsetHeight > room;
     const swap = () => {
-      const el = box.current;
-      const scroller = el?.closest(".overflow-y-auto");
-      // no taller than what's in view: a long details side scrolls, its other side doesn't have to
-      const room = el && scroller ? scroller.clientHeight - (el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop) - 20 : Infinity;
-      setTall(wide && on && el ? Math.min(el.offsetHeight, room) : 0);
-      if (wide) scroller?.scrollTo({ top: 0 });
-      // (pourChart may have kept it long)
-      el?.closest<HTMLElement>("[data-sides]")?.style.removeProperty("min-height");
+      setTall(wide && on ? Math.min(el.offsetHeight, room) : 0);
       sim.onTurn(on);
-      // phones: the other side starts at its top
-      if (!wide) box.current?.closest(".overflow-y-auto")?.scrollTo({ top: 0 });
+      scroller?.scrollTo({ top: 0 });
     };
-    const el = wide ? paper.current : box.current;
-    if (reduce || !el) return swap();
-    turning.current = true;
-    const up = el.animate([{ transform: "perspective(1800px) rotateY(0deg)" }, { transform: "perspective(1800px) rotateY(88deg)" }], { duration: 190, easing: "cubic-bezier(0.5, 0, 0.9, 0.5)", fill: "forwards" });
-    up.onfinish = () => {
-      swap();
-      up.cancel();
-      el.animate([{ transform: "perspective(1800px) rotateY(-88deg)" }, { transform: "perspective(1800px) rotateY(0deg)" }], { duration: 300, easing: "cubic-bezier(0.16, 0.8, 0.3, 1)" });
-      turning.current = false;
-    };
+    // larger screens: only what's written on it, its stub is the same on both; unless all of it moves
+    const paper = wide && !scroller?.scrollTop && !(on ? cut : wasCut.current) ? el.querySelector<HTMLElement>("[data-paper]") : null;
+    wasCut.current = cut;
+    if (paper) slidePart(paper, swap, way);
+    else slideOver(swap, way, el);
   };
   // the button that turned it is gone: the one that turns it back is where the keyboard goes on from
   const on = !!sim?.on;
@@ -188,7 +182,7 @@ export function PathTicket(props: PathTicketProps) {
   if (wide)
     return (
       <div ref={box}>
-        <WideTicket paper={paper} style={tall ? { minHeight: tall } : undefined} stub={<PathDown wide path={path} />} stubClass="w-[264px]" actions={actions}>
+        <WideTicket style={tall ? { minHeight: tall } : undefined} stub={<PathDown wide path={path} />} stubClass="w-[264px]" actions={actions}>
           {sim?.on ? (
             <>
               <div className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center pl-[34px] pr-6">
@@ -201,7 +195,7 @@ export function PathTicket(props: PathTicketProps) {
               </div>
               <div data-pours className="relative isolate flex flex-1 flex-col">
                 {sim.lead ? <div data-stays="lead" className="px-[34px] pb-3">{sim.lead}</div> : views && <div className="pl-20 pr-[34px]">{legend}</div>}
-                <div className={cn("relative mx-[34px] mb-3 min-h-[196px] flex-1 short:min-h-[160px] [&>*]:absolute [&>*]:inset-0", !sim.sliders.length && !sim.row && "mb-7")}>{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
+                <div className={cn("relative mx-[34px] mb-3 min-h-[196px] flex-1 short:min-h-[160px] [&>*]:absolute [&>*]:inset-0", !sim.sliders.length && !sim.row && "mb-7")} data-becomes="course">{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
                 {sim.sliders.length > 0 && <div data-stays="sliders" className="grid auto-cols-fr grid-flow-col border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12]">
                   {sim.sliders.map((s, i) => (
                     <div key={i} className={cn("min-w-0 pb-3.5 pt-3.5", sim.sliders.length > 2 ? "px-5" : "px-6", i === 0 && "pl-[34px]", i === sim.sliders.length - 1 && "pr-[34px]")}>
@@ -236,7 +230,7 @@ export function PathTicket(props: PathTicketProps) {
                 </div>
                 {sim && (
                   <button type="button" data-turn disabled={!sim.ready} onClick={() => turn(true)} className="group/sim w-[244px] shrink-0 rounded-[18px] bg-white/[0.04] px-4 pb-3 pt-3.5 text-left outline-none transition-[background-color,translate,scale] duration-200 hover:-translate-y-0.5 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-gold/60 motion-reduce:hover:translate-y-0 disabled:pointer-events-none disabled:opacity-45">
-                    {sim.spark}
+                    <span data-becomes="course" className="block">{sim.spark}</span>
                     {sim.hint && <span className="tabular -mb-2 mt-2.5 block text-[13px] text-ink-3">{sim.hint}</span>}
                     <span className="mt-2.5 flex items-center gap-2 text-sm font-medium text-ink">
                       <TurnIcon className="h-[15px] w-[15px] text-gold" /> {turnLabel}
@@ -293,7 +287,7 @@ export function PathTicket(props: PathTicketProps) {
                     {sim.under}
                   </>
                 ) : (
-                  <div className="relative h-[190px] [&>*]:absolute [&>*]:inset-0">{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
+                  <div data-becomes="course" className="relative h-[190px] [&>*]:absolute [&>*]:inset-0">{sim.asTable ? <div className="overflow-auto">{sim.table}</div> : sim.chart}</div>
                 )}
               </div>
               {(sim.sliders.length > 0 || sim.caution) && (
@@ -346,7 +340,7 @@ export function PathTicket(props: PathTicketProps) {
             {sim ? (
               <div className="px-4 pb-2 pt-3">
                 <button type="button" data-turn disabled={!sim.ready} onClick={() => turn(true)} className="flex w-full items-center gap-3.5 rounded-[15px] bg-white/[0.04] px-3.5 py-2.5 text-left outline-none transition-[background-color,scale] active:scale-[0.98] active:bg-white/[0.08] focus-visible:ring-2 focus-visible:ring-gold/60 disabled:opacity-45">
-                  <span className="w-[104px] shrink-0">{sim.spark}</span>
+                  <span data-becomes="course" className="w-[104px] shrink-0">{sim.spark}</span>
                   <span className="min-w-0 flex-1">
                     {sim.hint ? <span className="tabular mb-0.5 block text-xs leading-[1.35] text-ink-3">{sim.hint}</span> : !boxed && path.note && <span className={cn("mb-1 block text-xs leading-[1.35]", noteTone(path.note.tone))}>{path.note.text}</span>}
                     <span className="flex items-center gap-2 text-sm font-medium text-ink">

@@ -34,6 +34,8 @@ export interface Mark {
   behind?: boolean;
   /** a whole chart, which is sand of its own (pour.ts) */
   chart?: boolean;
+  /** what it goes by on both sides, when it isn't in the same place there (`data-becomes`) */
+  becomes?: string;
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
@@ -42,6 +44,7 @@ const empty = (b: Box) => b.right - b.left < 1 || b.bottom - b.top < 1;
 const within = (a: Box, b: Box) => a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1;
 const inside = (b: Box, by: number): Box => ({ left: b.left + by, top: b.top + by, right: b.right - by, bottom: b.bottom - by });
 const near = (n: number) => Math.round(n * 2) / 2;
+const nameOf = (el: Element) => el.closest<HTMLElement>("[data-becomes]")?.dataset.becomes;
 const number = (el: Element, name: string) => Number(el.getAttribute(name)) || 0;
 
 /** How round its corners are, never more than half of it */
@@ -111,6 +114,7 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
       key: [what, near(x(box.left)), near(y(box.top)), near(box.right - box.left), near(box.bottom - box.top), alpha.toFixed(2)].join("|"),
       of,
       dust,
+      becomes: nameOf(of),
       at: { left: x(box.left), top: y(box.top), right: x(box.right), bottom: y(box.bottom) },
       ...more,
       draw: (ctx) => {
@@ -185,7 +189,7 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
     }
     if (isLarge(r)) {
       // the ids of its colours are other ones each time it's put on the page
-      if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, at: { left: x(r.left), top: y(r.top), right: x(r.right), bottom: y(r.bottom) }, draw: () => {} });
+      if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, becomes: nameOf(svg), at: { left: x(r.left), top: y(r.top), right: x(r.right), bottom: y(r.bottom) }, draw: () => {} });
       return;
     }
     const scale = r.width / (svg.clientWidth || r.width);
@@ -317,6 +321,13 @@ export function wordsOf(marks: Mark[]): Group[] {
     else words[i] = { at: around(words[i].at, at), marks: [...words[i].marks, m] };
   }
   return words;
+}
+
+/** What's somewhere else on the other side, by its name on both (`data-becomes`): an amount goes to where it is there, however far */
+export function namedIn(marks: Mark[]): Map<string, Group> {
+  const all = new Map<string, Mark[]>();
+  for (const m of marks) if (m.dust && m.becomes) all.set(m.becomes, [...(all.get(m.becomes) ?? []), m]);
+  return new Map([...all].map(([name, some]) => [name, together(some)]));
 }
 
 /** One of the things to pick from at the top of a form (`data-picks`): its icon, and its name where there's room for one */

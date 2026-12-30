@@ -105,7 +105,7 @@ export function seenAcross(which: Seen, both = true): [number, number][] {
 export const reachedAt = (t: number) => t / POUR.across;
 
 /** `count` grains from one chart to the other, `to` 1 from left to right, -1 back. With nothing on one side (its numbers, in a table) they're blown away, or in. */
-export function sandBetween(from: Speck[], to: Speck[], { width, count, way = 1, random = Math.random }: { width: number; count: number; way?: 1 | -1; random?: () => number }): Sand[] {
+export function sandBetween(from: Speck[], to: Speck[], { width, count, way = 1, apart = false, random = Math.random }: { width: number; count: number; way?: 1 | -1; /** they aren't in the same place: it's off in time to be there as the other shows */ apart?: boolean; random?: () => number }): Sand[] {
   if (!from.length && !to.length) return [];
   const between = (low: number, high: number) => low + random() * (high - low);
   const grain = lifting(width, way, between);
@@ -119,7 +119,13 @@ export function sandBetween(from: Speck[], to: Speck[], { width, count, way = 1,
   for (let i = 0; i < count; i += each) {
     const high = (specks: Speck[]) => specks.slice(i, i + each).sort((p, q) => p.y - q.y);
     const [these, those] = [high(a), high(b)];
-    these.forEach((s, n) => grains.push(grain(s, those[n])));
+    these.forEach((s, n) => {
+      const sand = grain(s, those[n]);
+      if (!apart) return grains.push(sand);
+      const there = grain(those[n], those[n]);
+      const start = Math.min(sand.start, there.start);
+      grains.push({ ...sand, start, end: Math.max(there.end, start + 0.55 * OWN) });
+    });
   }
   return grains;
 }

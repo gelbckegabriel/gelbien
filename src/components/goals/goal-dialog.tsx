@@ -211,9 +211,9 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   // what it would take to have it by the date: none when nothing goes in before then
   const toDate = targetMonth ? monthsBetween(now, targetMonth) : 0;
   const needed = toDate > 0 ? requiredMonthly(input.current, targetValue, toDate, rate, input.schedule, now) : Infinity;
-  // turned over, it's among the amounts to try
+  // (on its other side too, where it's also among the amounts to try: the stub is the same on both)
   const inTime =
-    Number.isFinite(needed) && needed > 0 && !turned
+    Number.isFinite(needed) && needed > 0
       ? { text: <Around text={t("goals.path.inTime", { amount: "\u0000" })}><span className="whitespace-nowrap font-semibold text-ink">{f.amount(cents(needed))}</span></Around>, onUse: () => typeMonthly(amountText(cents(needed))) }
       : undefined;
 
