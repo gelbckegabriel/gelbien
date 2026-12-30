@@ -17,6 +17,7 @@ import {
   paceSeries,
   weekRhythm,
   incomeSplit,
+  topExpenses,
   topMerchants,
   recentAverages,
   runway,
@@ -749,6 +750,22 @@ describe("incomeSplit", () => {
     expect(months[1]).toMatchObject({ essential: 2000, important: 1000, superfluous: 500, income: 5200, saved: 1700, base: 5200 });
     expect(months[2].partial).toBe(true);
     expect(incomeSplit(dataset([]), "2026-12")).toEqual([]);
+  });
+});
+
+describe("topExpenses", () => {
+  it("has the month's biggest ones, leaving bills, fixed costs and refunds out", () => {
+    const ds = dataset([
+      tx({ date: "2026-10-01", amount: 1650, category: "Housing", billId: "rent" }),
+      tx({ date: "2026-10-02", amount: 90, category: "Housing", type: "fixed" }),
+      tx({ date: "2026-10-03", amount: 60, category: "Leisure", recurring: true }),
+      tx({ id: "small", date: "2026-10-04", amount: 5, category: "Eating out" }),
+      tx({ id: "big", date: "2026-10-05", amount: 130, category: "Groceries" }),
+      tx({ date: "2026-10-06", amount: -40, category: "Groceries" }),
+      tx({ date: "2026-09-30", amount: 500, category: "Leisure" }),
+    ]);
+    expect(topExpenses(ds, "2026-10").map((t) => t.id)).toEqual(["big", "small"]);
+    expect(topExpenses(ds, "2026-10", 1)).toHaveLength(1);
   });
 });
 

@@ -91,6 +91,7 @@ export function ChartCard({
   children,
   className,
   action,
+  snug,
   viewKey,
 }: {
   title: React.ReactNode;
@@ -100,6 +101,8 @@ export function ChartCard({
   children: React.ReactNode;
   className?: string;
   action?: React.ReactNode;
+  /** a short title: the action stays beside it on a phone */
+  snug?: boolean;
   /** names the chart so the chart ⇄ table choice is remembered in this browser */
   viewKey?: string;
 }) {
@@ -113,6 +116,7 @@ export function ChartCard({
       <CardHeader
         title={title}
         subtitle={subtitle}
+        snug={snug}
         action={
           <div className="flex items-center gap-1">
             {action}

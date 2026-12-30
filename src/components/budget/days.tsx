@@ -10,6 +10,7 @@ import { cn, dayOf, daysBetween, daysInMonth, monthOf, sum, todayISO } from "@/l
 import { usePayBills, useUnpayBill } from "../dashboard/bills";
 import { CategoryIcon, ICONS } from "../icons";
 import { Button } from "../ui/button";
+import { tightStripes } from "./ink";
 
 export interface DaysProps {
   ds: Dataset;
@@ -21,6 +22,13 @@ export interface DaysProps {
   onLight: (id: string | null) => void;
 }
 
+// what's under it (the line it sits on) doesn't show through
+const onSurface = (pattern: string) => `${pattern}, var(--color-surface)`;
+const tileLook = (c: string, coming: boolean): React.CSSProperties => ({
+  color: c,
+  border: `1px solid color-mix(in srgb, ${c} 38%, transparent)`,
+  background: coming ? onSurface(tightStripes(c)) : `color-mix(in srgb, ${c} 13%, var(--color-surface))`,
+});
 const color = (item: DayItem, looks: DaysProps["looks"]) => looks.get(item.category)?.color ?? "#6f7fe0";
 
 /**
@@ -143,8 +151,22 @@ function MonthDays(props: DaysProps) {
   );
 }
 
-/** A day with something on it: press it to see what, and to log it */
-function Day({ ds, looks, lit, onLight, day, list, className }: DaysProps & { day: number; list: DayItem[]; className?: string }) {
+/**
+ * A day with something on it: press it to see what, and to log it. On the dashboard it's a `tile`: the category's icon as
+ * everywhere else there, striped while it's to come, with `children` (its date) in a corner.
+ */
+export function Day({
+  ds,
+  looks,
+  lit = null,
+  onLight,
+  day,
+  list,
+  tile,
+  className,
+  style,
+  children,
+}: Pick<DaysProps, "ds" | "looks"> & Partial<Pick<DaysProps, "lit" | "onLight">> & { day: number; list: DayItem[]; tile?: boolean; className?: string; style?: React.CSSProperties; children?: React.ReactNode }) {
   const { t, f } = useI18n();
   const [open, setOpen] = useState(false);
   // what needs something from you stands for the day
@@ -159,15 +181,15 @@ function Day({ ds, looks, lit, onLight, day, list, className }: DaysProps & { da
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         aria-label={t("budget.rec.day", { date: f.dateShort(top.date), names: list.map((x) => x.name).join(", ") })}
-        onPointerEnter={(e) => e.pointerType === "mouse" && onLight(top.id)}
-        onPointerLeave={(e) => e.pointerType === "mouse" && onLight(null)}
+        onPointerEnter={(e) => e.pointerType === "mouse" && onLight?.(top.id)}
+        onPointerLeave={(e) => e.pointerType === "mouse" && onLight?.(null)}
         data-day={day}
         className={cn(
           "relative z-10 grid cursor-pointer place-items-center rounded-full outline-none transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.15] active:scale-95 focus-visible:ring-2 focus-visible:ring-gold/60",
           on && "scale-[1.15]",
           className,
         )}
-        style={{
+        style={tile ? { ...style, ...tileLook(c, waiting || top.state === "auto") } : {
           color: waiting ? "#fff" : c,
           background: hollow
             ? "var(--color-surface)"
@@ -178,7 +200,14 @@ function Day({ ds, looks, lit, onLight, day, list, className }: DaysProps & { da
         }}
       >
         <Icon className="h-1/2 w-1/2" strokeWidth={2} />
-        {list.length > 1 && (
+        {children}
+        {/* paid ahead: nothing else says so, on a tile */}
+        {tile && top.state === "paid" && (
+          <span className="absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-good text-bg ring-2 ring-surface">
+            <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+          </span>
+        )}
+        {!(tile && top.state === "paid") && list.length > 1 && (
           <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[10px] font-semibold leading-none text-bg">{list.length}</span>
         )}
       </Popover.Trigger>

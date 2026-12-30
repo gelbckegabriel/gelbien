@@ -124,14 +124,14 @@ export function Ticket({ wide, name, unnamed, over, mark, nameButton = (n) => n,
 }
 
 /** Larger screens: the ticket lying on its side, what's written on it and a stub to tear off */
-export function WideTicket({ stub, actions, children, paper, style }: { stub: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; /** the part that's written on, without the stub */ paper?: React.Ref<HTMLDivElement>; style?: React.CSSProperties }) {
+export function WideTicket({ stub, stubClass, actions, children, paper, style }: { stub: React.ReactNode; stubClass?: string; actions?: React.ReactNode; children: React.ReactNode; /** the part that's written on, without the stub */ paper?: React.Ref<HTMLDivElement>; style?: React.CSSProperties }) {
   return (
     <div data-ticket className="flex min-h-[464px] short:min-h-[410px]" style={style}>
       <div ref={paper} className="ticket-edge flex min-w-0 flex-1 flex-col overflow-hidden rounded-l-[22px] bg-ticket">
         {children}
       </div>
       <div aria-hidden className="ticket-edge tear-v" />
-      <div className="ticket-edge flex w-[232px] shrink-0 flex-col rounded-r-[22px] bg-ticket pb-3 pl-2.5 pr-5 pt-5 short:pb-2 short:pt-4">
+      <div className={cn("ticket-edge flex w-[232px] shrink-0 flex-col rounded-r-[22px] bg-ticket pb-3 pl-2.5 pr-5 pt-5 short:pb-2 short:pt-4", stubClass)}>
         {stub}
         {/* always in reach: a ticket taller than the window scrolls behind it */}
         <div className="sticky bottom-0 -mb-3 mt-auto rounded-br-[22px] bg-ticket pb-3 pl-1.5 pt-4 short:-mb-2 short:pb-2 short:pt-2.5">{actions}</div>

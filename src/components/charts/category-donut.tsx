@@ -8,15 +8,16 @@ import type { Dataset } from "@/lib/types";
 import { useLetGo } from "@/lib/use-pointed";
 import { cn, round2, sum } from "@/lib/utils";
 import { SHADES } from "../category-peek";
-import { AnimatedNumber } from "../ui/misc";
+import { AnimatedNumber, fitFont } from "../ui/misc";
 import { ChartTip, topParts, type CardPart } from "./chart-card";
 import { ChartCard, DataTable, FOLLOWS, INK } from "./kit";
 
-export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary: MonthSummary; className?: string }) {
+/** `compact`, on phones: the ring beside its names, instead of over them */
+export function CategoryDonut({ ds, summary, compact, className }: { ds: Dataset; summary: MonthSummary; compact?: boolean; className?: string }) {
   const { t, f } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const ring = useLetGo<HTMLDivElement>();
-  const data = foldCategories(summary.byCategory, 6).map((d) => ({ ...d, label: d.name === "__other__" ? t("common.rest") : d.name }));
+  const data = foldCategories(summary.byCategory, compact ? 5 : 6).map((d) => ({ ...d, label: d.name === "__other__" ? t("common.rest") : d.name }));
   const total = sum(data, (b) => b.value);
   /** what a slice is made of: its subcategories, or the categories too small for a slice of their own */
   const partsOf = ({ name, value, color }: (typeof data)[number]): CardPart[] => {
@@ -35,7 +36,7 @@ export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary
     <ChartCard viewKey="dash.donut"
       className={className}
       title={t("dash.cat.title")}
-      subtitle={t("dash.cat.subtitle")}
+      subtitle={compact ? undefined : t("dash.cat.subtitle")}
       table={
         <DataTable
           head={[t("exp.col.category"), t("exp.col.amount"), "%"]}
@@ -44,18 +45,18 @@ export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary
       }
     >
       <div className="@container flex flex-1 flex-col justify-center">
-      <div className="flex flex-col items-center gap-5 @md:flex-row">
-        <div ref={ring} onMouseLeave={() => setHover(null)} className="relative h-52 w-52 shrink-0">
+      <div className={cn("flex items-center", compact ? "gap-4 @max-[19rem]:gap-3" : "flex-col gap-5 @md:flex-row")}>
+        <div ref={ring} onMouseLeave={() => setHover(null)} className={cn("relative shrink-0", compact ? "h-[7.75rem] w-[7.75rem] @max-[19rem]:h-[6.25rem] @max-[19rem]:w-[6.25rem]" : "h-52 w-52")}>
           <ResponsiveContainer>
             <PieChart {...FOLLOWS}>
               <Pie isAnimationActive={false}
                 data={data}
                 dataKey="value"
                 nameKey="label"
-                innerRadius="68%"
+                innerRadius={compact ? "76%" : "68%"}
                 outerRadius="100%"
                 paddingAngle={data.length > 1 ? 2 : 0}
-                cornerRadius={4}
+                cornerRadius={compact ? 2 : 4}
                 stroke={INK.surface}
                 strokeWidth={2}
                 animationDuration={900}
@@ -75,9 +76,9 @@ export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary
               />
             </PieChart>
           </ResponsiveContainer>
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-[11px] text-ink-3">{t("common.total")}</span>
-            <AnimatedNumber smallCents value={total} format={f.amount} className="text-xl font-semibold text-ink" />
+          <div className={cn("pointer-events-none absolute flex flex-col items-center justify-center text-center", compact ? "inset-[15%] @container" : "inset-0")}>
+            <span className={cn("text-ink-3", compact ? "text-[10px] leading-4" : "text-[11px]")}>{t("common.total")}</span>
+            <AnimatedNumber smallCents value={total} format={f.amount} style={compact ? { fontSize: fitFont(f.amount(total), "17px", 0.88) } : undefined} className={cn("whitespace-nowrap font-semibold text-ink", compact ? "leading-tight tracking-tight" : "text-xl")} />
           </div>
         </div>
         <ul className="w-full min-w-0 space-y-1">
@@ -86,12 +87,12 @@ export function CategoryDonut({ ds, summary, className }: { ds: Dataset; summary
               key={d.name}
               onMouseEnter={() => setHover(i)}
               onMouseLeave={() => setHover(null)}
-              className={cn("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] transition-colors", hover === i && "bg-white/[0.04]")}
+              className={cn("flex items-center rounded-lg text-[13px] transition-colors", compact ? "gap-2 py-1" : "gap-2.5 px-2 py-1.5", hover === i && "bg-white/[0.04]")}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: d.color }} />
-              <span className="min-w-0 flex-1 truncate text-ink-2">{d.label}</span>
+              <span className={cn("min-w-0 flex-1 text-ink-2", compact ? "line-clamp-2 leading-tight [overflow-wrap:anywhere]" : "truncate")}>{d.label}</span>
               <span className="tabular text-ink">{f.amount(d.value)}</span>
-              <span className="tabular w-10 text-right text-xs text-ink-3">{f.pct(d.value / total)}</span>
+              {!compact && <span className="tabular w-10 text-right text-xs text-ink-3">{f.pct(d.value / total)}</span>}
             </li>
           ))}
         </ul>

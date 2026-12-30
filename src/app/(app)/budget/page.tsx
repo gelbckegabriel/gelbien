@@ -63,13 +63,23 @@ function draftFor(ds: Dataset, month: string): Draft {
   };
 }
 
-/** Down to the commitments (the dashboard's link): they're at the end of a card that's drawn once it's near the screen. */
-function showCommitments(tries = 40) {
+/** Down to the commitments, or to a bill (the dashboard's links), which lights up: they're in a card that's drawn once it's near the screen. */
+function showLinked(hash: string, tries = 40) {
+  const bill = hash.startsWith("#bill-") ? decodeURIComponent(hash.slice(6)) : null;
+  if (hash !== "#plans" && bill === null) return;
   // after the page itself was put at its top (template.tsx)
   requestAnimationFrame(() => {
-    const el = document.getElementById("plans");
-    (el ?? document.getElementById("recurring"))?.scrollIntoView({ block: "start" });
-    if (!el && tries > 0) setTimeout(() => showCommitments(tries - 1), 50);
+    const all = document.getElementById("recurring");
+    const el = bill === null ? document.getElementById("plans") : [...(all?.querySelectorAll<HTMLElement>("[data-home]") ?? [])].find((x) => x.dataset.home === bill);
+    if (el) el.scrollIntoView({ block: bill === null ? "start" : "center" });
+    else {
+      all?.scrollIntoView({ block: "start" });
+      if (tries > 0) setTimeout(() => showLinked(hash, tries - 1), 50);
+    }
+    if (el && bill !== null) {
+      el.dataset.found = "";
+      el.addEventListener("animationend", (e) => e.animationName === "found" && delete el.dataset.found);
+    }
   });
 }
 
@@ -93,7 +103,7 @@ function Budget() {
   useLinkParams((params) => {
     const linked = params.get("side");
     if (linked === "plan" || linked === "month") setSide(linked);
-    if (window.location.hash === "#plans") showCommitments();
+    showLinked(window.location.hash);
   });
   // the save bar's place, outside what changes from side to side: it stays where it is
   const [bar, setBar] = useState<HTMLDivElement | null>(null);

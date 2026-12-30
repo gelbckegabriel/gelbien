@@ -3,7 +3,9 @@
  * which ones deserve a place at the top. Pure, so the page only has to draw it.
  */
 import type { BillCharge } from "./bills";
-import { round2, sum } from "./utils";
+import { categoryPace, type MonthSummary } from "./finance";
+import type { Dataset } from "./types";
+import { round2, sum, todayISO } from "./utils";
 
 /** Past this share of its limit, a category needs a look */
 export const LOOK_SHARE = 1.3;
@@ -110,4 +112,19 @@ export function budgetRows({ categories, limits, spent, committed, covered, plan
   out.fine.sort((a, b) => b.left - a.left);
   out.open.sort((a, b) => b.spent - a.spent);
   return out;
+}
+
+/** The same for a month as it's saved, away from the Budget page (the dashboard): the same categories need a look on both */
+export function savedRows(ds: Dataset, s: MonthSummary, committed: BillCharge[], today = todayISO()): BudgetRows {
+  const limits = Object.fromEntries(s.byCategory.map((c) => [c.name, c.budget]));
+  return budgetRows({
+    categories: s.byCategory,
+    limits,
+    spent: new Map(s.byCategory.map((c) => [c.name, c.own])),
+    committed,
+    covered: s.cover.covered,
+    planned: s.budgetTotal,
+    pace: s.isCurrent ? categoryPace(ds, s.month, limits, s.elapsed, today) : undefined,
+    warnAt: ds.settings.warnAt || 0.85,
+  });
 }

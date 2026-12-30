@@ -75,7 +75,7 @@ export function Recurring({ ds, month }: { ds: Dataset; month: string }) {
             ))}
           </div>
         )}
-        <CommitmentsPart ds={ds} c={c} items={items} lit={lit} onLight={onLight} />
+        <CommitmentsPart ds={ds} c={c} items={items} lit={lit} onLight={onLight} id="plans" className="mt-5 scroll-mt-20 border-t border-line pt-4" />
       </Card>
     </Section>
   );
@@ -266,7 +266,8 @@ function Row({ ds, row: { sub, charge, state }, rise, looks, lit, onLight }: { d
  * road under it. What's owed on a loan only goes down once its payment is logged, so that's done here too; installments
  * were all logged when the purchase was added.
  */
-function CommitmentsPart({ ds, c, items, lit, onLight }: { ds: Dataset; c: Commitments; items: DayItem[] } & Lit) {
+/** Installments and loans: what's owed, and the steps over their road. Also the dashboard's card. */
+export function CommitmentsPart({ ds, c, items, lit, onLight, id, className }: { ds: Dataset; c: Commitments; items: DayItem[]; id?: string; className?: string } & Lit) {
   const { t, f } = useI18n();
   const { edit, dialog } = usePlanDialog(ds);
   const toLog = sum(items.filter((x) => x.kind === "loan" && x.state === "late"), (x) => x.amount);
@@ -290,8 +291,7 @@ function CommitmentsPart({ ds, c, items, lit, onLight }: { ds: Dataset; c: Commi
     ),
   ].filter(Boolean);
   return (
-    // not "commitments": the dashboard, kept alive behind this page, has a card by that id
-    <section id="plans" className="mt-5 scroll-mt-20 border-t border-line pt-4">
+    <section id={id} className={className}>
       <div className="mb-3 flex items-center gap-x-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
           <h3 className="text-[14.5px] font-semibold text-ink">{t("plans.c.title")}</h3>

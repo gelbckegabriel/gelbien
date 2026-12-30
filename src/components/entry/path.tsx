@@ -1,6 +1,6 @@
 "use client";
 
-import { Flag, type LucideIcon } from "lucide-react";
+import { CalendarX2, CircleAlert, Flag, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { cn, parseAmount } from "@/lib/utils";
@@ -9,6 +9,8 @@ import { cn, parseAmount } from "@/lib/utils";
 export interface PathPoint {
   label: React.ReactNode;
   value: React.ReactNode;
+  /** a word more about it: since when */
+  sub?: React.ReactNode;
   /** without anything to press in it: where the sliders are already there to change it */
   plain?: { label: React.ReactNode; value: React.ReactNode };
 }
@@ -22,10 +24,42 @@ export interface PlanPath {
   each: PathPoint;
   end: PathPoint;
   icon: LucideIcon;
-  note?: { text: React.ReactNode; tone?: "good" | "warn" };
+  note?: PathNote;
+}
+
+export interface PathNote {
+  text: React.ReactNode;
+  tone?: "good" | "warn";
+  /** the end is past the date it's wanted by: its flag says so too */
+  late?: boolean;
+  /** what would put it right, a press away */
+  fix?: { text: React.ReactNode; onUse: () => void };
 }
 
 export const noteTone = (tone?: "good" | "warn") => (tone === "good" ? "text-good" : tone === "warn" ? "text-warn" : "text-ink-3");
+
+/** What needs a look, in a box of its own, with what would put it right when there's something */
+export function NoteCard({ note, className }: { note: PathNote; className?: string }) {
+  const { t } = useI18n();
+  const Icon = note.late ? CalendarX2 : CircleAlert;
+  return (
+    <div className={cn("overflow-hidden rounded-[14px] border border-warn/25 bg-warn/[0.07] text-left", className)}>
+      <p className="flex items-start gap-2 px-3 py-2.5 text-[13px] font-medium leading-[1.4] text-warn">
+        <Icon aria-hidden className="mt-0.5 h-[15px] w-[15px] shrink-0" /> <span className="min-w-0">{note.text}</span>
+      </p>
+      {note.fix && (
+        <button
+          type="button"
+          onClick={note.fix.onUse}
+          className="flex w-full items-center gap-2.5 border-t border-warn/15 px-3 py-2.5 text-left text-[12.5px] leading-[1.4] text-ink-2 outline-none transition-colors hover:bg-warn/[0.09] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold/60"
+        >
+          <span className="tabular min-w-0 flex-1">{note.fix.text}</span>
+          <span className="shrink-0 font-medium text-gold-bright">{t("common.use")}</span>
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Down the stub on larger screens; on phones a list, its values on the right (the note goes elsewhere) */
 export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
@@ -37,7 +71,7 @@ export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
       key: "end",
       point: path.end,
       dot: (
-        <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--entry-tint)] text-white">
+        <span className={cn("grid h-6 w-6 place-items-center rounded-full", path.note?.late ? "bg-warn text-[#1b1406]" : "bg-[var(--entry-tint)] text-white")}>
           <Flag className="h-[13px] w-[13px]" />
         </span>
       ),
@@ -45,20 +79,24 @@ export function PathDown({ wide, path }: { wide: boolean; path: PlanPath }) {
     },
   ];
   return (
-    <div className={wide ? "pl-2.5 pr-0.5 pt-1" : "px-[18px] pb-1.5 pt-3.5"}>
+    <div className={wide ? "pl-2.5 pt-1" : "px-[18px] pb-1.5 pt-3.5"}>
       <ol>
         {points.map(({ key, point, dot, value }, i) => (
-          <li key={key} className={cn("relative pl-[42px]", wide ? "pb-6 last:pb-0" : "flex min-h-7 items-center justify-between gap-3 pb-4 last:pb-0")}>
+          <li key={key} className={cn("relative pl-[42px]", wide ? "pb-7 last:pb-0 short:pb-5" : "flex min-h-7 items-center justify-between gap-3 pb-4 last:pb-0")}>
             {i < 2 && <span aria-hidden className={cn("absolute left-3 w-0 border-l-2 border-dashed border-white/20", wide ? "bottom-0 top-[26px]" : "-bottom-0.5 top-[27px]")} />}
             <span aria-hidden className={cn("absolute left-0 grid h-[26px] w-[26px] place-items-center", wide ? "top-0.5" : "top-px")}>
               {dot}
             </span>
-            <div className="flex min-h-5 items-center whitespace-nowrap text-[13px] leading-5 text-ink-3">{point.label}</div>
+            <div className={cn("text-[13px] leading-5 text-ink-3", !wide && "min-w-0")}>
+              <div className="flex min-h-5 items-center whitespace-nowrap">{point.label}</div>
+              {!wide && point.sub && <div className="text-xs leading-4">{point.sub}</div>}
+            </div>
             <div className={cn("tabular-nums whitespace-nowrap font-semibold leading-tight tracking-tight text-ink", wide && "mt-0.5", value)}>{point.value}</div>
+            {wide && point.sub && <div className="mt-1 text-[12.5px] leading-[1.45] text-ink-3">{point.sub}</div>}
           </li>
         ))}
       </ol>
-      {wide && path.note && <p className={cn("mt-[18px] pl-[42px] text-[12.5px] leading-[1.45]", noteTone(path.note.tone))}>{path.note.text}</p>}
+      {wide && path.note && (path.note.tone === "warn" ? <NoteCard note={path.note} className="-ml-1 mt-5 short:mt-3.5" /> : <p className={cn("mt-2 pl-[42px] text-[12.5px] leading-[1.45]", noteTone(path.note.tone))}>{path.note.text}</p>)}
     </div>
   );
 }

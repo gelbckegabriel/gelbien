@@ -240,6 +240,33 @@ export function DueBills({ ds, className }: { ds: Dataset; className?: string })
   );
 }
 
+/** To the Budget page's list: how many of them can't be placed on a day (no billing day, no next charge), or only that it's there */
+export function ManageBills({ ds, className }: { ds: Dataset; className?: string }) {
+  const { t } = useI18n();
+  const unscheduled = ds.subscriptions.filter((s) => s.status === "active" && !(s.cycle === "monthly" && s.billingDay) && !s.nextCharge).length;
+  return (
+    <GuardedLink href="/budget?side=month" className={cn("text-ink-3 hover:text-ink", className)}>
+      {unscheduled > 0 ? t("bills.unscheduled", { count: unscheduled }) : t("bills.manage")} →
+    </GuardedLink>
+  );
+}
+
+/** What was paid for at a higher price than the list has, until the new one is saved: each goes to its bill on the Budget page, where it is */
+export function PriceRises({ ds }: { ds: Dataset }) {
+  const { t, f } = useI18n();
+  const today = todayISO();
+  const rises = useMemo(() => priceRises(ds, today).filter((r) => r.stale), [ds, today]);
+  return rises.map(({ sub, from, to, yearly }) => (
+    <GuardedLink key={sub.id} href={`/budget?side=month#bill-${encodeURIComponent(sub.id)}`} className="group mt-3 flex items-center gap-2 rounded-xl border border-warn/25 bg-warn-soft/60 px-3 py-2 text-xs text-ink-3 outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
+      <TrendingUp className="h-3.5 w-3.5 shrink-0 text-warn" />
+      <span className="min-w-0 flex-1 leading-snug">
+        <span className="font-medium text-warn">{t("bills.wentUp", { name: sub.name, to: f.money(to) })}</span> · {t("bills.wentUpBy", { from: f.money(from), yearly: f.money(yearly) })}
+      </span>
+      <span className="transition-colors group-hover:text-ink">→</span>
+    </GuardedLink>
+  ));
+}
+
 /** Bills charged in the next 30 days — kept short so it reads at a glance. */
 export function UpcomingBills({ ds, className }: { ds: Dataset; className?: string }) {
   const { t, f } = useI18n();
@@ -249,11 +276,8 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
   const items = useMemo(() => upcomingBills(ds, today, 30), [ds, today]);
   const total = round2(sum(items.filter((c) => !c.paid), (c) => c.sub.amount));
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
-  // active bills we can't place on a calendar (no billing day / next charge date)
-  const unscheduled = ds.subscriptions.filter((s) => s.status === "active" && !(s.cycle === "monthly" && s.billingDay) && !s.nextCharge).length;
   const visible = showAll ? items : items.slice(0, 5);
   const plansMonthly = ds.plans.length ? commitments(ds, today).thisMonth : 0;
-  const rises = useMemo(() => priceRises(ds, today).filter((r) => r.stale), [ds, today]);
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -291,16 +315,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
           })}
         </ul>
       )}
-      {/* until the new price is saved, on the Budget page */}
-      {rises.map(({ sub, from, to, yearly }) => (
-        <GuardedLink key={sub.id} href="/budget?side=month" className="group mt-3 flex items-center gap-2 rounded-xl border border-warn/25 bg-warn-soft/60 px-3 py-2 text-xs text-ink-3 outline-none focus-visible:ring-2 focus-visible:ring-gold/60">
-          <TrendingUp className="h-3.5 w-3.5 shrink-0 text-warn" />
-          <span className="min-w-0 flex-1 leading-snug">
-            <span className="font-medium text-warn">{t("bills.wentUp", { name: sub.name, to: f.money(to) })}</span> · {t("bills.wentUpBy", { from: f.money(from), yearly: f.money(yearly) })}
-          </span>
-          <span className="transition-colors group-hover:text-ink">→</span>
-        </GuardedLink>
-      ))}
+      <PriceRises ds={ds} />
       {/* installments and loans, in a line: the Budget page's Commitments card has the rest */}
       {plansMonthly > 0 && (
         <GuardedLink href="/budget?side=month#plans" className="mt-3 flex items-center gap-2 rounded-xl border border-line/70 px-3 py-2 text-xs text-ink-3 transition-colors hover:text-ink">
@@ -316,9 +331,7 @@ export function UpcomingBills({ ds, className }: { ds: Dataset; className?: stri
         ) : (
           <span />
         )}
-        <GuardedLink href="/budget?side=month" className="text-ink-3 hover:text-ink">
-          {unscheduled > 0 ? t("bills.unscheduled", { count: unscheduled }) : t("bills.manage")} →
-        </GuardedLink>
+        <ManageBills ds={ds} />
       </div>
     </Card>
   );

@@ -100,7 +100,7 @@ function Legend({ bills, share }: { bills: boolean; share: boolean }) {
   );
 }
 
-function Bars({ ds, month, committedBy, given, sources, income, past, list, tall }: CategoryBarsProps & { list: BudgetRow[]; tall?: boolean }) {
+export function Bars({ ds, month, committedBy, given, sources, income, past, list, tall }: Omit<CategoryBarsProps, "rows" | "onPlan"> & { list: BudgetRow[]; tall?: boolean }) {
   const cats = new Map(ds.categories.map((c) => [c.name, c]));
   return (
     // one that needs a look takes the whole width

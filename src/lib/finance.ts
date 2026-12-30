@@ -8,7 +8,7 @@ import { isAutomatic, moneyUse } from "./money-goes";
 import { EVERY_MONTH, rowsFor } from "./plan-months";
 import { commitmentsIn, planPaymentTest } from "./plans";
 import type { BudgetLine, Category, Cycle, Dataset, IncomeLine, MoneyIn, Priority, Subscription, Transaction } from "./types";
-import { addDays, addMonths, addTo, dayOf, daysInMonth, lastDayOf, monthOf, monthRange, normalize, pad, round2, sum, todayISO } from "./utils";
+import { addDays, addMonths, addTo, compare, dayOf, daysInMonth, lastDayOf, monthOf, monthRange, normalize, pad, round2, sum, todayISO } from "./utils";
 
 export type BudgetStatus = "within" | "attention" | "exact" | "over" | "none";
 
@@ -169,8 +169,6 @@ export interface MonthSummary {
   /** the budget's Commitments line: what installments and loans take this month, and what's been logged for them */
   commitments: { planned: number; paid: number; extra: number };
   byPriority: Record<Priority, number>;
-  byPayment: { name: string; amount: number }[];
-  top: Transaction[];
   largest: Transaction | null;
   daily: number[];
   /**
@@ -264,19 +262,16 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
   const total = round2(sum(txs, (t) => t.amount));
 
   const byPriority: Record<Priority, number> = { essential: 0, important: 0, superfluous: 0 };
-  const byPayment = new Map<string, number>();
   const daily = new Array<number>(days).fill(0);
   let fixed = 0;
   let variable = 0;
   for (const t of txs) {
     byPriority[t.priority] += t.amount;
-    addTo(byPayment, t.payment || "—", t.amount);
     if (t.type === "fixed") fixed += t.amount;
     else variable += t.amount;
     const day = dayOf(t.date);
     if (day >= 1 && day <= days) daily[day - 1] += t.amount;
   }
-  const largestFirst = [...txs].sort((a, b) => b.amount - a.amount);
 
   const { lines: limits, isOverride, given, pool, kept } = monthLimits(ds, month);
   // installments and loans are a line of their own, on top of the categories' limits
@@ -300,9 +295,7 @@ export function summarizeMonth(ds: Dataset, month: string, today = todayISO()): 
     byCategory,
     commitments,
     byPriority: { essential: round2(byPriority.essential), important: round2(byPriority.important), superfluous: round2(byPriority.superfluous) },
-    byPayment: [...byPayment].map(([name, amount]) => ({ name, amount: round2(amount) })).sort((a, b) => b.amount - a.amount),
-    top: largestFirst.slice(0, 10),
-    largest: largestFirst[0] ?? null,
+    largest: txs.reduce<Transaction | null>((most, t) => (!most || t.amount > most.amount ? t : most), null),
     daily: daily.map(round2),
     budgetTotal,
     budgetIsOverride: isOverride,
@@ -565,15 +558,6 @@ export function runwayCost(ds: Dataset, month: string, s = summarizeMonth(ds, mo
     : { monthly: recentAverages(ds, month).spent, planned: false };
 }
 
-/** The reserve over the next `horizon` months, saving what's usually saved */
-export function projection(ds: Dataset, month: string, start: number, horizon = 12) {
-  const avg = recentAverages(ds, month);
-  return Array.from({ length: horizon + 1 }, (_, i) => ({
-    month: addMonths(month, i),
-    value: round2(start + avg.saved * i),
-  }));
-}
-
 // ---------------------------------------------------------------------------
 // Month-end forecast
 // ---------------------------------------------------------------------------
@@ -805,6 +789,13 @@ export function topMerchants(ds: Pick<Dataset, "transactions">, month: string): 
     .filter((m) => m.amount > 0)
     .sort((a, b) => b.amount - a.amount || b.visits - a.visits);
 }
+
+/** The month's biggest day-to-day expenses, bills and fixed costs left out like in topMerchants */
+export const topExpenses = (ds: Pick<Dataset, "transactions">, month: string, count = 6): Transaction[] =>
+  txInMonth(ds.transactions, month)
+    .filter((t) => t.amount > 0 && dayToDay(t) && !t.recurring)
+    .sort((a, b) => b.amount - a.amount || compare(b.date, a.date))
+    .slice(0, count);
 
 /** How many of these months have any expense */
 export const monthsUsed = (ds: Pick<Dataset, "transactions">, months: string[]): number => new Set(ds.transactions.map((t) => monthOf(t.date)).filter((m) => months.includes(m))).size;

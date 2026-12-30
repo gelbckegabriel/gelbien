@@ -78,3 +78,73 @@ export function stepsDown(amounts: number[]): number[] {
   let left = round2(amounts.reduce((a, b) => a + b, 0));
   return [left, ...amounts.map((a) => (left = round2(left - a)))];
 }
+
+/** A point of two lines, one over the other: `x`, and where each is */
+export interface Pair {
+  x: number;
+  a: number;
+  b: number;
+}
+
+/** The same two lines with a point where they cross, so what's between them can be coloured one side at a time */
+export function withCrossings(points: Pair[]): Pair[] {
+  return points.flatMap((p, i) => {
+    const q = points[i - 1];
+    if (!q || (q.a - q.b) * (p.a - p.b) >= 0) return [p];
+    const t = (q.a - q.b) / (q.a - q.b - (p.a - p.b));
+    const at = q.a + (p.a - q.a) * t;
+    return [{ x: q.x + (p.x - q.x) * t, a: at, b: at }, p];
+  });
+}
+
+/** Where a line of a drawing is at `x` (null past its ends) */
+function lineAt(line: { x: number; y: number }[], x: number): number | null {
+  const i = line.findIndex((p) => p.x >= x);
+  if (i < 0 || (i === 0 && line[0].x > x)) return null;
+  const [p, q] = [line[Math.max(0, i - 1)], line[i]];
+  return q.x === p.x ? q.y : p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x);
+}
+
+/**
+ * Where a line's name goes: over or under it, as far as can be from the other lines, `w` by `h`, within the box. The
+ * middle of the name. Null when there's no such place: it's still in the chart's card.
+ */
+export function nameSpot(line: { x: number; y: number }[], others: { x: number; y: number }[][], w: number, h: number, box: { left: number; right: number; top: number; bottom: number }, gap = 5): { x: number; y: number } | null {
+  let best: { x: number; y: number; room: number } | null = null;
+  for (let left = box.left; left + w <= box.right; left += 4) {
+    const xs = Array.from({ length: 9 }, (_, i) => left + (w * i) / 8);
+    const own = xs.map((x) => lineAt(line, x));
+    if (own.some((y) => y === null)) continue;
+    const ys = own as number[];
+    for (const y of [Math.min(...ys) - gap - h / 2, Math.max(...ys) + gap + h / 2]) {
+      if (y - h / 2 < box.top || y + h / 2 > box.bottom) continue;
+      const room = Math.min(
+        ...others.flatMap((o) =>
+          xs.map((x) => {
+            const at = lineAt(o, x);
+            return at === null ? Infinity : Math.abs(at - y) - h / 2;
+          }),
+        ),
+        // past this it's far enough: the name stays by its line rather than wherever there's the most room
+        h * 1.5,
+      );
+      // a name beside a steep stretch isn't on its line
+      const steep = Math.max(...ys) - Math.min(...ys);
+      if (room >= 2 && (!best || room - steep / 4 > best.room)) best = { x: left + w / 2, y, room: room - steep / 4 };
+    }
+  }
+  return best && { x: best.x, y: best.y };
+}
+
+/**
+ * The days of a month to write along an axis with `step` pixels a day: all of them where they fit, every other one with a
+ * little less room, or the first, every fifth and the last. Today is always there, and the ones it would run into aren't.
+ */
+export function dayTicks(count: number, step: number, today: number | null, room = 15.5): number[] {
+  const all = Array.from({ length: count }, (_, i) => i + 1);
+  if (step >= room) return all;
+  // numbers this near each other are read as one
+  const clear = (days: number[], day: number) => [...days.filter((d) => Math.abs(d - day) * step >= room + 2), day].sort((a, b) => a - b);
+  const days = step * 2 >= room + 5 ? all.filter((d) => d % 2) : clear(all.filter((d) => d === 1 || d % 5 === 0), count);
+  return today === null ? days : clear(days, today);
+}

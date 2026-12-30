@@ -93,16 +93,18 @@ export function CardHeader({
   title,
   subtitle,
   action,
+  snug,
   className,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   action?: React.ReactNode;
+  /** a short title: the action stays beside it on a phone */ snug?: boolean;
   className?: string;
 }) {
   return (
     <div className={cn("mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2", className)}>
-      <div className="min-w-0 flex-[1_1_12rem]">
+      <div className={cn("min-w-0", snug ? "flex-[1_1_7rem]" : "flex-[1_1_12rem]")}>
         <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
         {subtitle && <p className="mt-0.5 text-[13px] text-ink-3">{subtitle}</p>}
       </div>

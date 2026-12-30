@@ -208,21 +208,31 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     onClose();
   };
 
+  // what it would take to have it by the date: none when nothing goes in before then
+  const toDate = targetMonth ? monthsBetween(now, targetMonth) : 0;
+  const needed = toDate > 0 ? requiredMonthly(input.current, targetValue, toDate, rate, input.schedule, now) : Infinity;
+  // turned over, it's among the amounts to try
+  const inTime =
+    Number.isFinite(needed) && needed > 0 && !turned
+      ? { text: <Around text={t("goals.path.inTime", { amount: "\u0000" })}><span className="whitespace-nowrap font-semibold text-ink">{f.amount(cents(needed))}</span></Around>, onUse: () => typeMonthly(amountText(cents(needed))) }
+      : undefined;
+
   // ——— the path ———
   const note = (() => {
     if (!ready) return undefined;
     if (paused) return { text: t("goals.path.paused") };
     if (plan.achieved) return { text: t("goals.path.there"), tone: "good" as const };
-    if (plan.months === null || !plan.eta) return { text: t("goals.never"), tone: "warn" as const };
+    if (plan.months === null || !plan.eta) return { text: t("goals.never"), tone: "warn" as const, fix: inTime };
     const sooner = changed && base.months !== null ? base.months - plan.months : 0;
     const early = targetMonth ? monthsBetween(plan.eta, targetMonth) : null;
     const said =
       early === null ? t("goals.path.in", { time: termText(t, plan.months) }) : early === 0 ? t("goals.path.onTime") : early > 0 ? t("goals.path.early", { time: termText(t, early) }) : t("goals.path.late", { time: termText(t, -early) });
+    const late = early !== null && early < 0;
     const moved = sooner > 0 ? t("plans.note.sooner", { time: termText(t, sooner) }) : sooner < 0 ? t("plans.note.later", { time: termText(t, -sooner) }) : "";
-    return { text: [said, moved].filter(Boolean).join(", "), tone: early === null ? (sooner > 0 ? ("good" as const) : undefined) : early >= 0 ? ("good" as const) : ("warn" as const) };
+    return { text: [said, moved].filter(Boolean).join(", "), tone: early === null ? (sooner > 0 ? ("good" as const) : undefined) : late ? ("warn" as const) : ("good" as const), late, fix: late ? inTime : undefined };
   })();
   const startsAt = plan.schedule?.start && plan.schedule.start > addMonths(now, 1) ? plan.schedule.start : null;
-  const eachLabel = paused ? t("status.paused") : startsAt ? t("goals.path.eachFrom", { month: f.monthYear(startsAt) }) : t("plans.path.each");
+  const eachLabel = paused ? t("status.paused") : t("plans.path.each");
   const savedLabel = deposit > 0 ? t("goals.path.savedPlus", { amount: f.amount(deposit) }) : t("goals.path.saved");
   const Icon = ICONS[icon] ?? ICONS.Target;
   const path: PlanPath = {
@@ -235,7 +245,8 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
     each: {
       label: eachLabel,
       value: <PathAmount gold value={monthly} onChange={typeMonthly} label={t("goals.f.monthly")} />,
-      plain: { label: paused ? t("status.paused") : t("plans.path.each"), value: f.amount(monthlyValue) },
+      sub: startsAt && !paused ? t("goals.path.from", { month: f.monthYear(startsAt) }) : undefined,
+      plain: { label: eachLabel, value: f.amount(monthlyValue) },
     },
     end: { label: t("goals.path.reached"), value: !ready || paused || !plan.eta ? "—" : f.monthYear(plan.eta) },
     note,
@@ -392,8 +403,6 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
   const left = savings.basis === null ? null : round2(savings.basis - others - monthlyValue);
   const superfluous = useMemo(() => avgSuperfluous(ds), [ds]);
   const growth = byHand ? null : accountsMonthlyGrowth(ds, accountIds);
-  const toDate = targetMonth ? monthsBetween(now, targetMonth) : 0;
-  const needed = toDate > 0 ? requiredMonthly(input.current, targetValue, toDate, rate, input.schedule, now) : Infinity;
   const ideas = [
     ...(Number.isFinite(needed) && needed > 0 ? [{ key: "date" as const, value: cents(needed), icon: "Target", color: look.color }] : []),
     ...(superfluous > 0 ? [{ key: "cut" as const, value: round2(base.monthly + superfluous), icon: "Scissors", color: "#f2605f" }] : []),
@@ -561,6 +570,8 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
             </Collapse>
           }
           facts={facts}
+          // its name is the longest of them
+          factCols="minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr)"
           words={wide ? undefined : nameField()}
           row={keptIn || undefined}
           extras={extras}
@@ -571,6 +582,18 @@ export function GoalDialog({ ds, open, goal, simulate = false, onClose }: { ds: 
         />
       </div>
     </EntrySheet>
+  );
+}
+
+/** A sentence with something drawn where its \u0000 is, wherever each language has it */
+function Around({ text, children }: { text: string; children: React.ReactNode }) {
+  const [before, after] = text.split("\u0000");
+  return (
+    <>
+      {before}
+      {children}
+      {after}
+    </>
   );
 }
 

@@ -609,6 +609,24 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .chip[aria-pressed="true"] { animation: chip-pop 320ms cubic-bezier(0.22, 1, 0.36, 1); }
   .strip-day { animation: strip-day 420ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i) * 10ms) backwards; }
 }
+/* What a link was to, once the page is there: a gold ring that lets it go again. */
+[data-found]::after {
+  content: "";
+  position: absolute;
+  inset: 0 -0.5rem;
+  z-index: 1;
+  border-radius: 0.75rem;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-gold) 9%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-gold) 75%, transparent);
+  animation: found 2.8s ease-out both;
+}
+@keyframes found {
+  0% { opacity: 0; }
+  12%, 62% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 @keyframes chip-pop {
   35% { transform: scale(1.07); }
 }

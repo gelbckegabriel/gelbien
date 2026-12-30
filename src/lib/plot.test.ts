@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coursePoints, monthTicks, niceStep, niceTicks, stepsDown, thin } from "./plot";
+import { coursePoints, dayTicks, monthTicks, nameSpot, niceStep, niceTicks, stepsDown, thin, withCrossings } from "./plot";
 
 describe("niceStep", () => {
   it("is round and leaves at most that many parts", () => {
@@ -64,5 +64,64 @@ describe("stepsDown", () => {
     // cents that don't add up in floating point
     expect(stepsDown(Array(12).fill(0.1)).at(-1)).toBe(0);
     expect(stepsDown([])).toEqual([0]);
+  });
+});
+
+describe("two lines and what's between them", () => {
+  it("has a point where they cross", () => {
+    const out = withCrossings([
+      { x: 0, a: 0, b: 10 },
+      { x: 1, a: 20, b: 10 },
+      { x: 2, a: 30, b: 10 },
+    ]);
+    expect(out).toEqual([
+      { x: 0, a: 0, b: 10 },
+      { x: 0.5, a: 10, b: 10 },
+      { x: 1, a: 20, b: 10 },
+      { x: 2, a: 30, b: 10 },
+    ]);
+  });
+  it("adds none where they only touch", () => {
+    const touching = [
+      { x: 0, a: 0, b: 10 },
+      { x: 1, a: 10, b: 10 },
+      { x: 2, a: 5, b: 10 },
+    ];
+    expect(withCrossings(touching)).toEqual(touching);
+  });
+});
+
+describe("where a line's name goes", () => {
+  const box = { left: 0, right: 200, top: 0, bottom: 100 };
+  const flat = (y: number) => [
+    { x: 0, y },
+    { x: 200, y },
+  ];
+  it("keeps away from the other lines", () => {
+    // one just over it: under, then
+    expect(nameSpot(flat(50), [flat(40)], 60, 12, box)!.y).toBeGreaterThan(50);
+    expect(nameSpot(flat(50), [flat(60)], 60, 12, box)!.y).toBeLessThan(50);
+  });
+  it("stays in the box, and gives up without a place", () => {
+    expect(nameSpot(flat(95), [], 60, 12, box)!.y).toBeLessThan(95);
+    expect(nameSpot(flat(50), [flat(41), flat(59)], 60, 12, box)).toBeNull();
+    expect(nameSpot([{ x: 0, y: 50 }, { x: 40, y: 50 }], [], 60, 12, box)).toBeNull();
+  });
+});
+
+describe("the days written under a chart", () => {
+  it("has all of them where they fit, and every other one with a little less room", () => {
+    expect(dayTicks(31, 20, 16)).toHaveLength(31);
+    expect(dayTicks(31, 11, null)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31]);
+  });
+  it("has the first, every fifth and the last on a phone", () => {
+    expect(dayTicks(31, 8.4, null)).toEqual([1, 5, 10, 15, 20, 25, 31]);
+    expect(dayTicks(30, 8.4, null)).toEqual([1, 5, 10, 15, 20, 25, 30]);
+    expect(dayTicks(28, 8.4, null)).toEqual([1, 5, 10, 15, 20, 25, 28]);
+  });
+  it("always has today, without the ones it would run into", () => {
+    expect(dayTicks(31, 8.4, 16)).toEqual([1, 5, 10, 16, 20, 25, 31]);
+    expect(dayTicks(31, 8.4, 29)).toEqual([1, 5, 10, 15, 20, 25, 29]);
+    expect(dayTicks(31, 8.4, 2)).toEqual([2, 5, 10, 15, 20, 25, 31]);
   });
 });

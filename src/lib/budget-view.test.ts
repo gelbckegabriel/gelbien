@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { budgetRows, needsLook } from "./budget-view";
-import type { BillCharge } from "./bills";
+import { budgetRows, needsLook, savedRows } from "./budget-view";
+import { committedBills, type BillCharge } from "./bills";
+import { buildDemoDataset } from "./demo";
+import { summarizeMonth } from "./finance";
 import type { Plan, Subscription } from "./types";
 
 const bill = (name: string, category: string, amount: number, plan?: Plan): BillCharge => ({
@@ -66,5 +68,28 @@ describe("budgetRows", () => {
     expect(fine.map((r) => r.name)).toEqual(["B", "A"]);
     expect(open.map((r) => r.name)).toEqual(["C"]);
     expect(empty.map((r) => r.name)).toEqual(["D"]);
+  });
+});
+
+describe("a month as it's saved", () => {
+  const today = "2026-12-16";
+  const ds = buildDemoDataset("en", today);
+  const rowsOf = (data: typeof ds, month: string) => savedRows(data, summarizeMonth(data, month, today), committedBills(data, month, today), today);
+
+  it("has every category with a limit or something spent, each once", () => {
+    const { look, fine, open } = rowsOf(ds, "2026-12");
+    const names = [...look, ...fine, ...open].map((r) => r.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect([...look, ...fine].map((r) => r.name).sort()).toEqual(ds.budgets.filter((b) => b.month === "default" && b.amount > 0).map((b) => b.category).sort());
+  });
+
+  it("counts the bills to come, but not in a month that's over", () => {
+    expect(rowsOf(ds, "2026-12").fine.some((r) => r.bills > 0)).toBe(true);
+    expect([...rowsOf(ds, "2026-11").fine, ...rowsOf(ds, "2026-11").look].every((r) => r.bills === 0)).toBe(true);
+  });
+
+  it("asks for a look at one that went well past its limit", () => {
+    const over = { ...ds, transactions: [{ ...ds.transactions.find((t) => t.type === "variable" && !t.billId)!, id: "big", group: "", billId: "", date: "2026-12-10", category: "Leisure", amount: 900 }, ...ds.transactions] };
+    expect(rowsOf(over, "2026-12").look[0]).toMatchObject({ name: "Leisure", look: true });
   });
 });

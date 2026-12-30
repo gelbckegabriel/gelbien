@@ -1,31 +1,13 @@
 "use client";
 
 import { Gift } from "lucide-react";
-import { Popover } from "radix-ui";
-import { useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { ExtraSource } from "@/lib/money-goes";
 import type { MoneyIn } from "@/lib/types";
-import { useTaps } from "@/lib/use-media";
 import { cn, round2, sum } from "@/lib/utils";
-import { CardBody, type CardBodyProps } from "./charts/chart-card";
+import type { CardBodyProps } from "./charts/chart-card";
+import { Explained, type ExplainedProps } from "./explained";
 import { Badge } from "./ui/misc";
-import { TapAway } from "./ui/tap-away";
-
-// what extra money paid: its own colour, hatched over the overspending
-const STRIPES = "repeating-linear-gradient(135deg, var(--color-extra) 0 3px, color-mix(in srgb, var(--color-extra) 35%, transparent) 3px 6px)";
-
-/** Over a category's bar: the end of it that extra money paid for */
-export function CoveredHatch({ spent, covered }: { spent: number; covered: number }) {
-  if (!(covered > 0 && spent > 0)) return null;
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-y-0 right-0 rounded-r-full border-l-2 border-surface"
-      style={{ width: `${Math.min(100, (covered / spent) * 100)}%`, background: STRIPES }}
-    />
-  );
-}
 
 /** What a record is called, and when it came in: enough to find it among the expenses */
 function useRecord() {
@@ -50,7 +32,7 @@ export function ExtraChip({ category, month, spent, limit, sources = [], classNa
   const [one] = sources;
   const vars = { category, month: f.monthName(month) };
   return (
-    <Explained
+    <Extra
       // a finger-sized target around a small badge
       className="inline-flex shrink-0 rounded-full align-middle after:absolute after:-inset-2.5 after:content-['']"
       amount={total}
@@ -76,7 +58,7 @@ export function ExtraChip({ category, month, spent, limit, sources = [], classNa
         <Gift className="h-3 w-3 shrink-0" aria-hidden />
         <span className={amountClassName}>+{f.amount(total)}</span>
       </Badge>
-    </Explained>
+    </Extra>
   );
 }
 
@@ -97,7 +79,7 @@ export function MonthExtra({ sources, planned, paid, ...trigger }: { sources: Re
   const records = [...by.values()].sort((a, b) => b.amount - a.amount);
   const total = round2(sum(records, (r) => r.amount));
   return (
-    <Explained
+    <Extra
       {...trigger}
       amount={total}
       label={t("extra.openMonth")}
@@ -116,58 +98,11 @@ interface ChipLook {
   amountClassName?: string;
 }
 
-interface Trigger {
-  className?: string;
-  style?: React.CSSProperties;
-  /** something else on the page opens the same card: this one is only for the mouse */
-  mouseOnly?: boolean;
-  children?: React.ReactNode;
-}
+type Trigger = Pick<ExplainedProps, "className" | "style" | "mouseOnly" | "children">;
 
-/** An amount of extra money that says where it came from: when it's pointed at, or on phones when it's tapped */
-function Explained({ amount, label, card, className, style, mouseOnly, children }: { amount: number; label: string; card: Omit<CardBodyProps, "total" | "tone"> } & Trigger) {
+/** An amount of extra money that says where it came from */
+function Extra({ amount, label, card, ...trigger }: { amount: number; label: string; card: Omit<CardBodyProps, "total" | "tone"> } & Trigger) {
   const { f } = useI18n();
-  const taps = useTaps();
-  const [open, setOpen] = useState(false);
-  // opened by pointing at it: the click that follows mustn't close it
-  const hovering = useRef(false);
   const written = `+${f.amount(amount)}`;
-  const point = (e: React.PointerEvent, on: boolean) => {
-    if (taps || e.pointerType !== "mouse") return;
-    hovering.current = on;
-    setOpen(on);
-  };
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <TapAway open={open} onClose={() => setOpen(false)} />
-      <Popover.Trigger
-        aria-label={`${written}. ${label}`}
-        aria-hidden={mouseOnly}
-        tabIndex={mouseOnly ? -1 : undefined}
-        onPointerEnter={(e) => point(e, true)}
-        onPointerLeave={(e) => point(e, false)}
-        onClick={(e) => {
-          if (hovering.current) e.preventDefault();
-        }}
-        style={style}
-        className={cn("relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-gold/60", taps ? "cursor-pointer" : "cursor-help", className)}
-      >
-        {children}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side="top"
-          sideOffset={8}
-          collisionPadding={12}
-          // it's a tooltip: the focus stays where it was
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          onCloseAutoFocus={(e) => e.preventDefault()}
-          className="z-[80] w-max min-w-[13rem] max-w-[min(19rem,calc(100vw-1.5rem))] origin-[var(--radix-popover-content-transform-origin)] rounded-2xl border border-line-strong bg-[#16161b] p-3.5 text-xs shadow-2xl shadow-black/60 data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none"
-        >
-          <Popover.Arrow width={14} height={7} className="fill-[#16161b]" />
-          <CardBody {...card} total={written} tone="extra" />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
+  return <Explained {...trigger} label={`${written}. ${label}`} card={{ ...card, total: written, tone: "extra" }} />;
 }

@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Legend } from "../charts/kit";
 import { pourChart } from "../pour";
 import { ExtraPills, Extras, type Extra } from "./extras";
-import { noteTone, PathAcross, PathDown, type PlanPath } from "./path";
+import { noteTone, NoteCard, PathAcross, PathDown, type PlanPath } from "./path";
 import { Part, Rule, Tear, Teeth, WideTicket } from "./ticket";
 
 export interface PathTicketProps {
@@ -28,6 +28,8 @@ export interface PathTicketProps {
   notes?: React.ReactNode;
   /** its figures: ruled cells (phones: even cells over the path) */
   facts?: React.ReactNode;
+  /** how they share the row on larger screens, when it isn't evenly (grid columns) */
+  factCols?: string;
   /** what it's called, how it's paid: ruled cells (phones: lines) */
   words?: React.ReactNode;
   /** a row of its own under them */
@@ -85,6 +87,8 @@ export function PathTicket(props: PathTicketProps) {
   const { wide, simulate: sim, path, actions } = props;
   const { t } = useI18n();
   const reduce = useReducedMotion();
+  // phones: what needs a look has a box, over what turns it over
+  const boxed = path.note?.tone === "warn" && !sim?.hint;
   const TurnIcon = sim?.icon ?? SlidersHorizontal;
   const turnLabel = sim?.label ?? t("plans.simulate");
   const id = useId();
@@ -184,7 +188,7 @@ export function PathTicket(props: PathTicketProps) {
   if (wide)
     return (
       <div ref={box}>
-        <WideTicket paper={paper} style={tall ? { minHeight: tall } : undefined} stub={<PathDown wide path={path} />} actions={actions}>
+        <WideTicket paper={paper} style={tall ? { minHeight: tall } : undefined} stub={<PathDown wide path={path} />} stubClass="w-[264px]" actions={actions}>
           {sim?.on ? (
             <>
               <div className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center pl-[34px] pr-6">
@@ -241,7 +245,7 @@ export function PathTicket(props: PathTicketProps) {
                   </button>
                 )}
               </div>
-              {props.facts && <Ruled>{props.facts}</Ruled>}
+              {props.facts && <Ruled cols={props.factCols}>{props.facts}</Ruled>}
               {props.words && <Ruled>{props.words}</Ruled>}
               {props.row && <div className="border-t border-white/[0.12] px-[34px] py-3">{props.row}</div>}
               <div className="border-t border-white/[0.12] px-[34px] pb-[18px] pt-4">
@@ -338,12 +342,13 @@ export function PathTicket(props: PathTicketProps) {
           <Part className="pb-1">
             {props.facts && <div className="grid auto-cols-fr grid-flow-col [&>*+*]:border-l [&>*+*]:border-white/[0.12]">{props.facts}</div>}
             <PathDown wide={false} path={path} />
+            {boxed && <NoteCard note={path.note!} className="mx-4 mt-3" />}
             {sim ? (
               <div className="px-4 pb-2 pt-3">
                 <button type="button" data-turn disabled={!sim.ready} onClick={() => turn(true)} className="flex w-full items-center gap-3.5 rounded-[15px] bg-white/[0.04] px-3.5 py-2.5 text-left outline-none transition-[background-color,scale] active:scale-[0.98] active:bg-white/[0.08] focus-visible:ring-2 focus-visible:ring-gold/60 disabled:opacity-45">
                   <span className="w-[104px] shrink-0">{sim.spark}</span>
                   <span className="min-w-0 flex-1">
-                    {sim.hint ? <span className="tabular mb-0.5 block text-xs leading-[1.35] text-ink-3">{sim.hint}</span> : path.note && <span className={cn("mb-1 block text-xs leading-[1.35]", noteTone(path.note.tone))}>{path.note.text}</span>}
+                    {sim.hint ? <span className="tabular mb-0.5 block text-xs leading-[1.35] text-ink-3">{sim.hint}</span> : !boxed && path.note && <span className={cn("mb-1 block text-xs leading-[1.35]", noteTone(path.note.tone))}>{path.note.text}</span>}
                     <span className="flex items-center gap-2 text-sm font-medium text-ink">
                       <TurnIcon className="h-[15px] w-[15px] text-gold" /> {turnLabel}
                       <ChevronRight className="ml-auto h-4 w-4 text-ink-3" />
@@ -352,7 +357,7 @@ export function PathTicket(props: PathTicketProps) {
                 </button>
               </div>
             ) : (
-              path.note && <p className={cn("px-4 pb-2 pt-3 text-center text-[12.5px]", noteTone(path.note.tone))}>{path.note.text}</p>
+              !boxed && path.note && <p className={cn("px-4 pb-2 pt-3 text-center text-[12.5px]", noteTone(path.note.tone))}>{path.note.text}</p>
             )}
           </Part>
           <Rule />
@@ -388,6 +393,6 @@ function Title({ wide, name, nameButton = (n) => n, beside }: PathTicketProps) {
 }
 
 /** A ruled row of even cells */
-function Ruled({ stays, children }: { stays?: string; children: React.ReactNode }) {
-  return <div data-stays={stays} className="grid auto-cols-fr grid-flow-col border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]">{children}</div>;
+function Ruled({ stays, cols, children }: { stays?: string; cols?: string; children: React.ReactNode }) {
+  return <div data-stays={stays} style={cols ? { gridTemplateColumns: cols } : undefined} className="grid auto-cols-fr grid-flow-col border-t border-white/[0.12] [&>*+*]:border-l [&>*+*]:border-white/[0.12] [&>*+*]:pl-[22px]">{children}</div>;
 }
