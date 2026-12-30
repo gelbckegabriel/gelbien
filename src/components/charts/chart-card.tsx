@@ -49,6 +49,8 @@ export interface CardPart {
   name: string;
   amount: number;
   color: string;
+  /** how much of the total it is, in words, on a chart that's about shares */
+  share?: string;
   /** the one it's about */
   strong?: boolean;
 }
@@ -87,11 +89,14 @@ export interface CardBodyProps {
 }
 
 /** One of its lines: a name, as many lines as it takes, and an amount that's never broken */
-function Line({ swatch, name, value, strong }: { swatch?: React.ReactNode; name: string; value: string; strong?: boolean }) {
+function Line({ swatch, name, share, value, strong }: { swatch?: React.ReactNode; name: string; share?: string; value: string; strong?: boolean }) {
   return (
     <li className="flex items-baseline gap-2">
       {swatch && <span className="flex h-3 shrink-0 items-center self-start pt-[3px]">{swatch}</span>}
-      <span className={cn("min-w-0 flex-1 leading-snug [overflow-wrap:anywhere] first-letter:uppercase", strong ? "font-medium text-ink" : "text-ink-2")}>{name}</span>
+      <span className={cn("min-w-0 flex-1 leading-snug [overflow-wrap:anywhere] first-letter:uppercase", strong ? "font-medium text-ink" : "text-ink-2")}>
+        {name}
+        {share && <span className="ml-1.5 whitespace-nowrap text-[11px] font-normal text-ink-3">{share}</span>}
+      </span>
       <span className="shrink-0 whitespace-nowrap pl-3 text-ink">{value}</span>
     </li>
   );
@@ -131,7 +136,7 @@ export function CardBody({ title, what, total, tone = "gold", parts = [], of = 1
           </div>
           <ul className="mt-3 space-y-1.5">
             {parts.map((p) => (
-              <Line key={p.name} swatch={<span className="h-2 w-2 rounded-[3px]" style={{ background: p.color }} />} name={p.name} value={written(p.amount)} strong={p.strong} />
+              <Line key={p.name} swatch={<span className="h-2 w-2 rounded-[3px]" style={{ background: p.color }} />} name={p.name} share={p.share} value={written(p.amount)} strong={p.strong} />
             ))}
           </ul>
         </>

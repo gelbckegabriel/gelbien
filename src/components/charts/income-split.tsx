@@ -98,11 +98,12 @@ export function IncomeSplit({ ds, month, className }: { ds: Dataset; month: stri
             <PointCard box={box} at={on}>
               <CardBody
                 title={f.monthLong(told.month)}
-                what={told.income > 0 ? t("review.f.in") : t("dash.trend.spent")}
-                total={f.amount(told.income > 0 ? told.income : told.base)}
+                // what the bar and the shares are of: what came in, or the spending once it went past it
+                what={told.income > 0 && told.saved >= 0 ? t("review.f.in") : t("dash.trend.spent")}
+                total={f.amount(told.base)}
                 parts={shares(told)
                   .filter((s) => s.value > 0)
-                  .map((s) => ({ name: name(s.key), amount: s.key === "saved" ? told.saved : told[s.key], color: s.color }))}
+                  .map((s) => ({ name: name(s.key), amount: s.key === "saved" ? told.saved : told[s.key], share: f.pct1(s.value), color: s.color }))}
                 of={told.base}
                 written={f.amount}
                 note={told.saved < 0 && told.income > 0 ? <span className="text-bad">{t("dash.trend.beyond", { amount: f.amount(-told.saved) })}</span> : told.partial && t("dash.split.soFar")}
