@@ -110,6 +110,10 @@ export function MoneyInTicket({
     label: t("in.kindLabel"),
   };
 
+  // from grandma for Christmas, except for the ones that never are
+  const own = value.kind === "bonus" || value.kind === "taxRefund" ? value.kind : null;
+  const like = own ? { from: t(`in.${own}.fromPh`), what: t(`in.${own}.descriptionPh`, { year: Number(todayISO().slice(0, 4)) - 1 }) } : { from: t("in.fromPh"), what: t("in.descriptionPh") };
+
   return (
     <div data-entry style={{ ["--entry-tint" as string]: MONEY_IN_LOOK[value.kind].color }}>
       <Picker swipe={swipe} strip={strip} {...picker} moreLabel={{ more: t("form.more"), all: t("in.kindLabel") }} />
@@ -132,8 +136,8 @@ export function MoneyInTicket({
         notes={error && <p className={cn("text-xs text-bad", wide ? "pt-4" : "pt-2.5")}>{error}</p>}
         words={
           <>
-            <TextField wide={wide} title={t("in.from")} value={value.from} placeholder={t("in.fromPh")} onChange={(e) => onChange({ from: e.target.value })} maxLength={160} />
-            <TextField wide={wide} title={t("form.what")} value={value.description} placeholder={t("in.descriptionPh")} onChange={(e) => onChange({ description: e.target.value })} maxLength={200} />
+            <TextField wide={wide} title={t("in.from")} value={value.from} placeholder={like.from} onChange={(e) => onChange({ from: e.target.value })} maxLength={160} />
+            <TextField wide={wide} title={t("form.what")} value={value.description} placeholder={like.what} onChange={(e) => onChange({ description: e.target.value })} maxLength={200} />
           </>
         }
         factsClassName={wide ? undefined : "grid-cols-[1fr_2fr]"}

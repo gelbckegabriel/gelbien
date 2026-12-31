@@ -70,8 +70,8 @@ export interface Transaction {
 }
 
 /** What money that came in was: shown as its icon, and kept for the record */
-export type MoneyInKind = "gift" | "sideJob" | "sold" | "cashback" | "interest" | "other";
-export const MONEY_IN_KINDS: MoneyInKind[] = ["gift", "sideJob", "sold", "cashback", "interest", "other"];
+export type MoneyInKind = "gift" | "bonus" | "taxRefund" | "sideJob" | "sold" | "cashback" | "interest" | "other";
+export const MONEY_IN_KINDS: MoneyInKind[] = ["gift", "bonus", "taxRefund", "sideJob", "sold", "cashback", "interest", "other"];
 
 /**
  * Money that came in outside the planned income: a gift, a side job, something sold. It's extra for the
@@ -172,6 +172,8 @@ export interface Settings {
   warnAt: number;
   /** Day of the month (1-28) when balances should be checked in */
   checkInDay: number;
+  /** When the take-home pay comes in ("biweekly:2027-01-08", "monthly:15,31"), "" when it isn't said (see payday.ts) */
+  payday: string;
   /** Version of the welcome tour this user last finished or skipped (see welcome-tour.tsx); 0 = never seen */
   tourSeen: number;
 }

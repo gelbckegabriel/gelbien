@@ -14,6 +14,7 @@ import { Collapse } from "../ui/collapse";
 import { MoneyInput, Segmented, Switch } from "../ui/form";
 import { AnimatedNumber } from "../ui/misc";
 import { Ink } from "./ink";
+import { PaydayField } from "./payday";
 
 export type Scope = "month" | "default";
 
@@ -25,6 +26,8 @@ export interface Draft {
   lines: Record<string, string>;
   /** on a plan for one month: the income goes on after it all the same (a new salary) */
   keepIncome?: boolean;
+  /** when pay comes in (payday.ts): the same whatever the month */
+  payday: string;
 }
 
 export interface PlanTicketProps {
@@ -241,12 +244,13 @@ function PlanPath({ draft, setDraft, planned, commitments, income, month, income
               </dd>
             </div>
             <div className="flex min-h-11 items-center justify-between gap-2 py-1 pl-3 pr-3.5">
-              <dt className="min-w-0 leading-snug text-ink-3">
+              <dt className="flex min-w-0 flex-wrap gap-x-1 leading-snug text-ink-3">
                 {t("budget.plan.taxesRow")}
-                {taxes > 0 && <span className="ml-1.5 text-ink-3/70">{f.pct1(taxes / gross)}</span>}
+                {taxes > 0 && <span className="text-ink-3/70">{f.pct1(taxes / gross)}</span>}
               </dt>
               <dd className="tabular shrink-0 text-sm font-semibold text-ink-2">{taxes > 0 ? f.amount(taxes) : "—"}</dd>
             </div>
+            <PaydayField value={draft.payday} net={net} onChange={(payday) => setDraft((d) => ({ ...d, payday }))} />
           </dl>
           {/* a new salary typed on a plan that's only for this month would be gone the next one, without a word */}
           <Collapse show={incomeAfter !== null}>

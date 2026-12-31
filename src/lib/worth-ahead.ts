@@ -46,7 +46,7 @@ export interface Saving {
 export interface WorthAhead {
   /** month ends, and the last one today */
   past: { month: string; assets: number; debts: number; total: number }[];
-  /** `paydays`: how many there are in it, for someone paid every two weeks */
+  /** `paydays`: how many come in it, when it's more than usual (three, for someone paid every two weeks) */
   ahead: { month: string; total: number; low: number; high: number; paydays: number | null }[];
   /** nothing ahead without the take-home pay, or some days of expenses to go by */
   waits: "income" | "days" | null;
@@ -224,7 +224,7 @@ export function worthAhead(ds: Dataset, back: number, ahead: number, today = tod
       const day = onDay(month);
       const at = total + all(parts[i]);
       const by = WIDE * Math.sqrt(each * Math.max(0.25, later(day)) + usual * since(day) ** 2);
-      return { month, total: round2(at), low: round2(at - by), high: round2(at + by), paydays: history.paydays?.(history.moment(onDay(addMonths(month, -1))), history.moment(day)) ?? null };
+      return { month, total: round2(at), low: round2(at - by), high: round2(at + by), paydays: history.morePaydays(history.moment(onDay(addMonths(month, -1))), history.moment(day)) };
     }),
     waits: null,
     // what's said of each adds up to the cent

@@ -184,13 +184,13 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
                   : []
             }
             note={
-              (over.length > 0 || coming?.paydays === 3) && (
+              (over.length > 0 || !!coming?.paydays) && (
                 <>
                   {over.map((m) => (
                     <p key={m.name}>{t("dash.nw.frees", { name: m.name, amount: f.amount(m.monthly) })}</p>
                   ))}
                   {/* why the line goes up more there */}
-                  {coming?.paydays === 3 && <p>{t("dash.nw.threePays")}</p>}
+                  {!!coming?.paydays && <p>{t("dash.nw.morePays", { n: coming.paydays })}</p>}
                 </>
               )
             }

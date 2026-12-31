@@ -26,6 +26,7 @@ export function Panel({
   onOpenChange,
   title,
   trigger,
+  side,
   align = "start",
   className,
   children,
@@ -36,6 +37,8 @@ export function Panel({
   title: string;
   /** the button that opens it */
   trigger: React.ReactElement;
+  /** left of what opens it, for a tall one low on the page: under it, it would be cut */
+  side?: "left";
   align?: "start" | "center" | "end";
   className?: string;
   children: React.ReactNode;
@@ -49,6 +52,7 @@ export function Panel({
           <Popover.Content
             ref={scrollsByItself}
             sideOffset={8}
+            side={side}
             align={align}
             collisionPadding={12}
             aria-label={title}
@@ -60,7 +64,7 @@ export function Panel({
               on.focus({ preventScroll: true });
             }}
             className={cn(
-              "z-[60] max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-[#16161b] p-3 shadow-2xl shadow-black/60 outline-none data-[side=bottom]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none",
+              "z-[60] max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-[#16161b] p-3 shadow-2xl shadow-black/60 outline-none data-[side=bottom]:animate-pop-in data-[side=left]:animate-pop-in data-[side=right]:animate-pop-in data-[side=top]:animate-pop-in-up motion-reduce:animate-none",
               className,
             )}
           >

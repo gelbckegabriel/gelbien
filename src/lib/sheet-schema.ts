@@ -18,6 +18,7 @@ import {
 } from "./types";
 import { cellToGoes, goesToCell } from "./money-goes";
 import { followRenames } from "./data/renames";
+import { paydayCode } from "./payday";
 import { EVERY_MONTH, ONWARDS } from "./plan-months";
 import { LONGEST } from "./plans";
 import { byDate, clamp, currencyCode, dateFromText, ISO_DATE, ISO_MONTH, newestFirst, parseAmount, parseRate, serialToISO } from "./utils";
@@ -415,6 +416,7 @@ export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {
     const day = Math.round(num(v));
     return day >= 1 && day <= 28 ? day : undefined;
   });
+  take("payday", (v) => paydayCode(str(v)));
   take("tourSeen", (v) => clamp(Math.round(num(v)), 0, 1000));
   take("paymentStyles", (v) => {
     try {
@@ -446,6 +448,7 @@ export function settingsToRows(s: Settings): Row[] {
     ["reserve", s.reserve],
     ["warnAt", s.warnAt],
     ["checkInDay", s.checkInDay],
+    ["payday", s.payday],
     ["tourSeen", s.tourSeen],
     ["paymentMethods", JSON.stringify(s.paymentMethods)],
     ["paymentStyles", JSON.stringify(s.paymentStyles)],

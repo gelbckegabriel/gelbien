@@ -238,6 +238,7 @@ describe("does it come true", () => {
   it.each([
     ["nothing special", {}],
     ["paid every two weeks", { biweekly: true }],
+    ["paid every two weeks, and says when", { biweekly: true, saysPayday: true }],
     ["a tenth never logged", { logged: 0.9 }],
     ["rent never logged", { logsRent: false }],
     ["pay that's never the same", { patchy: 0.25 }],

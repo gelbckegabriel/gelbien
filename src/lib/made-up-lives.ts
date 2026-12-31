@@ -20,8 +20,9 @@ export interface Life {
   /** how much of the everyday spending is written down, and whether the rent is */
   logged: number;
   logsRent: boolean;
-  /** paid every two weeks instead of on the 15th */
+  /** paid every two weeks instead of on the 15th, and whether the app was told when */
   biweekly: boolean;
+  saysPayday: boolean;
   /** what comes in goes up and down this much from month to month (someone who works for themselves) */
   patchy: number;
   /** put in investments a month, what was there at the start, and how much of them a month moves up or down */
@@ -44,7 +45,7 @@ export interface Life {
   /** an old account or loan that's only added after five months */
   late: "account" | "loan" | null;
 }
-export const PLAIN_LIFE: Life = { net: 5000, spend: 2600, uneven: 0.35, big: 0, trouble: 0, logged: 1, logsRent: true, behind: 0, biweekly: false, patchy: 0, invest: 0, invested: 0, swing: 0.025, car: false, yearlyBill: 0, sideJobs: 0, buys: 0, skips: 0, creep: 0, raise: 0, saysRaise: true, late: null };
+export const PLAIN_LIFE: Life = { net: 5000, spend: 2600, uneven: 0.35, big: 0, trouble: 0, logged: 1, logsRent: true, behind: 0, biweekly: false, saysPayday: false, patchy: 0, invest: 0, invested: 0, swing: 0.025, car: false, yearlyBill: 0, sideJobs: 0, buys: 0, skips: 0, creep: 0, raise: 0, saysRaise: true, late: null };
 
 /** The same numbers every time, from a seed */
 export function chance(seed: number) {
@@ -73,6 +74,7 @@ export function anyone(seed: number): Life {
     logsRent: !yes(0.12),
     behind: 0,
     biweekly: yes(0.6),
+    saysPayday: false,
     patchy: yes(0.15) ? 0.15 + r() * 0.2 : 0,
     invest,
     invested: invest ? 5000 + r() ** 3 * 95000 : 0,
@@ -194,7 +196,7 @@ export function live(life: Life, seed: number, { start = "2025-06-01", months = 
     goals: [],
     accounts,
     subscriptions,
-    settings: { ...demo.settings, currency: "CAD" },
+    settings: { ...demo.settings, currency: "CAD", payday: !life.saysPayday ? "" : life.biweekly ? `biweekly:${addDays(start, 4)}` : "monthly:15" },
     incomes: [{ month: "default", gross: 0, net: life.net, note: "" }, ...(life.raise && life.saysRaise && monthOf(day) >= raised ? [{ month: `${raised}+`, gross: 0, net: netIn(raised), note: "" }] : [])],
     transactions: [...transactions.filter((x) => x.date <= addDays(day, -life.behind)), ...parts.filter((x) => x.createdAt.slice(0, 10) <= day)],
     moneyIn: moneyIn.filter((x) => x.date <= day),

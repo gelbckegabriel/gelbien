@@ -52,6 +52,8 @@ export const COMMITMENTS_STYLE = { icon: "CalendarSync", color: "#6f7fe0" } as c
 /** How each kind of money in looks (icon names from components/icons): green leads, it's money coming in */
 export const MONEY_IN_LOOK: Record<MoneyInKind, { icon: string; color: string }> = {
   gift: { icon: "Gift", color: "#36c47c" },
+  bonus: { icon: "Trophy", color: "#e2824a" },
+  taxRefund: { icon: "Landmark", color: "#d264a0" },
   sideJob: { icon: "Briefcase", color: "#d9b45f" },
   sold: { icon: "Tag", color: "#5b9be0" },
   cashback: { icon: "Coins", color: "#b98be0" },
@@ -478,6 +480,7 @@ export function defaultSettings(locale: Locale): Settings {
     formerPayments: {},
     warnAt: 0.85,
     checkInDay: 1,
+    payday: "",
     tourSeen: 0,
   };
 }

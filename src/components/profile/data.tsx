@@ -91,7 +91,7 @@ function Copies({ ds }: { ds: Dataset }) {
             goals: ds.goals,
             plans: ds.plans,
             moneyIn: ds.moneyIn,
-            settings: { ...pending.data.settings, locale: ds.settings.locale, currency: ds.settings.currency, checkInDay: ds.settings.checkInDay, tourSeen: ds.settings.tourSeen },
+            settings: { ...pending.data.settings, locale: ds.settings.locale, currency: ds.settings.currency, checkInDay: ds.settings.checkInDay, payday: ds.settings.payday, tourSeen: ds.settings.tourSeen },
           }
         : mergeImport(current, pending.data);
     const preview = pending;

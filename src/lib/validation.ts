@@ -8,6 +8,7 @@ import {
   ACCOUNT_TYPES, AMORTIZATIONS, CYCLES, EXPENSE_TYPES, GOAL_STATUSES, LOCALE_IDS, MONEY_IN_KINDS, PLAN_KINDS, PLAN_STATUSES, PREPAY_MODES, PRIORITIES, RATE_KEEPS, SUB_KINDS, SUB_STATUSES,
   type Dataset, type Mutation,
 } from "./types";
+import { paydayCode } from "./payday";
 import { EVERY_MONTH, ONWARDS } from "./plan-months";
 import { currencyCode, dateFromText, ISO_DATE, ISO_MONTH } from "./utils";
 
@@ -104,6 +105,8 @@ const settingsSchema = z.object({
   warnAt: z.number().gt(0).lte(1),
   // optional so backups made before Goals existed still restore
   checkInDay: z.number().int().min(1).max(28).default(1),
+  // one that can't be made out is none
+  payday: text(CODE).default("").transform(paydayCode),
   tourSeen: z.number().int().min(0).max(1000).default(0),
 });
 

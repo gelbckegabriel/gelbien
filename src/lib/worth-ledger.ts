@@ -5,9 +5,10 @@
 import { chargesBetween } from "./bills";
 import { effectiveIncome } from "./finance";
 import { latestBalances, signedBalance } from "./goals";
+import { paydaysBetween, readPayday, usualPaydays, type Payday } from "./payday";
 import { extraPaymentLink } from "./plans";
 import { isLongTerm, type Account, type Dataset, type Subscription } from "./types";
-import { addDays, addTo, dayOf, daysBetween, daysInMonth, lastDayOf, localDay, monthOf, monthRange, monthsBetween, pad, sum } from "./utils";
+import { addDays, addTo, dayOf, daysBetween, daysInMonth, lastDayOf, localDay, monthOf, monthRange, monthsBetween, sum } from "./utils";
 
 /** Months from one day to another, a part of one by its days: February is as much of a month as the others, as its pay is */
 export const monthsTo = (from: string, to: string) => monthsBetween(monthOf(from), monthOf(to)) + dayOf(to) / daysInMonth(monthOf(to)) - dayOf(from) / daysInMonth(monthOf(from));
@@ -68,22 +69,8 @@ function comparable(ds: Dataset, today: string): string[] {
   return dates.filter((d) => daysBetween(d, dates[dates.length - 1]) <= 370);
 }
 
-/** When pay comes in: every two weeks, or on some days of the month; null when it can't be told, and it's shared out by day */
-type Pay = { twoWeeks: number } | { days: number[] } | null;
-
-const PAYS: Exclude<Pay, null>[] = [...Array.from({ length: 14 }, (_, twoWeeks) => ({ twoWeeks })), ...Array.from({ length: 31 }, (_, d) => ({ days: [d + 1] })), { days: [15, 31] }, { days: [1, 15] }];
-const ORIGIN = "2020-01-01";
-
-/** The paydays after `from` and up to `to`, with the part of that month's pay each one brings */
-function paydays(pay: Exclude<Pay, null>, from: string, to: string): { date: string; part: number }[] {
-  if ("twoWeeks" in pay) {
-    const out: { date: string; part: number }[] = [];
-    const since = daysBetween(ORIGIN, from) - pay.twoWeeks;
-    for (let d = addDays(from, 14 - (((since % 14) + 14) % 14)); d <= to; d = addDays(d, 14)) out.push({ date: d, part: 12 / 26 });
-    return out;
-  }
-  return monthsIn(from, to).flatMap((m) => pay.days.map((d) => ({ date: `${m}-${pad(Math.min(d, daysInMonth(m)))}`, part: 1 / pay.days.length }))).filter((p) => p.date > from && p.date <= to);
-}
+/** What the check-ins are tried against when nobody said when pay comes in: null is shared out by day */
+const PAYS: Payday[] = [...Array.from({ length: 14 }, (_, d) => ({ weeks: 2 as const, from: addDays("2020-01-01", d) })), ...Array.from({ length: 31 }, (_, d) => ({ days: [d + 1] })), { days: [15, 31] }, { days: [1, 15] }];
 
 /** How the check-ins and the money go together, and what they say that isn't written down */
 export interface History {
@@ -93,8 +80,8 @@ export interface History {
   moment: (day: string) => string;
   /** the take-home pay that came in, on its days when they're known */
   paid: (from: string, to: string) => number;
-  /** how many paydays there are, for someone paid every two weeks: two or three to a month. Null for anyone else */
-  paydays: ((from: string, to: string) => number) | null;
+  /** how many paydays there are when it's more than usual (three, for someone paid every two weeks), else null */
+  morePaydays: (from: string, to: string) => number | null;
   /** what the accounts did between two check-ins that income and expenses don't say */
   gap: (from: string, to: string) => number;
   /** the same a month, and how unlike each other the months are in it (squared); null with a single stretch or none */
@@ -108,19 +95,23 @@ const PLAIN = 50;
 const HANDFUL = 4;
 /** How sure it has to be that there is a rhythm */
 const CLEAR = 0.8;
+/** When they said when it is: the check-ins would have to say otherwise very clearly (it was another job then) */
+const SAID = 5000;
 
 /**
  * Pay every two weeks comes just before one check-in and just after the next, and rent on the 1st is or isn't gone by the
  * one made that day: up to thousands of difference that nobody spent. Both are told from the check-ins themselves: the
  * more a rhythm makes what isn't written down alike from month to month, the more it counts. Several can fit as well with
- * only a few check-ins, and then it's what they say on average.
+ * only a few check-ins, and then it's what they say on average. When they said when pay comes in (Settings.payday), that's
+ * how it comes from now on, and how it came before too unless the check-ins clearly say another way.
  */
 export function historyOf(ds: Dataset, today: string): History {
   const dates = comparable(ds, today);
   const { income, others } = ledger(ds);
   const net = (day: string) => effectiveIncome(ds.incomes, monthOf(day)).net;
   const moments = [(day: string) => day, (day: string) => addDays(day, -1)];
-  const paidBy = (pay: Pay) => (pay ? (from: string, to: string) => sum(paydays(pay, from, to), (p) => net(p.date) * p.part) : income);
+  const said = readPayday(ds.settings.payday);
+  const paidBy = (pay: Payday | null) => (pay ? (from: string, to: string) => sum(paydaysBetween(pay, from, to), (p) => net(p.date) * p.part) : income);
   const n = Math.max(0, dates.length - 1);
   const months = n ? monthsTo(dates[0], dates[n]) : 0;
   const between = (at: number) =>
@@ -136,7 +127,7 @@ export function historyOf(ds: Dataset, today: string): History {
   };
   // a few dollars more alike isn't better
   const least = (0.03 * net(today)) ** 2 * n;
-  const tries = [0, 1].flatMap((at) => (n > HANDFUL ? [null, ...PAYS] : [null]).map((pay) => ({ at, pay, off: fits(at, paidBy(pay)).off + least, share: pay ? 1 : PLAIN })));
+  const tries = [0, 1].flatMap((at) => [...(said ? [said] : []), null, ...(n > HANDFUL ? PAYS : [])].map((pay) => ({ at, pay, off: fits(at, paidBy(pay)).off + least, share: !pay ? PLAIN : pay === said ? SAID : 1 })));
   const lowest = tries.reduce((a, t) => Math.min(a, t.off), Infinity);
   if (n > HANDFUL) for (const t of tries) t.share *= (lowest / t.off) ** ((n - HANDFUL) / 2);
   const all = (list: typeof tries) => sum(list, (t) => t.share);
@@ -148,14 +139,19 @@ export function historyOf(ds: Dataset, today: string): History {
   const whole = all(likely);
   const ways = likely.map((t) => ({ paid: paidBy(t.pay), share: t.share / whole }));
   const paid = (from: string, to: string) => sum(ways, (w) => w.paid(from, to) * w.share);
-  const everyTwo = likely.filter((t) => t.pay && "twoWeeks" in t.pay);
+  // how many come in that month, by the one that fits best
+  const best = said ?? (told ? likely.reduce((a, t) => (t.share > a.share ? t : a)).pay : null);
+  const sure = said !== null || all(likely.filter((t) => t.pay && "weeks" in t.pay)) > 0.9 * whole;
   const { monthly, off } = fits(at, paid);
   const moment = moments[at];
   return {
     dates,
     moment,
-    paid,
-    paydays: all(everyTwo) > 0.9 * whole ? (from, to) => Math.round(sum(everyTwo, (t) => paydays(t.pay!, from, to).length * t.share) / all(everyTwo)) : null,
+    paid: said ? paidBy(said) : paid,
+    morePaydays: (from, to) => {
+      const count = best && sure ? paydaysBetween(best, from, to).length : 0;
+      return best && count > usualPaydays(best) ? count : null;
+    },
     gap: (from, to) => heldAt(ds, to) - heldAt(ds, from) - others(moment(from), moment(to)) - paid(moment(from), moment(to)),
     monthly: n ? monthly : null,
     uneven: n > 1 ? (off / (n - 1)) * (n / months) : null,

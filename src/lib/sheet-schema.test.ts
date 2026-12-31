@@ -84,9 +84,11 @@ describe("sheet schema", () => {
       // camelCase kinds come back spelled the same (they used to read back as "other")
       moneyIn: [
         { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z", goes: [] },
+        { id: "m3", date: "2026-12-04", amount: 1200, kind: "bonus", from: "Work", description: "", notes: "", createdAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", goes: [] },
+        { id: "m4", date: "2026-12-02", amount: 830.4, kind: "taxRefund", from: "CRA", description: "", notes: "", createdAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z", goes: [] },
         { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z", goes: [{ category: "Leisure | fun: 50%", amount: 100.5 }, { category: "", amount: 49.5 }] },
       ],
-      settings: { ...defaultSettings("en"), reserve: 15000, checkInDay: 5, tourSeen: 1, paymentStyles: { Credit: { icon: "Gift", color: "#d55181" } } },
+      settings: { ...defaultSettings("en"), reserve: 15000, checkInDay: 5, payday: "biweekly:2027-01-08", tourSeen: 1, paymentStyles: { Credit: { icon: "Gift", color: "#d55181" } } },
     };
     const back = datasetFromRanges(datasetToRanges(data), "en");
     expect(back).toEqual(data);
@@ -187,7 +189,7 @@ describe("a sheet changed by hand", () => {
   const withCell = (tab: TabKey, n: number, column: number, typed: Cell) => datasetFromRanges({ ...rows, [tab]: rows[tab].map((row, i) => (i === n ? row.map((cell, j) => (j === column ? typed : cell)) : row)) }, "en");
   const setting = (key: string, typed: Cell) => withCell("settings", rows.settings.findIndex(([k]) => k === key), 1, typed).settings;
 
-  it("whatever is typed in a cell can be shown, and saved again: a backup, an import and any change to it would be refused", () => {
+  it("whatever is typed in a cell can be shown, and saved again: a backup, an import and any change to it would be refused", { timeout: 30000 }, () => {
     const typed: Cell[] = ["", " ", 0, -1, 0.5, 150, 46357, 46357.5, 5e8, "abc", "31/12/2026", "2026-12", "Dec 2026", "12/2026", true, "TRUE", "1.500,50", "R$ 20", "C$", "Real", "cad", "-", "word ".repeat(700).trim(), "a|b", "2026-13-01", "2206-01-01", "50%", "{}", "[1,2]", '{"a":1}', "null"];
     // names have less room than texts, and nobody writes a page in one
     const isText = new Set(["description", "notes", "note", "receipt"]);

@@ -59,6 +59,7 @@ function draftFor(ds: Dataset, month: string): Draft {
     scope: isOverride || hasIncomeOverride || (month < currentMonth() && savedFor(ds, month).goesOn) ? "month" : "default",
     gross: str(income.gross),
     net: str(income.net),
+    payday: ds.settings.payday,
     lines: Object.fromEntries(plannedCategories(ds, month).map((c) => [c.name, str(lines[c.name] ?? 0)])),
   };
 }
@@ -113,7 +114,7 @@ function Budget() {
     window.scrollTo({ top: 0 });
   };
   // Remount the editor when the month or the underlying data changes.
-  const version = `${month}|${JSON.stringify(ds.budgets)}|${JSON.stringify(ds.incomes)}|${ds.categories.length}`;
+  const version = `${month}|${JSON.stringify(ds.budgets)}|${JSON.stringify(ds.incomes)}|${ds.categories.length}|${ds.settings.payday}`;
   return (
     <>
       <div className="mb-5 grid items-center gap-y-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -213,6 +214,12 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
     const target = only ? month : everyMonth.limits;
     const lines = limitsToKeep(target, known.map((c) => ({ month: target, category: c.name, amount: round2(parseAmount(draft.lines[c.name])) })));
     const onFailure = () => stashDraft(draftId, draft);
+    if (draft.payday !== initial.payday) mutate.mutate({ op: "saveSettings", settings: { ...ds.settings, payday: draft.payday } }, { onFailure });
+    // when pay comes in isn't part of any month's plan: changed on its own, there's no plan to save
+    if (JSON.stringify({ ...draft, payday: "" }) === JSON.stringify({ ...initial, payday: "" })) {
+      toast.success(t("budget.saved"));
+      return;
+    }
     mutate.mutate({ op: "saveBudget", month: target, lines, income: { month: only && !keeps ? month : everyMonth.income, gross: round2(parseAmount(draft.gross)), net: round2(net), note: "" }, ...(keeps && { clearIncome: true }) }, { onFailure });
     // Saving to "every month" drops this month's own plan, so that one actually applies here.
     if (!only && (isOverride || hasIncomeOverride)) {
