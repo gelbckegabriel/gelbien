@@ -51,7 +51,13 @@ function Markdown({ text }: { text: string }) {
           h1: (p) => <h3 className="mb-2 mt-4 text-base font-semibold text-ink" {...p} />,
           h2: (p) => <h3 className="mb-2 mt-4 text-base font-semibold text-ink" {...p} />,
           h3: (p) => <h4 className="mb-2 mt-3 text-sm font-semibold text-ink" {...p} />,
-          a: (p) => <a className="text-gold underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />,
+          // the same goes for a link: it says where it goes, and isn't one to press
+          a: ({ href = "", children }) => (
+            <span className="[overflow-wrap:anywhere]">
+              {children}
+              {href && !(typeof children === "string" && href.endsWith(children)) && ` (${href})`}
+            </span>
+          ),
           code: (p) => <code className="rounded bg-white/5 px-1 py-0.5 text-[13px] text-gold-bright" {...p} />,
           table: (p) => (
             <div className="mb-3 overflow-x-auto rounded-xl border border-line">

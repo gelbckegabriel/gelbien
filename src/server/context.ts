@@ -1,5 +1,5 @@
 import "server-only";
-import { gunzip, gzip, ZIPPED, ZIP_TYPE } from "@/lib/data/gzip";
+import { gunzip, gzip, upTo, ZIPPED, ZIP_TYPE } from "@/lib/data/gzip";
 import type { Locale } from "@/lib/types";
 import { GoogleApiError, googleErrorCode, refreshAccessToken, type GoogleErrorCode } from "./google";
 import { clearSession, readSession, writeSession, type Session } from "./session";
@@ -10,6 +10,9 @@ class AuthError extends Error {}
 
 /** More was sent than anyone has */
 class TooLarge extends Error {}
+
+/** What was sent isn't what the app sends, or part of it got lost on the way */
+class Unreadable extends Error {}
 
 interface GoogleContext {
   accessToken: string;
@@ -86,13 +89,16 @@ async function withSession<T>(locale: Locale, fn: (ctx: GoogleContext) => Promis
 }
 
 /**
- * What every write is asked first; null when it can go on. The app sends a header with each one that cross-site forms
+ * What every write is asked first, before anything it brought is read; null when it can go on. Reading comes after there's
+ * someone signed in: a few KB can be made to unzip into many MB, and a handful of those at once, from anyone at all, would
+ * take all the memory there is. The app sends a header with each one that cross-site forms
  * can't (a cheap CSRF guard, on top of SameSite=Lax), and says who it's from: a page can stay open, or a change wait in the
  * browser (outbox.ts), while someone else signs in there. What it sends then isn't for their Drive. (This isn't a login
  * that expired, so the cookie stays.)
  */
 export async function refusal(request: Request): Promise<Response | null> {
   if (request.headers.get("x-gelbien") !== "1") return Response.json({ error: "Bad request" }, { status: 400 });
+  if (!(await readSession())) return errorResponse(new AuthError("Not signed in"));
   return someoneElse(request);
 }
 
@@ -104,15 +110,42 @@ export async function someoneElse(request: Request): Promise<Response | null> {
   return null;
 }
 
-/** Far more than anyone's sheet comes to */
-const MOST_BYTES = 64 * 1024 * 1024;
+/**
+ * Another site is asking, from the browser of someone who's on it. Every browser says so, and a page can't change it. For what
+ * can't be asked for the app's own header (see refusal): copies of the app from before wouldn't send it.
+ */
+export const fromAnotherSite = (request: Request): boolean => ["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "");
+
+/** Far more than anyone's sheet comes to: some 80,000 expenses, and no more than 50,000 are taken (validation.ts) */
+const MOST_BYTES = 32 * 1024 * 1024;
+
+/** What a request brought, by `read`; null is that it was too much. Failing to is the request's fault, not the server's */
+async function readable<T>(read: () => Promise<T | null>): Promise<T> {
+  const what = await read().catch(() => {
+    throw new Unreadable("Can't be read");
+  });
+  if (what === null) throw new TooLarge("Too large");
+  return what;
+}
 
 /** What a request brought, zipped or not (see gzip.ts) */
-export async function jsonOf(request: Request): Promise<unknown> {
-  if (request.headers.get(ZIPPED) !== "1" || !request.body) return request.json();
-  const text = await gunzip(request.body, MOST_BYTES);
-  if (text === null) throw new TooLarge("Too large");
-  return JSON.parse(text);
+export function jsonOf(request: Request): Promise<unknown> {
+  const body = request.body ?? new Blob().stream();
+  return readable(async () => {
+    const text = request.headers.get(ZIPPED) === "1" ? await gunzip(body, MOST_BYTES) : ((await (await upTo(body, MOST_BYTES))?.text()) ?? null);
+    // (in a box: `null` is JSON too)
+    return text === null ? null : { json: JSON.parse(text) as unknown };
+  }).then(({ json }) => json);
+}
+
+/** A form with a file of up to `most` bytes in it */
+export function formOf(request: Request, most: number): Promise<FormData> {
+  const headers = { "Content-Type": request.headers.get("content-type") ?? "" };
+  return readable(async () => {
+    // there's a little more to it than the file
+    const all = await upTo(request.body ?? new Blob().stream(), most + 64 * 1024);
+    return all && new Response(all, { headers }).formData();
+  });
 }
 
 /** `data` as JSON, never cached; zipped, and streamed, for an app that says it can take it (see gzip.ts) */
@@ -132,6 +165,8 @@ const STATUS: Partial<Record<GoogleErrorCode, number>> = { rateLimit: 429, daily
 export function errorResponse(err: unknown, done = 0): Response {
   if (err instanceof AuthError) return Response.json({ error: err.message, code: "auth", done }, { status: 401 });
   if (err instanceof TooLarge) return Response.json({ error: err.message, code: "invalid", done }, { status: 413 });
+  // without a code: "invalid" would have a change that waited thrown away (neverAccepted in outbox.ts), and it may be fine the next time
+  if (err instanceof Unreadable) return Response.json({ error: err.message, done }, { status: 400 });
   if (err instanceof GoogleApiError) {
     const code = googleErrorCode(err);
     return Response.json({ error: err.message, code, problem: err.problem, done }, { status: STATUS[code] ?? err.status });

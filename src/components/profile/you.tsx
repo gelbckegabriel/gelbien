@@ -5,6 +5,7 @@ import { useSignOut } from "@/components/shell/load-error";
 import { Avatar } from "@/components/shell/user-chip";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { useMode } from "@/lib/data/hooks";
+import { signingIn } from "@/lib/data/sources";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ export function You() {
         <p className={cn("text-sm text-ink-3", user?.email ? "truncate" : "line-clamp-2")}>{user?.email ?? t("prof.demoMode")}</p>
       </div>
       {mode === "demo" && session?.googleConfigured && (
-        <a href="/api/auth/login?returnTo=/profile" className={cn(buttonClasses("primary", "md"), "max-sm:w-full")}>
+        <a href="/api/auth/login?returnTo=/profile" onClick={signingIn} className={cn(buttonClasses("primary", "md"), "max-sm:w-full")}>
           <LogIn className="h-4 w-4" /> {t("prof.signIn")}
         </a>
       )}

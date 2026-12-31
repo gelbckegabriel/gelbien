@@ -1,5 +1,5 @@
 import { MOST_RECEIPT_BYTES } from "@/lib/defaults";
-import { errorResponse, refusal, withGoogle } from "@/server/context";
+import { errorResponse, formOf, refusal, withGoogle } from "@/server/context";
 import { uploadReceipt } from "@/server/sheets";
 
 const ALLOWED = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf)$/;
@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   const refused = await refusal(request);
   if (refused) return refused;
   try {
-    const form = await request.formData();
+    const form = await formOf(request, MOST_RECEIPT_BYTES);
     const file = form.get("file");
     if (!(file instanceof File)) return Response.json({ error: "No file" }, { status: 400 });
     if (file.size > MOST_RECEIPT_BYTES) return Response.json({ error: "File too large" }, { status: 413 });

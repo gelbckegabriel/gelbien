@@ -9,6 +9,7 @@ import { Logo } from "@/components/logo";
 import { LanguageChips } from "@/components/shell/language";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { useSession } from "@/lib/data/hooks";
+import { signingIn } from "@/lib/data/sources";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useUi } from "@/lib/ui-store";
 import { useHydrated } from "@/lib/use-media";
@@ -156,7 +157,7 @@ function LoginInner() {
 
             <div className="mt-8 space-y-3">
               {configured ? (
-                <a href={`/api/auth/login?returnTo=/dashboard&locale=${locale}`} className={buttonClasses("primary", "lg", "w-full gap-2")}>
+                <a href={`/api/auth/login?returnTo=/dashboard&locale=${locale}`} onClick={signingIn} className={buttonClasses("primary", "lg", "w-full gap-2")}>
                   <GoogleGlyph /> {t("login.google")}
                 </a>
               ) : (

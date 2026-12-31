@@ -40,7 +40,8 @@ export async function seal(payload: JWTPayload, maxAgeSeconds: number): Promise<
 export async function unseal<T>(token: string | undefined): Promise<T | null> {
   if (!token) return null;
   try {
-    const { payload } = await jwtDecrypt(token, await key());
+    // only what `seal` makes: a cookie doesn't get to say how it's to be opened
+    const { payload } = await jwtDecrypt(token, await key(), { keyManagementAlgorithms: ["dir"], contentEncryptionAlgorithms: ["A256GCM"] });
     return payload as T;
   } catch {
     return null;

@@ -304,6 +304,7 @@ const pt: GuideContent = {
       { q: "Algo parece errado ou desatualizado.", a: "Sincronize primeiro (ícone de nuvem no topo, ou sua foto → Sincronizar agora, no celular). Se não resolver, Perfil → Limpar cópia offline carrega tudo de novo da sua planilha. A planilha em si nunca é tocada." },
       { q: "Como recomeço a demonstração, ou saio dela?", a: "Perfil → Redefinir dados de exemplo recomeça do zero. Para usar seus próprios dados, toque em Entrar com o Google, no Perfil." },
       { q: "Como vejo o tour de boas-vindas de novo?", a: "No topo deste guia, toque em Rever o tour de boas-vindas." },
+      { q: "Perdi meu celular, ou esqueci de sair em algum lugar. O que faço?", a: "De qualquer aparelho, vá em Conta do Google → Segurança → Apps e serviços de terceiros, escolha o Gelbien e remova o acesso: em até uma hora ninguém mais chega à sua planilha por ele, em aparelho nenhum. Depois entre de novo nos que você ainda tem. O que se perdeu ainda pode mostrar a cópia que guardou, então bloqueie ou apague-o também (Buscar no iPhone, Localizador no Android). Se havia uma chave de IA nele, apague essa chave na página do provedor." },
       { q: "Como apago meus dados?", a: "Seus dados são a planilha no seu Drive: apague-a lá (e esvazie a lixeira) e depois saia em cada aparelho: sair também apaga a cópia daquele aparelho. Para tirar também o acesso do Gelbien, vá em Conta do Google → Segurança → Apps e serviços de terceiros." },
     ],
   },

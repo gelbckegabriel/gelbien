@@ -87,6 +87,16 @@ If signing in ends with "took too long, or this browser isn't keeping cookies" e
 
 Any Node host works (`npm run build && npm start`).
 
+### Keeping bots and strangers out
+
+The app already turns away whoever isn't signed in before reading what they sent, and `robots.txt` keeps search engines to the sign-in page and the guide. How often someone can ask is for Vercel to limit, before a request reaches the app. In the project's **Firewall** (all of this is in the free plan):
+
+1. **Configure → New Rule**: if the *Request Path* starts with `/api/`, then *Rate Limit*, 100 requests in 60 seconds, counted by *IP*, answering *Too Many Requests (429)*. The app waits and tries again when it gets one.
+2. **Rules → Bot Management → Bot Protection**: start with *Log*, look at what it catches under *Traffic* for a few days, and change it to *Challenge* if none of it is you.
+3. **Review Changes → Publish**.
+
+Changing `AUTH_SECRET` signs everyone out, everywhere, at once: that's what to do if it's ever seen by someone else (and make a new client secret in Google Cloud too).
+
 ## How it works
 
 ```
@@ -95,7 +105,7 @@ Browser ──(React Query cache, optimistic updates, outbox)──▶ /api/data
    └──(your own key, direct)──▶ Anthropic / Gemini
 ```
 
-- **Auth** (`src/server/*`, `src/app/api/auth/*`): Google OAuth code flow with PKCE. The session (including the Google refresh token) lives in an **encrypted** (JWE, A256GCM) httpOnly cookie, so no database is needed. Access tokens refresh automatically. Signing out drops the cookie and nothing else: revoking the token at Google would sign out the user's other devices too.
+- **Auth** (`src/server/*`, `src/app/api/auth/*`): Google OAuth code flow with PKCE. The session (including the Google refresh token) lives in an **encrypted** (JWE, A256GCM) httpOnly cookie, so no database is needed. Access tokens refresh automatically. Signing out drops the cookie and nothing else (without a signal, as soon as there is one): revoking the token at Google would sign out the user's other devices too. For a lost device that's the way, from the Google Account's page.
 - **Storage** (`src/lib/sheet-schema.ts`, `src/server/sheets.ts`): tabs `Transactions`, `Categories`, `Subcategories`, `Budgets`, `Income`, `Subscriptions`, `Settings`, `Accounts`, `Balances`, `Goals` (tabs added in newer versions are created automatically in existing sheets). Values are written RAW (a description starting with `=` stays text). The sheet stays human-readable — you can edit it in Google Sheets and Gelbien picks it up on the next sync. Dates typed as text (`31/12/2026`) are read too, and rows with one that can't be are pointed out.
 - **Analytics** (`src/lib/finance.ts`): pure, unit-tested functions reproducing the spreadsheet's formulas (budget status at 85%, runway = reserve ÷ net burn, monthly average over months with spending) plus the new charts.
 - **Demo mode** (`src/lib/demo.ts`): deterministic synthetic data; nothing personal is shipped in the code.

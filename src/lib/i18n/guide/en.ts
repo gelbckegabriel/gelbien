@@ -304,6 +304,7 @@ const en: GuideContent = {
       { q: "Something looks wrong or out of date.", a: "Sync first (the cloud icon at the top, or your picture → Sync now on a phone). If that doesn't help, Profile → Clear offline copy loads everything fresh from your sheet. Your sheet itself is never touched." },
       { q: "How do I start the demo over, or leave it?", a: "Profile → Reset demo data starts the sample over. To use your own data, tap Sign in with Google in Profile." },
       { q: "How do I see the welcome tour again?", a: "At the top of this guide, tap Replay the welcome tour." },
+      { q: "I lost my phone, or forgot to sign out somewhere. What do I do?", a: "From any device, go to your Google Account → Security → Third-party apps & services, pick Gelbien and remove its access: within the hour nobody can reach your sheet through it anymore, on any device. Then sign in again on the ones you still have. The lost one may still show the copy it kept, so lock or erase it too (Find My on an iPhone, Find Hub on Android). If you had an AI key there, delete that key on its provider's page." },
       { q: "How do I delete my data?", a: "Your data is the spreadsheet in your Drive: delete it there (and empty the trash), then sign out on each device: signing out also erases that device's copy. To remove Gelbien's access as well, go to your Google Account → Security → Third-party apps & services." },
     ],
   },

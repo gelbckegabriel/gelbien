@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as callback } from "@/app/api/auth/callback/route";
 import { GET as login } from "@/app/api/auth/login/route";
-import { POST as logout } from "@/app/api/auth/logout/route";
+import { POST as signOut } from "@/app/api/auth/logout/route";
 import { GET as session } from "@/app/api/auth/session/route";
 import { GET as readData, POST as writeData } from "@/app/api/data/route";
 import { POST as writeReceipt } from "@/app/api/receipts/route";
@@ -48,6 +48,7 @@ async function signIn({ returnTo = "/dashboard", state }: { returnTo?: string; s
   return back.headers.get("location")!.replace(ORIGIN, "");
 }
 
+const logout = (headers: HeadersInit = { "sec-fetch-site": "same-origin" }) => signOut(new Request(`${ORIGIN}/api/auth/logout`, { method: "POST", headers }));
 const read = () => readData(new Request(`${ORIGIN}/api/data?locale=en`));
 const send = (m: unknown, headers: Record<string, string> = {}) =>
   writeData(new Request(`${ORIGIN}/api/data?locale=en`, { method: "POST", headers: { "x-gelbien": "1", "x-gelbien-user": "u1", ...headers }, body: JSON.stringify(m) }));
@@ -735,6 +736,73 @@ describe("what's refused", () => {
     expect((await send({ op: "deleteGoal", id: "" })).status).toBe(400);
     expect((await send({ op: "dropEverything" })).status).toBe(400);
     expect(JSON.stringify([...google.books.values()].map((b) => [...b]))).toBe(sheet);
+  });
+
+  it("reads nothing of what a stranger sends: a few KB can be made to unzip into any amount", async () => {
+    const parts = [writeData, recoverSheet, writeReceipt].map((route) => {
+      const request = new Request(`${ORIGIN}/api/data`, { method: "POST", headers: { "x-gelbien": "1", [ZIPPED]: "1" }, body: "anything" });
+      return { route, request };
+    });
+    for (const { route, request } of parts) {
+      expect(await status(await route(request))).toEqual([401, "auth"]);
+      expect(request.bodyUsed).toBe(false);
+    }
+  });
+
+  it("stops reading what's too long, zipped or not, and says when it can't be read, without a word of it in the log", async () => {
+    await signIn();
+    const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+      writeData(new Request(`${ORIGIN}/api/data`, { method: "POST", headers: { "x-gelbien": "1", "x-gelbien-user": "u1", ...headers }, body, duplex: "half" } as RequestInit));
+    let sent = 0;
+    const endless = () =>
+      new ReadableStream<Uint8Array<ArrayBuffer>>({
+        pull: (to) => {
+          sent++;
+          to.enqueue(new Uint8Array(1024 * 1024).fill(32));
+        },
+      });
+    expect((await post(endless())).status).toBe(413);
+    expect(sent).toBeLessThan(40);
+    expect((await post(endless().pipeThrough(new CompressionStream("gzip")), { [ZIPPED]: "1" })).status).toBe(413);
+
+    // no code: one that waited for a signal is kept, and sent again (outbox.ts)
+    expect(await status(await post('{"op":"deleteGoal","id":"rent for Ana'))).toEqual([400, undefined]);
+    expect(await status(await post("not a zip", { [ZIPPED]: "1" }))).toEqual([400, undefined]);
+    expect(await status(await post(""))).toEqual([400, undefined]);
+    expect(await status(await writeReceipt(new Request(`${ORIGIN}/api/receipts`, { method: "POST", headers: { "x-gelbien": "1" }, body: "not a form" })))).toEqual([400, undefined]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("only the app signs someone out, not a page they happen to be on", async () => {
+    await signIn();
+    const user = async () => (await (await session()).json()).user;
+    expect((await logout({ "sec-fetch-site": "cross-site" })).status).toBe(400);
+    expect(await user()).toMatchObject({ sub: "u1" });
+    // a browser too old to say
+    expect((await logout({})).status).toBe(200);
+    expect(await user()).toBeNull();
+  });
+
+  it("only takes a login it made itself", async () => {
+    await signIn();
+    const [, flow] = /gelbien_oauth=([^;]+)/.exec((await login(new Request(`${ORIGIN}/api/auth/login`))).headers.get("set-cookie")!)!;
+    const real = cookies.get("gelbien_session")!;
+    const user = async (cookie: string) => {
+      cookies.set("gelbien_session", cookie);
+      return (await (await session()).json()).user;
+    };
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const [head, , iv, text, tag] = real.split(".");
+    expect(await user(`${part({ alg: "none" })}.${part({ sub: "u1", rt: "x" })}.`)).toBeNull();
+    expect(await user([head, "", iv, text.slice(0, -2) + (text.endsWith("AA") ? "BB" : "AA"), tag].join("."))).toBeNull();
+    // its other cookies aren't one either
+    expect(await user(flow)).toBeNull();
+    expect(await user(cookies.get("gelbien_sheet")!)).toBeNull();
+    // one from before the key was changed
+    vi.stubEnv("AUTH_SECRET", "another secret of at least 32 characters");
+    expect(await user(real)).toBeNull();
+    vi.stubEnv("AUTH_SECRET", "a secret of at least 32 characters");
+    expect(await user(real)).toMatchObject({ sub: "u1" });
   });
 
   it("doesn't put a receipt, or a new spreadsheet, in the Drive of whoever signed in since", async () => {

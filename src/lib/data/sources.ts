@@ -10,6 +10,7 @@ import { createOutbox, type Held, type Sent } from "./outbox";
 import { applyMutationToDataset } from "./reducer";
 import { upgradeDataset } from "./upgrade";
 import { usePrefs } from "../i18n";
+import { readLocal, removeLocal, writeLocal } from "../local";
 
 export { ApiError };
 
@@ -32,13 +33,26 @@ async function json<T>(res: Response): Promise<T> {
   return body;
 }
 
+/** In this browser while a sign-out hasn't got through */
+const LEAVING = "gelbien.leaving";
+
 export async function fetchSession(): Promise<SessionInfo> {
+  if (readLocal(LEAVING)) await signOut();
   return json(await fetch("/api/auth/session", { cache: "no-store" }));
 }
 
+/**
+ * Only the server can take the login's cookie away. Without a signal it would stay, and whoever opens the app here next would
+ * be let in: so it's written down, and done before anything else as soon as the server is asked who's here (fetchSession).
+ */
 export async function signOut(): Promise<void> {
-  await fetch("/api/auth/logout", { method: "POST" });
+  writeLocal(LEAVING, "1");
+  await json(await fetch("/api/auth/logout", { method: "POST" }));
+  removeLocal(LEAVING);
 }
+
+/** Someone is signing in: a sign-out that was still to be done isn't about them */
+export const signingIn = () => removeLocal(LEAVING);
 
 /** Where the data is read from and written to: the user's sheet, or the demo in this browser */
 interface DataSource {

@@ -25,14 +25,14 @@ export async function jsonRequest(value: unknown): Promise<{ body: BodyInit; hea
   return { body: await new Response(gzip(text)).blob(), headers: { ...headers, [ZIPPED]: "1" } };
 }
 
-/** The text in a zipped body; null when it's more than `most` bytes, which nobody's expenses are: a small file can be made to unzip into anything. */
-export async function gunzip(body: ReadableStream<Uint8Array<ArrayBuffer>>, most: number): Promise<string | null> {
-  const reader = body.pipeThrough(new DecompressionStream("gzip")).getReader();
+/** All that comes in a body; null once it's more than `most` bytes, and the rest isn't read. */
+export async function upTo(body: ReadableStream<Uint8Array<ArrayBuffer>>, most: number): Promise<Blob | null> {
+  const reader = body.getReader();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return new Blob(parts).text();
+    if (done) return new Blob(parts);
     size += value.byteLength;
     if (size > most) {
       await reader.cancel();
@@ -40,6 +40,12 @@ export async function gunzip(body: ReadableStream<Uint8Array<ArrayBuffer>>, most
     }
     parts.push(value);
   }
+}
+
+/** The text in a zipped body; null when it's more than `most` bytes, which nobody's expenses are: a small file can be made to unzip into anything. */
+export async function gunzip(body: ReadableStream<Uint8Array<ArrayBuffer>>, most: number): Promise<string | null> {
+  const all = await upTo(body.pipeThrough(new DecompressionStream("gzip")), most);
+  return all && all.text();
 }
 
 /** What an answer brought, zipped or not. Throws when it was cut short, or isn't one of ours. */
