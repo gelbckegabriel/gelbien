@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coursePoints, dayTicks, monthTicks, nameSpot, niceStep, niceTicks, stepsDown, thin, withCrossings } from "./plot";
+import { coursePoints, dayTicks, monthTicks, namesBeside, nameSpot, niceStep, niceTicks, stepsDown, thin, ticksBetween, withCrossings } from "./plot";
 
 describe("niceStep", () => {
   it("is round and leaves at most that many parts", () => {
@@ -12,6 +12,23 @@ describe("niceStep", () => {
   it("covers the highest value", () => {
     expect(niceTicks(384000, 4)).toEqual([0, 100000, 200000, 300000, 400000]);
     expect(niceTicks(400000, 4).at(-1)).toBe(400000);
+  });
+  it("is round between two values too, under zero or not", () => {
+    expect(ticksBetween(20800, 30400, 3)).toEqual([25000, 30000]);
+    expect(ticksBetween(-1200, 900, 3)).toEqual([-1000, 0]);
+  });
+});
+
+describe("namesBeside", () => {
+  it("writes a name before its mark, or after it when there's no room", () => {
+    expect(namesBeside([{ x: 300, width: 90 }], 8, 400)).toEqual(["before"]);
+    expect(namesBeside([{ x: 300, width: 90 }, { x: 340, width: 50 }], 8, 400)).toEqual(["before", "after"]);
+    expect(namesBeside([{ x: 20, width: 90 }], 8, 400)).toEqual(["after"]);
+  });
+  it("leaves one out rather than over another, or outside", () => {
+    expect(namesBeside([{ x: 20, width: 90 }, { x: 60, width: 90 }, { x: 380, width: 90 }], 8, 400)).toEqual([null, "after", "before"]);
+    expect(namesBeside([{ x: 200, width: 60 }, { x: 200, width: 60 }], 8, 230)).toEqual(["before", null]);
+    expect(namesBeside([], 8, 400)).toEqual([]);
   });
 });
 

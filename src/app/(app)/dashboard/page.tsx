@@ -11,20 +11,23 @@ import { IncomeSplit } from "@/components/charts/income-split";
 import { TrendChart } from "@/components/charts/trend-chart";
 import { WeekRhythm } from "@/components/charts/week-rhythm";
 import { YearMatrix } from "@/components/charts/year-matrix";
-import { CommitmentsAhead, GoalsAhead, NetWorth, underWay } from "@/components/dashboard/ahead";
+import { CommitmentsAhead, GoalsAhead, underWay } from "@/components/dashboard/ahead";
 import { Biggest } from "@/components/dashboard/biggest";
 import { DueBills, UpcomingBills, useSkippedBills } from "@/components/dashboard/bills";
 import { Budgets } from "@/components/dashboard/budgets";
 import { DayCalendar, DayLine } from "@/components/dashboard/day-by-day";
 import { CoinTile } from "@/components/dashboard/day-coin";
 import { Hero } from "@/components/dashboard/hero";
+import { NetWorth, type Span } from "@/components/dashboard/net-worth";
 import { YearReview } from "@/components/dashboard/year-review";
 import { CheckInBanner } from "@/components/goals/checkin-banner";
 import { ReviewPrompt } from "@/components/month-review";
+import { gatherPage } from "@/components/slide-over";
 import { PageGate } from "@/components/shell/page-gate";
 import { Button } from "@/components/ui/button";
 import { Card, Section, Stagger } from "@/components/ui/card";
 import { Deferred } from "@/components/ui/deferred";
+import { Segmented } from "@/components/ui/form";
 import { Delta, EmptyState } from "@/components/ui/misc";
 import { budgetStreak, expectedPace, limitsOf, moneyInFor, monthForecast, runway, runwayCost, RUNWAY_MARGIN, summarizeMonth, yearMatrix, type MonthForecast, type MonthSummary } from "@/lib/finance";
 import { committedBills } from "@/lib/bills";
@@ -100,6 +103,8 @@ function Dashboard() {
   const parts: MonthParts = { ds, month, s, sources, spots, forecast };
   const change = (a: number, b: number) => (b ? (a - b) / Math.abs(b) : NaN);
   // December and January: the year in a few numbers, unless it was hidden this month (in this browser): it's back the next
+  const [months, setMonths] = useView("dash.over.months", "12", SPANS);
+  const span = Number(months) as Span;
   const [yearHidden, setYearHidden] = useView<string>("dash.yearReview.hidden", "");
   const hiddenNow = yearHidden === currentMonth();
   const reviewYear = reviewYearFor(month);
@@ -246,21 +251,41 @@ function Dashboard() {
           </Section>
         )}
 
-        <Section title={t("dash.section.over")} note={t("dash.section.overNote")}>
+        <Section
+          title={t("dash.section.over")}
+          note={t("dash.section.overNote")}
+          asideBeside
+          aside={
+            <Segmented
+              size="sm"
+              ariaLabel={t("dash.over.pick")}
+              value={months}
+              onChange={(m) => m !== months && gatherPage(() => setMonths(m), Number(m) > span ? -1 : 1, "[data-span]")}
+              options={SPANS.map((n) => ({ value: n, label: t("dash.over.months", { n }) }))}
+            />
+          }
+        >
           <div className={ROWS}>
-            {review && <YearReview review={review} onHide={() => setYearHidden(currentMonth())} className="lg:col-span-12" />}
-            <Deferred className={WIDE} estimate={340}>
-              <TrendChart ds={ds} month={month} className="h-full" />
-            </Deferred>
-            <Deferred className={NARROW} estimate={260}>
-              <NetWorth ds={ds} className="h-full" />
-            </Deferred>
+            {/* what the months picked are about */}
+            <div data-span className="grid min-w-0 gap-4 lg:col-span-12">
+              <Deferred estimate={380}>
+                <TrendChart ds={ds} month={month} count={span} />
+              </Deferred>
+              <Deferred estimate={480}>
+                <NetWorth ds={ds} span={span} />
+              </Deferred>
+            </div>
             <Deferred className="lg:col-span-7" estimate={420}>
               <IncomeSplit ds={ds} month={month} className="h-full" />
             </Deferred>
             <Deferred className="lg:col-span-5" estimate={340}>
               <WeekRhythm ds={ds} month={month} className="h-full" />
             </Deferred>
+            {review && (
+              <Deferred className="lg:col-span-12" estimate={320}>
+                <YearReview review={review} onHide={() => setYearHidden(currentMonth())} />
+              </Deferred>
+            )}
             {/* a twelve-month grid needs the width: not even built on phones */}
             {roomy && (
               <Deferred className="lg:col-span-12" estimate={300}>
@@ -287,6 +312,9 @@ interface MonthParts {
   spots: DaySpot[];
   forecast: MonthForecast | null;
 }
+
+/** What Over time can show, in months */
+const SPANS = ["3", "6", "12"] as const;
 
 /* Each row pairs a card whose height comes from what it lists with one that can take any height (a chart): the chart
    grows to match, so no card is left with an empty strip at the bottom. Nothing narrower than a third of the page (on a

@@ -23,7 +23,7 @@ import { OTHER_COLOR } from "@/lib/defaults";
 import { categoryPace, coverOverspending, effectiveBudget, effectiveIncome, expectedPace, moneyInFor, monthLimits, paidByExtra, suggestBudget, summarizeMonth } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { extraSources } from "@/lib/money-goes";
-import { EVERY_MONTH, everyMonthFrom, laterPlan, limitsToKeep } from "@/lib/plan-months";
+import { EVERY_MONTH, everyMonthFrom, laterPlan, limitsToKeep, ONWARDS } from "@/lib/plan-months";
 import type { Category, Dataset } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { stashDraft, useStashedDraft, useUnsavedChanges } from "@/lib/unsaved";
@@ -202,12 +202,18 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
   // the soonest plan already made for later, of either
   const later = [laterPlan(ds.budgets, month), laterPlan(ds.incomes, month)].filter((m) => m !== null).sort()[0] ?? null;
 
+  // typed for this month only: what the next ones count on, when that's another amount
+  const goesOn = effectiveIncome(ds.incomes.filter((i) => i.month === EVERY_MONTH || ONWARDS.test(i.month)), month).net;
+  const incomeAfter = draft.scope === "month" && month >= currentMonth() && net > 0 && Math.abs(net - goesOn) >= 0.005 ? goesOn : null;
+
   const save = () => {
     const only = draft.scope === "month";
+    // the limits are this month's only, the income goes on: this month's own would stand before it
+    const keeps = only && incomeAfter !== null && !!draft.keepIncome;
     const target = only ? month : everyMonth.limits;
     const lines = limitsToKeep(target, known.map((c) => ({ month: target, category: c.name, amount: round2(parseAmount(draft.lines[c.name])) })));
     const onFailure = () => stashDraft(draftId, draft);
-    mutate.mutate({ op: "saveBudget", month: target, lines, income: { month: only ? month : everyMonth.income, gross: round2(parseAmount(draft.gross)), net: round2(net), note: "" } }, { onFailure });
+    mutate.mutate({ op: "saveBudget", month: target, lines, income: { month: only && !keeps ? month : everyMonth.income, gross: round2(parseAmount(draft.gross)), net: round2(net), note: "" }, ...(keeps && { clearIncome: true }) }, { onFailure });
     // Saving to "every month" drops this month's own plan, so that one actually applies here.
     if (!only && (isOverride || hasIncomeOverride)) {
       mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true }, { onFailure });
@@ -271,7 +277,8 @@ function BudgetEditor({ ds, month, side, onSide, bar }: { ds: Dataset; month: st
               setOrder={setOrder}
               custom={isOverride || hasIncomeOverride}
               goesOn={everyMonth.goesOn}
-              replaced={draft.scope === "default" && dirty ? later : null}
+              replaced={!dirty ? null : draft.scope === "default" ? later : incomeAfter !== null && draft.keepIncome ? laterPlan(ds.incomes, month) : null}
+              incomeAfter={incomeAfter}
               dirty={dirty}
               onUseDefault={() => {
                 mutate.mutate({ op: "saveBudget", month, lines: [], income: null, clearIncome: true });

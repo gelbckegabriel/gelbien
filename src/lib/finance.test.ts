@@ -32,6 +32,7 @@ import {
 import { applyMutationToDataset } from "./data/reducer";
 import { monthReview, planWith, verdictOf } from "./review";
 import type { Dataset, MoneyIn, Transaction } from "./types";
+import { chanceUnder } from "./ways";
 
 function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" | "category">): Transaction {
   return {
@@ -696,10 +697,27 @@ describe("monthForecast", () => {
   it("counts a bill that's due and not logged yet tomorrow, and widens with uneven days", () => {
     const lumpy = [...history, tx({ date: "2026-09-12", amount: 300, category: "Shopping" }), ...october];
     const fc = monthForecast(dataset(lumpy, { subscriptions: [{ ...sub, billingDay: 5 }] }), "2026-10", "2026-10-10")!;
-    expect(fc.path.find((p) => p.day === 11)!.value - fc.path[0].value).toBeCloseTo(18.99 + fc.usualDaily, 2);
+    expect(fc.path.find((p) => p.day === 11)!.value - fc.path[0].value).toBeCloseTo(18.99 + fc.usualDaily, 0);
     expect(fc.high).toBeGreaterThan(fc.end);
-    expect(fc.low).toBeLessThan(fc.end);
+    expect(fc.low).toBeLessThanOrEqual(fc.end);
     expect(fc.low).toBeGreaterThanOrEqual(fc.spent + fc.billsDue);
+  });
+
+  it("heads for the middle of the ways it could go, not for an average one big day pulls up", () => {
+    // $300 once in two months: most three weeks don't have it
+    const lumpy = [...history, tx({ date: "2026-09-12", amount: 300, category: "Shopping" }), ...october];
+    const fc = monthForecast(dataset(lumpy), "2026-10", "2026-10-10")!;
+    expect(fc.end).toBeGreaterThan(1750 + 200);
+    expect(fc.end).toBeLessThan(1750 + 225);
+    // what's said to be still to come adds up to it
+    expect(fc.spent + fc.billsDue + fc.usualDaily * fc.daysLeft).toBeCloseTo(fc.end, 0);
+    expect(chanceUnder(fc.ways!, fc.end)).toBeCloseTo(0.5, 1);
+    expect(chanceUnder(fc.ways!, fc.high)).toBeCloseTo(5 / 6, 1);
+  });
+
+  it("has nothing left to go either way on the last day", () => {
+    const all = [...history, ...everyDay("2026-10", 31)];
+    expect(monthForecast(dataset(all), "2026-10", "2026-10-31")).toMatchObject({ end: 310, low: 310, high: 310, daysLeft: 0, ways: null, whole: null });
   });
 
   it("only forecasts the current month, and needs something to go on", () => {

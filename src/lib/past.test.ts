@@ -91,6 +91,7 @@ describe("a month that's over stays as it was", () => {
     "renaming a payment method": [{ op: "saveSettings", settings: ds.settings, paymentRenames: [{ from: "Credit", to: "Visa" }] }],
     "another warning level": [{ op: "saveSettings", settings: { ...ds.settings, warnAt: 0.5 } }],
     "a new plan": [{ op: "saveBudget", month: `${month}+`, lines: newPlan(0.5), income: { month: `${month}+`, gross: 0, net: 9000, note: "" } }],
+    "a new salary, on limits for this month only": [{ op: "saveBudget", month, lines: newPlan(0.5).map((l) => ({ ...l, month })), income: { month: `${month}+`, gross: 0, net: 9000, note: "" }, clearIncome: true }],
   };
   const before = past(ds);
   it.each(Object.entries(changes))("%s", (_, list) => {

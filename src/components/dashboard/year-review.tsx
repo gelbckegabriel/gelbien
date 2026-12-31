@@ -24,7 +24,7 @@ interface Stat {
  * a ticket on computers; on phones a row of same-sized slides to swipe or step through, Hide always at the
  * top. `onHide` puts it away until next month.
  */
-export function YearReview({ review: r, onHide, className }: { review: Review; onHide: () => void; className?: string }) {
+export function YearReview({ review: r, onHide }: { review: Review; onHide: () => void }) {
   const { t, f } = useI18n();
   const reduce = useReducedMotion();
   const [at, setAt] = useState(0);
@@ -61,7 +61,7 @@ export function YearReview({ review: r, onHide, className }: { review: Review; o
   );
 
   return (
-    <Card className={cn("border-gold/25 bg-[radial-gradient(40rem_14rem_at_0%_0%,#d9b45f17,transparent_70%)]", className)}>
+    <Card className="border-gold/25 bg-[radial-gradient(40rem_14rem_at_0%_0%,#d9b45f17,transparent_70%)]">
       {/* computers and tablets: every number on one ticket */}
       <div className="hidden sm:block">
         <div className="mb-4 flex items-start justify-between gap-3">

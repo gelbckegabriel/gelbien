@@ -15,6 +15,31 @@ export function niceTicks(max: number, lines: number): number[] {
   return Array.from({ length: Math.max(1, Math.ceil(max / step - 1e-6)) + 1 }, (_, i) => i * step);
 }
 
+/** Round values between two that needn't start at zero, about `lines` of them */
+export function ticksBetween(lo: number, hi: number, lines: number): number[] {
+  const step = niceStep(hi - lo, lines);
+  const first = Math.ceil(lo / step - 1e-6);
+  const last = Math.floor(hi / step + 1e-6);
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => (first + i) * step);
+}
+
+/**
+ * Names beside marks on one line: before its mark where there's room, else after it, else not written (null). `marks` from left to right, `r` around each, between 0 and `width`.
+ */
+export function namesBeside(marks: { x: number; width: number }[], r: number, width: number): ("after" | "before" | null)[] {
+  // what's taken by the names so far
+  let taken = 0;
+  return marks.map((m, i) => {
+    const next = marks[i + 1] ? marks[i + 1].x - r : width;
+    const start = Math.max(taken, i ? marks[i - 1].x + r : 0);
+    taken = m.x + r;
+    if (m.x - r - m.width >= start) return "before";
+    if (m.x + r + m.width > next) return null;
+    taken = m.x + r + m.width;
+    return "after";
+  });
+}
+
 export interface MonthTick {
   /** months from the start */
   at: number;

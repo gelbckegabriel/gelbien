@@ -63,16 +63,18 @@ export function Segmented<T extends string>({
   options,
   className,
   size = "md",
+  ariaLabel,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: React.ReactNode; tone?: "good" | "warn" | "bad" | "gold" }[];
+  ariaLabel?: string;
   className?: string;
   size?: "sm" | "md";
 }) {
   const id = useId();
   return (
-    <div role="radiogroup" className={cn("flex rounded-xl border border-line bg-surface-2/80 p-1", className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn("flex rounded-xl border border-line bg-surface-2/80 p-1", className)}>
       {options.map((o) => {
         const active = o.value === value;
         return (

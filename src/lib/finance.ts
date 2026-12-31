@@ -9,6 +9,7 @@ import { EVERY_MONTH, rowsFor } from "./plan-months";
 import { commitmentsIn, planPaymentTest } from "./plans";
 import type { BudgetLine, Category, Cycle, Dataset, IncomeLine, MoneyIn, Priority, Subscription, Transaction } from "./types";
 import { addDays, addMonths, addTo, compare, dayOf, daysInMonth, lastDayOf, monthOf, monthRange, normalize, pad, round2, sum, todayISO } from "./utils";
+import { past, under, waysOf, type Ways } from "./ways";
 
 export type BudgetStatus = "within" | "attention" | "exact" | "over" | "none";
 
@@ -583,19 +584,25 @@ export interface MonthForecast {
   spent: number;
   /** bills still to pay this month (or due and not logged) */
   billsDue: number;
-  /** the usual day of day-to-day spending */
+  /** what a day left usually takes, day to day: with the bills and what's spent it comes to `end` */
   usualDaily: number;
   daysLeft: number;
+  /** all the ways it could end, how many days they're worked out from, and what's sure to be spent; `whole`: the same for a whole month of them, from nothing spent */
+  ways: Ways | null;
+  sample: number;
+  certain: number;
+  whole: Ways | null;
   /** cumulative spending from today (day `from`) to the last day; index 0 = today */
   path: { day: number; value: number; low: number; high: number }[];
 }
 
 /**
  * Where the current month is heading: what's spent so far, the bills still due on their days (one due and
- * not logged yet counts tomorrow), and a usual day of day-to-day spending (no bills or fixed costs) for every
- * day left. The usual day is the average over the last three months with any spending — this month's own
- * days when there's no history yet. The range is one standard deviation of a day, over the days left (it
- * grows with their square root). Null for any month but the current one, or with nothing to go on.
+ * not logged yet counts tomorrow), and what the days left take day to day (no bills or fixed costs). That's worked out
+ * from the days of the last three months with any spending — this month's own when there's no history yet: every way they
+ * could follow each other (ways.ts). It's heading for the middle one, with as many over it as under it, not for their
+ * average: a few very big days put that where almost no month ends. Two in three of them end in the likely range. Null
+ * for any month but the current one, or with nothing to go on.
  */
 export function monthForecast(ds: Dataset, month: string, today = todayISO(), skipped: ReadonlySet<string> = new Set()): MonthForecast | null {
   const s = summarizeMonth(ds, month, today);
@@ -606,8 +613,8 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
   // this month alone says little until a few days have gone by
   const sample = history.length ? history.flatMap((m) => dayToDayDays(ds, m)) : s.elapsed >= 5 ? dayToDayDays(ds, month, s.elapsed) : [];
   if (!sample.length) return null;
-  const usual = sum(sample, (v) => v) / sample.length;
-  const sd = Math.sqrt(sum(sample, (v) => (v - usual) ** 2) / sample.length);
+  const left = s.days - s.elapsed;
+  const ways = waysOf(sample, left);
 
   const bills = new Array<number>(s.days).fill(0);
   for (const c of committedBills(ds, month, today, skipped)) {
@@ -615,15 +622,12 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
     bills[day - 1] += c.sub.amount;
   }
   const path: MonthForecast["path"] = [];
-  let run = s.total;
   let certain = s.total; // spent, plus the bills
   for (let day = s.elapsed; day <= s.days; day++) {
-    if (day > s.elapsed) {
-      run += bills[day - 1] + usual;
-      certain += bills[day - 1];
-    }
-    const spread = sd * Math.sqrt(day - s.elapsed);
-    path.push({ day, value: round2(run), low: round2(Math.max(certain, run - spread)), high: round2(run + spread) });
+    if (day > s.elapsed) certain += bills[day - 1];
+    const by = ways[day - s.elapsed - 1];
+    const at = (part: number) => round2(certain + (by ? under(by, part) : 0));
+    path.push({ day, value: at(1 / 2), low: at(1 / 6), high: at(5 / 6) });
   }
   const last = path[path.length - 1];
   return {
@@ -632,8 +636,12 @@ export function monthForecast(ds: Dataset, month: string, today = todayISO(), sk
     high: last.high,
     spent: s.total,
     billsDue: round2(sum(bills, (v) => v)),
-    usualDaily: round2(usual),
-    daysLeft: s.days - s.elapsed,
+    usualDaily: left ? round2((last.value - certain) / left) : 0,
+    daysLeft: left,
+    ways: left ? past(ways[left - 1], certain) : null,
+    sample: sample.length,
+    certain: round2(certain),
+    whole: left ? waysOf(sample, s.days)[s.days - 1] : null,
     path,
   };
 }

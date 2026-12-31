@@ -64,6 +64,7 @@ export function Section({
   keepNote,
   aside,
   asideBelow,
+  asideBeside,
   className,
   children,
   ...props
@@ -73,6 +74,7 @@ export function Section({
   keepNote?: boolean;
   aside?: React.ReactNode;
   /** phones: under the note, for one too wide to sit beside it */ asideBelow?: boolean;
+  /** phones: at the end of the title's own line, for one that fits there in every language */ asideBeside?: boolean;
 }) {
   return (
     <section className={cn("mt-10 first:mt-0 sm:mt-12", className)} {...props}>
@@ -81,8 +83,8 @@ export function Section({
         {note && <p className={cn("min-w-0 text-[13px] text-ink-3 sm:shrink sm:truncate", keepNote ? "max-sm:order-2 max-sm:flex-1" : "hidden sm:block")}>{note}</p>}
         <span aria-hidden className="h-px min-w-6 flex-1 bg-gradient-to-r from-white/[0.14] to-transparent" />
         {/* phones: the note and what goes with it take a line of their own, whatever fits beside the title in each language */}
-        {(keepNote || aside) && <span aria-hidden className="w-full max-sm:order-1 sm:hidden" />}
-        {aside && <div className={cn("shrink-0 max-sm:order-3", asideBelow ? "max-sm:w-full" : "max-sm:ml-auto")}>{aside}</div>}
+        {(keepNote || (aside && !asideBeside)) && <span aria-hidden className="w-full max-sm:order-1 sm:hidden" />}
+        {aside && <div className={cn("shrink-0", !asideBeside && "max-sm:order-3", asideBelow ? "max-sm:w-full" : "max-sm:ml-auto")}>{aside}</div>}
       </div>
       {children}
     </section>

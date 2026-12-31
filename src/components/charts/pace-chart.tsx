@@ -6,12 +6,14 @@ import { paceSeries, type MonthForecast } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import { dayTicks, nameSpot, withCrossings, type Pair } from "@/lib/plot";
 import { spread } from "@/lib/road-steps";
+import { hillOf } from "@/lib/ways";
 import type { Dataset } from "@/lib/types";
 import { usePointed } from "@/lib/use-pointed";
 import { useSize } from "@/lib/use-size";
 import { addMonths, clamp, cn, pad, round2, todayISO } from "@/lib/utils";
 import { AnimatedNumber } from "../ui/misc";
 import { CardBody, PointCard } from "./chart-card";
+import { PaceHill } from "./pace-hill";
 import { BAD, ChartCard, DataTable, GOLD, GOOD, INK } from "./kit";
 
 const LAST = "#6b6862";
@@ -29,7 +31,7 @@ interface Day {
 
 /**
  * What was spent against the plan, day by day: how far under or over it the month ends, said first, then the two lines
- * with what's between them in green or red, and where it's heading with its likely range.
+ * with what's between them in green or red, and where it's heading, as a hill of all the ways it could end.
  */
 export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: Dataset; month: string; forecast?: MonthForecast | null; budget?: number; className?: string }) {
   const { t, f } = useI18n();
@@ -61,12 +63,10 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
           : null;
   const Trend = by !== null && by >= 0 ? TrendingDown : TrendingUp;
   // the amount itself is over the lines when there's no plan to be over or under
+  const hill = fc?.ways ? hillOf(fc.ways, fc.sample, fc.certain) : null;
+  // the hill says it, unless there's only one way it can go
   const heading = fc
-    ? by === null
-      ? range && t("dash.pace.likely", range)
-      : range
-        ? t("dash.pace.headingRange", { amount: f.amount(fc.end), ...range })
-        : t("dash.pace.heading", { amount: f.amount(fc.end) })
+    ? !hill && (by === null ? range && t("dash.pace.likely", range) : t("dash.pace.heading", { amount: f.amount(fc.end) }))
     : by !== null && end !== null
       ? t("dash.pace.ended", { amount: f.amount(end), budget: f.amount(budget) })
       : null;
@@ -90,23 +90,29 @@ export function PaceChart({ ds, month, forecast, budget = 0, className }: { ds: 
       }
     >
       {head && (
-        <div className="-mt-2 mb-3">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <AnimatedNumber value={head.value} format={f.money} smallCents className={cn("text-[28px] font-semibold leading-tight tracking-tight", tone)} />
-            <span className="text-sm text-ink-2">{head.says}</span>
-          </p>
-          {heading && (
-            <p className="tabular mt-1 flex items-start gap-1.5 text-[13px] leading-snug text-ink-3">
-              {fc && <Trend aria-hidden className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", by === null ? "text-ink-3" : tone)} />}
-              <span>{heading}</span>
-            </p>
-          )}
+        <div className="@container -mt-2 mb-3">
+          {/* side by side where there's room: the hill goes up beside the card's title, clear of its button */}
+          <div className={cn(hill && "@[32rem]:flex @[32rem]:items-end @[32rem]:justify-between @[32rem]:gap-6")}>
+            <div>
+              <p className={cn("flex flex-wrap items-baseline gap-x-2", hill && "@[32rem]:flex-col")}>
+                <AnimatedNumber value={head.value} format={f.money} smallCents className={cn("text-[28px] font-semibold leading-tight tracking-tight", tone)} />
+                <span className="text-sm text-ink-2">{head.says}</span>
+              </p>
+              {heading && (
+                <p className="tabular mt-1 flex items-start gap-1.5 text-[13px] leading-snug text-ink-3">
+                  {fc && <Trend aria-hidden className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", by === null ? "text-ink-3" : tone)} />}
+                  <span>{heading}</span>
+                </p>
+              )}
+            </div>
+            {fc?.ways && hill && <PaceHill fc={fc} ways={fc.ways} hill={hill} plan={hasPlan ? budget : null} last={`${month}-${pad(days.length)}`} className="mt-2.5 @[32rem]:-mt-8 @[32rem]:mr-11 @[32rem]:w-[23rem] @[32rem]:shrink-0" />}
+          </div>
         </div>
       )}
       <Plot days={days} month={month} budget={hasPlan ? budget : null} lastLabel={lastLabel} />
-      {fc && (
+      {fc && (fc.billsDue > 0 || fc.usualDaily > 0) && (
         <p className="tabular mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-3">
-          {fc.billsDue > 0 ? t("dash.pace.toCome", { bills: f.amount(fc.billsDue), daily: f.amount(fc.usualDaily) }) : t("dash.pace.toComeNoBills", { daily: f.amount(fc.usualDaily) })}
+          {t(fc.billsDue <= 0 ? "dash.pace.toComeNoBills" : fc.usualDaily > 0 ? "dash.pace.toCome" : "dash.pace.toComeBills", { bills: f.amount(fc.billsDue), daily: f.amount(fc.usualDaily) })}
         </p>
       )}
     </ChartCard>

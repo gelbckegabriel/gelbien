@@ -5,15 +5,17 @@ import { trend } from "@/lib/finance";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
+import { useMediaQuery } from "@/lib/use-media";
 import { round2 } from "@/lib/utils";
 import { ChartTip } from "./chart-card";
 import { axisProps, BAD, ChartArea, ChartCard, DataTable, EXTRA, FOLLOWS, GOLD, GOOD, INK, Legend } from "./kit";
 
-export function TrendChart({ ds, month, className }: { ds: Dataset; month: string; className?: string }) {
+/** What came in and went out in each of the last `count` months */
+export function TrendChart({ ds, month, count = 12, className }: { ds: Dataset; month: string; count?: number; className?: string }) {
   const { t, f } = useI18n();
   const setMonth = useUi((s) => s.setMonth);
   // Start at the first month with any spending, so months before you began tracking don't read as "saved everything".
-  const all = trend(ds, month, 12);
+  const all = trend(ds, month, count);
   const first = all.findIndex((d) => d.spent !== 0);
   // one-off money in stands on top of the planned income, in its own colour
   const data = (first > 0 ? all.slice(first) : all).map((d) => ({ ...d, net: round2(d.income - d.extra) }));
@@ -25,11 +27,14 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
     saved: { label: t("dash.trend.saved"), color: GOLD },
   };
   const hasIncome = data.some((d) => d.income > 0);
+  // twelve names would touch on a phone: their initials
+  const initials = !useMediaQuery("(min-width: 640px)") && data.length > 7;
+  const widest = count > 6 ? 26 : count > 3 ? 34 : 44;
 
   return (
     <ChartCard viewKey="dash.trend"
       className={className}
-      title={t("dash.trend.title")}
+      title={t("dash.trend.title", { n: count })}
       subtitle={t("dash.trend.subtitle")}
       legend={
         <Legend
@@ -62,7 +67,7 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
             }}
           >
             <CartesianGrid vertical={false} stroke={INK.grid} />
-            <XAxis dataKey="month" {...axisProps} tickFormatter={(m: string) => f.monthShort(m)} interval={0} minTickGap={4} />
+            <XAxis dataKey="month" {...axisProps} tickFormatter={(m: string) => (initials ? f.monthShort(m).slice(0, 1) : f.monthShort(m))} interval={0} minTickGap={4} />
             <YAxis {...axisProps} width={56} tickFormatter={(v: number) => f.moneyCompact(v)} />
             <ReferenceLine y={0} stroke={INK.axis} />
             <Tooltip
@@ -104,7 +109,7 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
                 stackId="in"
                 fill={GOOD}
                 fillOpacity={0.85}
-                maxBarSize={18}
+                maxBarSize={widest}
                 // only the top of the pile is rounded
                 shape={(p) => <Rectangle {...p} radius={(p.payload as { extra: number }).extra > 0 ? 0 : [4, 4, 0, 0]} />}
               />
@@ -115,7 +120,7 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
                 dataKey="extra"
                 stackId="in"
                 fill={EXTRA}
-                maxBarSize={18}
+                maxBarSize={widest}
                 // a sliver of the card between the two, and never too thin to see
                 shape={(p) => {
                   if (!((p.payload as { extra: number }).extra > 0)) return <g />;
@@ -124,7 +129,7 @@ export function TrendChart({ ds, month, className }: { ds: Dataset; month: strin
                 }}
               />
             )}
-            <Bar isAnimationActive={false} dataKey="spent" fill={BAD} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={900} className="cursor-pointer" />
+            <Bar isAnimationActive={false} dataKey="spent" fill={BAD} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={widest} animationDuration={900} className="cursor-pointer" />
             {hasIncome && (
               <Line isAnimationActive={false} type="monotone" dataKey="saved" stroke={GOLD} strokeWidth={2} dot={{ r: 3, fill: GOLD, stroke: INK.surface, strokeWidth: 2 }} activeDot={{ r: 5 }} animationDuration={1100} />
             )}

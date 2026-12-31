@@ -2,20 +2,17 @@
 
 import { Target } from "lucide-react";
 import { useMemo, useState } from "react";
-import { goalPlanFor, netWorthSeries } from "@/lib/goals";
+import { goalPlanFor } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import { monthDays } from "@/lib/month-days";
 import { commitments } from "@/lib/plans";
 import type { Dataset, Goal } from "@/lib/types";
-import { cn, lastDayOf, monthOf, round2, todayISO } from "@/lib/utils";
+import { monthOf, todayISO } from "@/lib/utils";
 import { CommitmentsPart } from "../budget/recurring";
-import { BalanceLine } from "../charts/balance-line";
-import { BAD, GOOD } from "../charts/kit";
 import { GoalDialog } from "../goals/goal-dialog";
 import { RoadCard } from "../goals/road";
 import { GuardedLink } from "../shell/unsaved";
-import { Card, CardHeader } from "../ui/card";
-import { MoneyText } from "../ui/misc";
+import { Card } from "../ui/card";
 import { useSkippedBills } from "./bills";
 
 /** The goals under way, in their order */
@@ -59,59 +56,6 @@ export function CommitmentsAhead({ ds }: { ds: Dataset }) {
   return (
     <Card>
       <CommitmentsPart ds={ds} c={c} items={items} lit={lit} onLight={onLight} />
-    </Card>
-  );
-}
-
-/** What there is now, all together, and its last six months: the Goals page has the rest */
-export function NetWorth({ ds, className }: { ds: Dataset; className?: string }) {
-  const { t, f } = useI18n();
-  const today = todayISO();
-  const series = netWorthSeries(ds, monthOf(today), 6);
-  const now = series.at(-1)?.total ?? 0;
-  const change = series.length > 1 ? round2(now - series[0].total) : null;
-  const rising = change === null || change >= 0;
-  const written = (n: number) => `${n < 0 ? "−" : ""}${f.amount(Math.abs(n))}`;
-  return (
-    <Card className={cn("flex flex-col", className)}>
-      <CardHeader
-        title={t("nw.title")}
-        action={
-          <GuardedLink href="/goals" className="text-xs text-gold hover:underline">
-            {t("nav.goals")} →
-          </GuardedLink>
-        }
-      />
-      {series.length === 0 ? (
-        <p className="text-sm text-ink-3">
-          {t("dash.nw.empty")}{" "}
-          <GuardedLink href="/goals" className="whitespace-nowrap text-gold hover:underline">
-            {t("dash.nw.add")} →
-          </GuardedLink>
-        </p>
-      ) : (
-        <>
-          <p className={cn("-mt-1 text-[28px] font-semibold tabular-nums leading-tight tracking-tight", now < 0 ? "text-bad" : "text-ink")}>
-            <MoneyText text={written(now)} />
-          </p>
-          {change !== null && (
-            <p className={cn("tabular mt-0.5 text-[13px]", rising ? "text-good" : "text-bad")}>
-              {t("dash.goals.nwChange", { amount: `${rising ? "+" : "−"}${f.amount(Math.abs(change))}`, month: f.monthShort(series[0].month) })}
-            </p>
-          )}
-          {series.length > 1 && (
-            <BalanceLine
-              settled
-              points={series.map((p) => ({ date: lastDayOf(p.month), balance: p.total }))}
-              titled={(date) => f.monthLong(monthOf(date))}
-              color={rising ? GOOD : BAD}
-              written={written}
-              ariaLabel={t("nw.title")}
-              className="mt-3 min-h-36 flex-1"
-            />
-          )}
-        </>
-      )}
     </Card>
   );
 }

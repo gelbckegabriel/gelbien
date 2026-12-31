@@ -4,13 +4,14 @@ import { Copy, PiggyBank, Receipt, RotateCcw, Wand2 } from "lucide-react";
 import { useRef } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Category, Dataset } from "@/lib/types";
-import { cn, parseAmount, round2 } from "@/lib/utils";
+import { addMonths, cn, parseAmount, round2 } from "@/lib/utils";
 import { CategoryPeek } from "../category-peek";
 import { LILAC } from "../entry-switch";
 import { Button } from "../ui/button";
 import { RiseSection } from "../ui/card";
 import { PathAmount } from "../entry/path";
-import { MoneyInput, Segmented } from "../ui/form";
+import { Collapse } from "../ui/collapse";
+import { MoneyInput, Segmented, Switch } from "../ui/form";
 import { AnimatedNumber } from "../ui/misc";
 import { Ink } from "./ink";
 
@@ -22,6 +23,8 @@ export interface Draft {
   gross: string;
   net: string;
   lines: Record<string, string>;
+  /** on a plan for one month: the income goes on after it all the same (a new salary) */
+  keepIncome?: boolean;
 }
 
 export interface PlanTicketProps {
@@ -46,6 +49,8 @@ export interface PlanTicketProps {
   goesOn: boolean;
   /** when a plan already made for later starts, which saving this one would replace */
   replaced: string | null;
+  /** the income there is after this month, when it isn't the one typed for this month only; null when there's nothing to say */
+  incomeAfter: number | null;
   dirty: boolean;
   onUseDefault: () => void;
   onSuggest: () => void;
@@ -210,7 +215,7 @@ export function PlanTicket(p: PlanTicketProps) {
 }
 
 /** What comes in, what's planned, what's left: each said once */
-function PlanPath({ draft, setDraft, planned, commitments, income }: PlanTicketProps & { income: React.Ref<HTMLDivElement> }) {
+function PlanPath({ draft, setDraft, planned, commitments, income, month, incomeAfter }: PlanTicketProps & { income: React.Ref<HTMLDivElement> }) {
   const { t, f } = useI18n();
   const net = parseAmount(draft.net);
   const gross = parseAmount(draft.gross);
@@ -243,6 +248,21 @@ function PlanPath({ draft, setDraft, planned, commitments, income }: PlanTicketP
               <dd className="tabular shrink-0 text-sm font-semibold text-ink-2">{taxes > 0 ? f.amount(taxes) : "—"}</dd>
             </div>
           </dl>
+          {/* a new salary typed on a plan that's only for this month would be gone the next one, without a word */}
+          <Collapse show={incomeAfter !== null}>
+            {incomeAfter !== null && (
+              <div className="pt-3 text-[12.5px] leading-snug">
+                <Switch small checked={!!draft.keepIncome} onChange={(keepIncome) => setDraft((d) => ({ ...d, keepIncome }))} label={t("budget.income.keep")} />
+                <p className="tabular mt-1.5 text-ink-3">
+                  {draft.keepIncome
+                    ? t("budget.income.goesOn", { month: f.monthShort(addMonths(month, 1)) })
+                    : incomeAfter > 0
+                      ? t("budget.income.after", { month: f.monthShort(addMonths(month, 1)), amount: f.amount(incomeAfter) })
+                      : t("budget.income.afterNone", { month: f.monthShort(addMonths(month, 1)) })}
+                </p>
+              </div>
+            )}
+          </Collapse>
         </>
       ),
     },

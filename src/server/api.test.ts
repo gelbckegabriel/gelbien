@@ -9,6 +9,7 @@ import { POST as recoverSheet } from "@/app/api/sheet/route";
 import { gunzip, gzip, jsonIn, jsonRequest, ZIPPED } from "@/lib/data/gzip";
 import { applyMutationToDataset } from "@/lib/data/reducer";
 import { buildDemoDataset } from "@/lib/demo";
+import { effectiveIncome } from "@/lib/finance";
 import { extraPaymentLink } from "@/lib/plans";
 import type { Dataset, Mutation } from "@/lib/types";
 import { answer, fakeGoogle } from "./fake-google";
@@ -710,6 +711,9 @@ describe("a plan that changes", () => {
       // no limits at all from March on
       plan("2027-03+", [0, 0], null),
       { op: "saveBudget", month: "2026-12", lines: [], income: null, clearIncome: true } as Mutation,
+      // a new salary on a month with limits of its own: they're only that month's, and it goes on
+      plan("2026-12", [30, 40], 7100),
+      { ...plan("2026-12", [30, 45], null), income: { month: "2026-12+", gross: 0, net: 7200, note: "" }, clearIncome: true } as Mutation,
     ];
     const plans = ({ budgets, incomes }: Dataset) => ({ budgets, incomes });
     for (const m of changes) {
@@ -720,7 +724,8 @@ describe("a plan that changes", () => {
         expect(plans((await (await read()).json()) as Dataset)).toEqual(plans(app));
       }
     }
-    expect([...new Set(app.budgets.map((l) => l.month))]).toEqual([...new Set(start.budgets.map((l) => l.month).filter((m) => m !== "2026-12")), "2026-10+", "2027-01+", "2027-03+"]);
+    expect([...new Set(app.budgets.map((l) => l.month))]).toEqual([...new Set(start.budgets.map((l) => l.month).filter((m) => m !== "2026-12")), "2026-10+", "2027-01+", "2027-03+", "2026-12"]);
+    expect(["2026-11", "2026-12", "2027-01", "2027-06"].map((m) => effectiveIncome(app.incomes, m).net)).toEqual([5000, 7200, 7200, 7200]);
     expect((await send(plan("2026-13+", [1, 1], null))).status).toBe(400);
   });
 });
