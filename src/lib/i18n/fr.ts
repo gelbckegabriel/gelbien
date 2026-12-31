@@ -107,7 +107,7 @@ const fr: Messages = {
   "dash.hero.statusHeadingOver": "Va dépasser",
   "dash.hero.statusOver": "Budget dépassé",
   "dash.hero.statusUnder": "Sous le budget",
-  "dash.hero.billsDueShort": "Factures à payer",
+  "dash.hero.billsDueShort": "À payer",
   "dash.hero.freeShort": "Libre",
   "dash.hero.overShort": "Dépassé",
   "dash.hero.budget": "Budget",

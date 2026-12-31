@@ -38,7 +38,7 @@ import { extraSources, type ExtraSource } from "@/lib/money-goes";
 import type { Dataset } from "@/lib/types";
 import { useUi, useView } from "@/lib/ui-store";
 import { useMediaQuery } from "@/lib/use-media";
-import { addMonths, cn, currentMonth, lastDayOf, round2, sum, todayISO } from "@/lib/utils";
+import { addMonths, currentMonth, lastDayOf, round2, sum, todayISO } from "@/lib/utils";
 import { reviewYearFor, yearReview } from "@/lib/year-review";
 
 export default function DashboardPage() {
@@ -115,11 +115,10 @@ function Dashboard() {
       <Stagger data-by-month>
         <Section className="first:mt-2" title={s.isCurrent ? t("month.thisMonth") : f.monthLong(month)} note={s.isCurrent && t("dash.section.monthNote", { month: f.monthName(month), n: s.elapsed, total: s.days })}>
           <div className="flex flex-col gap-4">
-            <Hero s={s} sources={sources} prevTotal={prev.total} name={session?.user?.name} coin={coin} bills={bills} forecast={forecast} planToday={planToday} />
-            {/* eight: the day's coin has Fixed costs' place on computers. On phones it's in the card over them, and in
-                other months there's none: then that one is there */}
+            <Hero s={s} sources={sources} prevTotal={prev.total} name={session?.user?.name} bills={bills} forecast={forecast} planToday={planToday} />
+            {/* eight: the day's coin first, in Fixed costs' place. In other months there's none: then that one is there */}
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {coin && <CoinTile coin={coin} days={s.daysLeft} className="max-sm:hidden" />}
+              {coin && <CoinTile coin={coin} days={s.daysLeft} />}
               <StatTile
                 label={s.saved >= 0 ? t("dash.kpi.saved") : t("dash.kpi.deficit")}
                 value={s.received > 0 ? s.saved : 0}
@@ -148,7 +147,7 @@ function Dashboard() {
                 icon={<Flame className="h-4 w-4" />}
                 detail={{ label: t("dash.kpi.spent"), value: f.amount(s.byPriority.superfluous) }}
               />
-              <StatTile className={cn(coin && "sm:hidden")} label={t("dash.kpi.fixed")} value={s.fixed} format={f.amount} icon={<Wallet className="h-4 w-4" />} detail={{ label: t("dash.kpi.variable"), value: f.amount(s.variable) }} />
+              {!coin && <StatTile label={t("dash.kpi.fixed")} value={s.fixed} format={f.amount} icon={<Wallet className="h-4 w-4" />} detail={{ label: t("dash.kpi.variable"), value: f.amount(s.variable) }} />}
               <StatTile
                 label={t("dash.kpi.streak")}
                 value={streak.count}

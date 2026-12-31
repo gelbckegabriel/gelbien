@@ -5,15 +5,13 @@ import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useId } from "react";
 import { extraPlan, usualPlan, type MonthForecast, type MonthSummary } from "@/lib/finance";
-import type { DayCoin } from "@/lib/day-coin";
 import { useI18n } from "@/lib/i18n";
 import type { ExtraSource } from "@/lib/money-goes";
 import { SWEEP } from "@/lib/motion";
-import { cn, round2, sum } from "@/lib/utils";
+import { cn, sum } from "@/lib/utils";
 import { MonthExtra } from "../extra-chip";
 import { Card } from "../ui/card";
-import { AnimatedNumber, Badge, Delta, fitFont, MoneyText, moneyTextWidth } from "../ui/misc";
-import { HeroCoin } from "./day-coin";
+import { AnimatedNumber, Badge, Delta, fitFont, MoneyText } from "../ui/misc";
 import { Sweep } from "../ui/sweep";
 
 /**
@@ -116,7 +114,7 @@ function StatMoney({ value, format }: { value: number; format: (n: number) => st
 const TONE_TEXT = { good: "text-good", warn: "text-warn", bad: "text-bad", extra: "text-extra" } as const;
 
 /**
- * The bar's budget as a donut, for a phone and any month but this one, which has the day's coin in its place: spent
+ * The bar's budget as a donut, for a phone, with how much of it is used in the middle: spent
  * from the top (amber when heading over, red once over), then the bills still due, striped; the rest of the ring is what's free. Both are uncovered by one
  * sweep around the ring (the mask), like the bar.
  */
@@ -199,7 +197,6 @@ export function Hero({
   sources,
   prevTotal,
   name,
-  coin = null,
   bills = 0,
   forecast,
   planToday = null,
@@ -209,8 +206,6 @@ export function Hero({
   sources: ReadonlyMap<string, ExtraSource[]>;
   prevTotal: number;
   name?: string;
-  /** what there is to spend today (this month only): in the donut's place on phones, a tile on computers */
-  coin?: DayCoin | null;
   /** still to pay this month */
   bills?: number;
   /** where this month is heading (the pace chart has the details) */
@@ -276,26 +271,18 @@ export function Hero({
             <span className="gold-bar h-2 w-2 rounded-full" />
             {t("dash.spentIn", { month: f.monthName(s.month) })}
           </p>
-          <div className="mt-0.5 flex items-center gap-2">
-            <div className={cn("min-w-0 @container", coin ? "shrink grow-0 basis-[calc(100%-4.5rem)]" : "flex-1")} style={coin ? { flexBasis: `min(calc(100% - 4.5rem), ${round2(moneyTextWidth(f.money(s.total)) * 44 + 4)}px)` } : undefined}>
-              <AnimatedNumber
-                smallCents
-                value={s.total}
-                format={f.money}
-                style={{ fontSize: fitFont(f.money(s.total), "44px") }}
-                className="block whitespace-nowrap font-semibold leading-tight tracking-tight text-ink"
-              />
-            </div>
-            {/* the donut's own, when the coin has its place */}
-            {coin && (
-              <Badge tone={used > 1 ? "bad" : used >= 0.85 ? "warn" : "gold"} className="mt-1 shrink-0 px-2.5 text-xs">
-                {f.pct(used)}
-              </Badge>
-            )}
+          <div className="mt-0.5 @container">
+            <AnimatedNumber
+              smallCents
+              value={s.total}
+              format={f.money}
+              style={{ fontSize: fitFont(f.money(s.total), "44px") }}
+              className="block whitespace-nowrap font-semibold leading-tight tracking-tight text-ink"
+            />
           </div>
           <div className="mt-4 flex items-center gap-4">
-            {coin ? <HeroCoin coin={coin} days={s.daysLeft} /> : <BudgetDonut s={s} bills={live ? bills : 0} used={used} tone={status?.tone ?? null} />}
-            <div className="grid min-w-0 flex-1 gap-2 text-[13px]">
+            <BudgetDonut s={s} bills={live ? bills : 0} used={used} tone={status?.tone ?? null} />
+            <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 text-[13px]">
               {live && <KeyRow swatch="gold-hatch" label={t("dash.hero.billsDueShort")} value={f.money(bills)} />}
               <KeyRow
                 swatch={free >= 0 ? "border border-good/60" : "bg-bad"}
