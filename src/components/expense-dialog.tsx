@@ -32,10 +32,12 @@ import { RefundOf } from "./entry/refund-of";
 import { shredTicket, unshredTicket } from "./entry/shredder";
 import { SplitParts } from "./entry/split-parts";
 import { tearTicket } from "./entry/tear-off";
+import { SumAmount } from "./entry/sum-amount";
 import { NO_TINT, Ticket } from "./entry/ticket";
 import { reopenAfterFailure, useMoneyIn } from "./entry/use-money-in";
 import { useReceipt } from "./entry/use-receipt";
 import { useSplit } from "./entry/use-split";
+import { GOLD } from "./charts/kit";
 import { EntrySwitch } from "./entry-switch";
 import { CategoryIcon } from "./icons";
 import { paymentOptions, PriorityDots, priorityOptions } from "./pickers";
@@ -130,7 +132,7 @@ function ExpenseForm({
       return { ...start, ...last, amount, merchant, date, payment: prefill.payment || last?.payment || start.payment };
     }
     // parts carry their own descriptions
-    return loaded ? { ...start, description: "", amount: "" } : start;
+    return loaded ? { ...start, description: "", amount: "", prices: [] } : start;
   });
   // the fields chosen by hand (the card that paid is known, whatever the shop's history says)
   const touched = useRef(new Set<keyof FormState>(prefill?.payment ? ["payment"] : []));
@@ -144,7 +146,8 @@ function ExpenseForm({
 
   /** `userEdit`: chosen by hand, so nothing fills it in anymore */
   const set = (patch: Partial<FormState>, userEdit = true) => {
-    setFormState((s) => ({ ...s, ...patch }));
+    // another amount isn't what those prices added up to
+    setFormState((s) => ({ ...s, ...("amount" in patch && { prices: [] }), ...patch }));
     if (!userEdit) return;
     const keys = Object.keys(patch) as (keyof FormState)[];
     for (const k of keys) touched.current.add(k);
@@ -173,13 +176,9 @@ function ExpenseForm({
   const part = split.active;
   // what the strip, the chips and the ticket's colour are about
   const picked = part ?? form;
-  // what an expense that was once part of a split was added up from, while its amount is still what it was
-  const loadedPrices = (amount: number) => {
-    const before = draft ?? editing;
-    return before && round2(Math.abs(before.amount)) === round2(amount) ? pricesOf(before) : amount ? [round2(amount)] : [];
-  };
   const startSplit = () => {
-    split.start(newPart(form.category, form.subcategory, loadedPrices(parseAmount(form.amount)), form.description, editing?.id ?? draft?.id, form.priority), form.amount);
+    const amount = round2(parseAmount(form.amount));
+    split.start(newPart(form.category, form.subcategory, form.prices.length ? form.prices : amount ? [amount] : [], form.description, editing?.id ?? draft?.id, form.priority), form.amount);
     setErrors({});
     top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
@@ -220,11 +219,11 @@ function ExpenseForm({
   // the purchase, when one was picked: it filled in the rest (only while the form is open)
   const [refundOf, setRefundOf] = useState<Transaction | null>(null);
   // what it replaced, put back when it's let go
-  const beforeRefundOf = useRef<Pick<FormState, "amount" | "merchant" | "category" | "subcategory"> | null>(null);
+  const beforeRefundOf = useRef<Pick<FormState, "amount" | "prices" | "merchant" | "category" | "subcategory"> | null>(null);
   // everything comes from it but What (the refund's own) and the date; the amount too, to change for part of it
   const pickRefundOf = (tx: Transaction) => {
     // the first pick remembers the form as it was; another pick replaces only the purchase
-    if (!refundOf) beforeRefundOf.current = { amount: form.amount, merchant: form.merchant, category: form.category, subcategory: form.subcategory };
+    if (!refundOf) beforeRefundOf.current = { amount: form.amount, prices: form.prices, merchant: form.merchant, category: form.category, subcategory: form.subcategory };
     setRefundOf(tx);
     set({ category: tx.category, subcategory: tx.subcategory, merchant: tx.merchant, payment: tx.payment, priority: tx.priority, amount: amountText(Math.abs(tx.amount)) });
     setErrors({});
@@ -390,7 +389,7 @@ function ExpenseForm({
         updatedAt: now,
         group: "",
         billId: "",
-        prices: keptPrices(loadedPrices(value)),
+        prices: keptPrices(form.prices),
       };
       saved = canInstall && installments.on ? saveInstallments(base) : saveExpense(base, value);
       setSaving(false);
@@ -583,26 +582,44 @@ function ExpenseForm({
                 : undefined
             }
             amount={
-              <div data-field className={cn("flex items-center gap-3 rounded-xl", !wide && "justify-center")}>
-                <AmountField
+              split.parts ? (
+                <div data-field className={cn("flex items-center gap-3 rounded-xl", !wide && "justify-center")}>
+                  <AmountField
+                    ref={amountRef}
+                    id="amount"
+                    aria-label={t("form.amount")}
+                    // the total its parts are kept to, or what they add up to
+                    value={split.shownTotal}
+                    readOnly={!split.canTypeTotal}
+                    onChange={(v) => {
+                      split.changeTotal(v);
+                      setErrors((e) => ({ ...e, amount: undefined }));
+                    }}
+                    size={wide ? "4.5rem" : "3.25rem"}
+                    invalid={!!errors.amount}
+                    className={cn(form.refund && "text-good")}
+                  />
+                </div>
+              ) : (
+                <SumAmount
                   ref={amountRef}
                   id="amount"
-                  aria-label={t("form.amount")}
-                  // while split: the total its parts are kept to, or what they add up to
-                  value={split.parts ? split.shownTotal : form.amount}
-                  readOnly={!!split.parts && !split.canTypeTotal}
-                  onChange={(v) => {
-                    if (split.parts) split.changeTotal(v);
-                    else set({ amount: v });
+                  value={form.amount}
+                  prices={form.prices}
+                  onChange={(to) => {
+                    set(to);
                     setErrors((e) => ({ ...e, amount: undefined }));
                   }}
-                  size={wide ? (split.parts ? "4.5rem" : "5.75rem") : "3.25rem"}
+                  item={{ value: form.category, name: form.category || t("form.amount"), icon: currentCat?.icon ?? "", color: currentCat?.color ?? GOLD }}
+                  wide={wide}
+                  phone={swipe}
+                  size={wide ? "5.75rem" : "3.25rem"}
                   invalid={!!errors.amount}
                   className={cn(form.refund && "text-good")}
-                  data-autofocus={!initialFile && !editing ? "" : undefined}
+                  autoFocus={!initialFile && !editing}
+                  flag={flag("amount")}
                 />
-                {!split.parts && flag("amount")}
-              </div>
+              )
             }
             chips={
               <SubcategoryChips

@@ -176,7 +176,7 @@ export function live(life: Life, seed: number, { start = "2025-06-01", months = 
     if (r() < life.sideJobs / 30.44) {
       const amount = round2(150 + r() * 350);
       bank += amount;
-      moneyIn.push({ id: `m${n++}`, date: day, amount, kind: "sideJob", from: "", description: "", notes: "", createdAt: `${day}T18:00:00Z`, updatedAt: "", goes: [] });
+      moneyIn.push({ id: `m${n++}`, date: day, amount, kind: "sideJob", from: "", description: "", notes: "", createdAt: `${day}T18:00:00Z`, updatedAt: "", goes: [], prices: [] });
     }
     if (r() < life.buys / 30.44) {
       const plan: Plan = { ...blank, id: `p${n++}`, kind: "installments", name: "Bought", price: round2(400 + r() * 1200), rate: 0, count: 6 + Math.floor(r() * 7), firstDate: addDays(day, 5), createdAt: `${day}T12:00:00Z` };

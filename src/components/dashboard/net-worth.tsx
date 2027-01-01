@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
+import { asOf } from "@/lib/as-of";
 import { worthChange } from "@/lib/goals";
 import { useI18n } from "@/lib/i18n";
 import type { Dataset } from "@/lib/types";
-import { cn, lastDayOf, todayISO } from "@/lib/utils";
+import { cn, currentMonth, lastDayOf, todayISO } from "@/lib/utils";
 import { worthAhead, type WorthAhead } from "@/lib/worth-ahead";
 import type { CardBodyProps } from "../charts/chart-card";
 import { ChartCard, DataTable } from "../charts/kit";
@@ -19,9 +20,11 @@ const SPANS = { 3: [1, 2], 6: [2, 4], 12: [5, 7] } as const;
 export type Span = keyof typeof SPANS;
 
 /** Net worth over the last months and the next ones, and what moves it: the Goals page has the rest of its past */
-export function NetWorth({ ds, span, className }: { ds: Dataset; span: Span; className?: string }) {
+export function NetWorth({ ds: all, month, span, className }: { ds: Dataset; /** a month that's over is shown as it ended, and where it was heading then */ month: string; span: Span; className?: string }) {
   const { t, f } = useI18n();
-  const today = todayISO();
+  const over = month < currentMonth();
+  const today = over ? lastDayOf(month) : todayISO();
+  const ds = useMemo(() => (over ? asOf(all, today) : all), [all, over, today]);
   const [back, next] = SPANS[span];
   const worth = useMemo(() => worthAhead(ds, back, next, today), [ds, back, next, today]);
   const { past, ahead } = worth;
@@ -36,10 +39,16 @@ export function NetWorth({ ds, span, className }: { ds: Dataset; span: Span; cla
       <Card className={className}>
         <CardHeader title={t("nw.title")} />
         <p className="text-sm text-ink-3">
-          {t("dash.nw.empty")}{" "}
-          <GuardedLink href="/goals" className="whitespace-nowrap text-gold hover:underline">
-            {t("dash.nw.add")} →
-          </GuardedLink>
+          {over && all.balances.length > 0 ? (
+            t("dash.nw.noneThen", { month: f.monthLong(month) })
+          ) : (
+            <>
+              {t("dash.nw.empty")}{" "}
+              <GuardedLink href="/goals" className="whitespace-nowrap text-gold hover:underline">
+                {t("dash.nw.add")} →
+              </GuardedLink>
+            </>
+          )}
         </p>
       </Card>
     );
@@ -73,7 +82,7 @@ export function NetWorth({ ds, span, className }: { ds: Dataset; span: Span; cla
         </span>
         {end ? (
           <span className="text-sm text-ink-2">
-            {t("dash.nw.nowAbout")} <b className={cn("font-semibold", end.total < now ? "text-bad" : "text-good")}>{written(end.total)}</b> <span className="whitespace-nowrap">{t("dash.nw.by", { month: f.monthYear(end.month) })}</span>
+            {over ? t("dash.nw.thenAbout", { month: f.monthYear(month) }) : t("dash.nw.nowAbout")} <b className={cn("font-semibold", end.total < now ? "text-bad" : "text-good")}>{written(end.total)}</b> <span className="whitespace-nowrap">{t("dash.nw.by", { month: f.monthYear(end.month) })}</span>
           </span>
         ) : (
           grew &&
@@ -89,6 +98,7 @@ export function NetWorth({ ds, span, className }: { ds: Dataset; span: Span; cla
           past={past}
           ahead={ahead}
           marks={worth.ends.map((e) => ({ month: e.month, name: e.plan.name, monthly: e.monthly, color: looks.get(e.plan.category) ?? "#6b6a72" }))}
+          ended={over}
           written={written}
           className="mt-3 h-56 sm:h-[17rem]"
         />

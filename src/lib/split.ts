@@ -1,4 +1,4 @@
-import type { Priority, Transaction } from "./types";
+import type { MoneyIn, Priority, Transaction } from "./types";
 import { parseAmount, round2, sum, uid } from "./utils";
 
 /** One category of a purchase split across several. Its prices add up to its amount. */
@@ -121,7 +121,7 @@ export const movedTo = (at: number, typed: number[], changing: Pick<Run, "at" | 
 
 
 /** What a saved expense was added up from. Changed since (in the sheet, say), its prices say nothing about it anymore. */
-export function pricesOf(tx: Pick<Transaction, "amount" | "prices">): number[] {
+export function pricesOf(tx: Pick<Transaction | MoneyIn, "amount" | "prices">): number[] {
   const amount = round2(Math.abs(tx.amount));
   if (tx.prices.length > 1 && add(tx.prices) === amount) return tx.prices;
   return amount ? [amount] : [];

@@ -103,8 +103,6 @@ function Dashboard() {
   const parts: MonthParts = { ds, month, s, sources, spots, forecast };
   const change = (a: number, b: number) => (b ? (a - b) / Math.abs(b) : NaN);
   // December and January: the year in a few numbers, unless it was hidden this month (in this browser): it's back the next
-  const [months, setMonths] = useView("dash.over.months", "12", SPANS);
-  const span = Number(months) as Span;
   const [yearHidden, setYearHidden] = useView<string>("dash.yearReview.hidden", "");
   const hiddenNow = yearHidden === currentMonth();
   const reviewYear = reviewYearFor(month);
@@ -251,49 +249,25 @@ function Dashboard() {
           </Section>
         )}
 
-        <Section
-          title={t("dash.section.over")}
-          note={t("dash.section.overNote")}
-          asideBeside
-          aside={
-            <Segmented
-              size="sm"
-              ariaLabel={t("dash.over.pick")}
-              value={months}
-              onChange={(m) => m !== months && gatherPage(() => setMonths(m), Number(m) > span ? -1 : 1, "[data-span]")}
-              options={SPANS.map((n) => ({ value: n, label: t("dash.over.months", { n }) }))}
-            />
-          }
-        >
-          <div className={ROWS}>
-            {/* what the months picked are about */}
-            <div data-span className="grid min-w-0 gap-4 lg:col-span-12">
-              <Deferred estimate={380}>
-                <TrendChart ds={ds} month={month} count={span} />
-              </Deferred>
-              <Deferred estimate={480}>
-                <NetWorth ds={ds} span={span} />
-              </Deferred>
-            </div>
-            <Deferred className="lg:col-span-7" estimate={420}>
-              <IncomeSplit ds={ds} month={month} className="h-full" />
+        <OverTime ds={ds} month={month}>
+          <Deferred className="lg:col-span-7" estimate={420}>
+            <IncomeSplit ds={ds} month={month} className="h-full" />
+          </Deferred>
+          <Deferred className="lg:col-span-5" estimate={340}>
+            <WeekRhythm ds={ds} month={month} className="h-full" />
+          </Deferred>
+          {review && (
+            <Deferred className="lg:col-span-12" estimate={320}>
+              <YearReview review={review} onHide={() => setYearHidden(currentMonth())} />
             </Deferred>
-            <Deferred className="lg:col-span-5" estimate={340}>
-              <WeekRhythm ds={ds} month={month} className="h-full" />
+          )}
+          {/* a twelve-month grid needs the width: not even built on phones */}
+          {roomy && (
+            <Deferred className="lg:col-span-12" estimate={300}>
+              <YearMatrix ds={ds} month={month} />
             </Deferred>
-            {review && (
-              <Deferred className="lg:col-span-12" estimate={320}>
-                <YearReview review={review} onHide={() => setYearHidden(currentMonth())} />
-              </Deferred>
-            )}
-            {/* a twelve-month grid needs the width: not even built on phones */}
-            {roomy && (
-              <Deferred className="lg:col-span-12" estimate={300}>
-                <YearMatrix ds={ds} month={month} />
-              </Deferred>
-            )}
-          </div>
-        </Section>
+          )}
+        </OverTime>
 
         <p className="flex items-center justify-center gap-1.5 pt-6 text-center text-xs text-ink-3">
           <TrendingUp className="h-3.5 w-3.5" /> {t("app.tagline")}
@@ -315,6 +289,42 @@ interface MonthParts {
 
 /** What Over time can show, in months */
 const SPANS = ["3", "6", "12"] as const;
+
+/** The last months and the next ones. Which ones is kept here, not by the page: another number of months only draws the two charts it's about. */
+function OverTime({ ds, month, children }: { ds: Dataset; month: string; children: React.ReactNode }) {
+  const { t } = useI18n();
+  const [months, setMonths] = useView("dash.over.months", "12", SPANS);
+  const span = Number(months) as Span;
+  return (
+    <Section
+      title={t("dash.section.over")}
+      note={t("dash.section.overNote")}
+      asideBeside
+      aside={
+        <Segmented
+          size="sm"
+          ariaLabel={t("dash.over.pick")}
+          value={months}
+          onChange={(m) => m !== months && gatherPage(() => setMonths(m), Number(m) > span ? -1 : 1, "[data-span]")}
+          options={SPANS.map((n) => ({ value: n, label: t("dash.over.months", { n }) }))}
+        />
+      }
+    >
+      <div className={ROWS}>
+        {/* what the months picked are about */}
+        <div data-span className="grid min-w-0 gap-4 lg:col-span-12">
+          <Deferred estimate={380}>
+            <TrendChart ds={ds} month={month} count={span} />
+          </Deferred>
+          <Deferred estimate={480}>
+            <NetWorth ds={ds} month={month} span={span} />
+          </Deferred>
+        </div>
+        {children}
+      </div>
+    </Section>
+  );
+}
 
 /* Each row pairs a card whose height comes from what it lists with one that can take any height (a chart): the chart
    grows to match, so no card is left with an empty strip at the bottom. Nothing narrower than a third of the page (on a

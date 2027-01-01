@@ -181,6 +181,8 @@ const moneyInSchema = z.object({
   createdAt: text(CODE),
   updatedAt: text(CODE),
   goes: z.array(z.object({ category: text(NAME), amount: money.gt(0) })).max(50).default([]),
+  // and before one could be added up
+  prices: z.array(money).max(500).default([]),
 });
 
 /** A full dataset (also the JSON backup format). */

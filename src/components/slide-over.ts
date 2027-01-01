@@ -5,6 +5,7 @@ import { eachInto, inPlaceOf, wordInto, type Speck } from "@/lib/dust";
 import { painted } from "@/lib/motion";
 import { POUR, reachedAt, sandBetween, sandOfPairs, seenAcross, type Sand, type Seen } from "@/lib/pour";
 import { canvasOf, changesBetween, marksOf, namedIn, picksIn, specksOf, wordsOf, type Choice, type Group, type Mark } from "./dust";
+import { glide, monthsIn } from "./glide";
 import { drawer, footOf, GRAINS, inkOf, START } from "./pour";
 
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -356,6 +357,7 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
   const wasFoot = teeth();
   const wasCharts = chartsIn(before, view);
   const wasPicks = picksIn(before);
+  const wasMonths = monthsIn(el, view);
   const old = shotOf(el, view.bottom);
   // its cards are the same in other words: the new ones are enough
   const behind = words ? null : groundOf(el, view.bottom);
@@ -467,13 +469,19 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
     canvases.push(sand);
     const draw = drawer(sand, grains, scale);
 
+    // the charts that go by months: every month to its own place, all in step, instead of across
+    const nowMonths = monthsIn(el, view);
+    const names = new Set([...wasMonths, ...nowMonths].map((m) => m.name));
+    const glides = [...names].map((name) => glide(wasMonths.find((m) => m.name === name), nowMonths.find((m) => m.name === name), { left: dx, top: dy, width, height }));
+    for (const g of glides) canvases.push(...g.canvases);
+
     // a ticket's foot, where a till receipt was cut (phones)
     const nowFoot = teeth();
     const foot = wasFoot && nowFoot && Math.abs(nowFoot.top - wasFoot.top) >= 1 ? footOf(wasFoot.top + 1 - top, nowFoot.top + 1 - top) : null;
     // shorter, it only comes up as what was there is on its way; longer, there's paper for what comes from the start
     const shorter = !!foot && nowFoot!.top < wasFoot!.top;
     if (foot) for (const x of [foot.paper, foot.cover]) Object.assign(x.style, { left: px(nowFoot!.left - place.left), right: "auto", width: px(nowFoot!.width) });
-    stage.append(...(foot ? [foot.paper] : []), sum, sand, ...(foot ? [foot.cover] : []));
+    stage.append(...(foot ? [foot.paper] : []), sum, ...glides.map((g) => g.el), sand, ...(foot ? [foot.cover] : []));
     settle([old, now, ground, ...(behind ? [behind] : [])]);
     cover.remove();
 
@@ -486,6 +494,7 @@ function gather(el: HTMLElement, swap: () => void, change: Change, way: 1 | -1, 
       if (shorter) foot?.to(eased((t - 0.25) / 0.65));
       else foot?.move(t);
       draw(t);
+      for (const g of glides) g.draw(t);
     };
     const tick = (time: number) => {
       if (last) t += Math.min(time - last, 34) / POUR.time;

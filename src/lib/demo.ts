@@ -353,5 +353,5 @@ function demoMoneyIn({ today, nowMonth, li }: Setting): MoneyIn[] {
     { date: `${addMonths(nowMonth, -5)}-09`, amount: 120, kind: "sold" as const, from: ["Marketplace", "Marketplace", "Marketplace"], d: ["Bicicleta velha", "Old bike", "Vieux vélo"] },
   ]
     .filter((m) => m.date <= today)
-    .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date), goes: [] }));
+    .map((m, i) => ({ id: `demo_in_${i}`, date: m.date, amount: m.amount, kind: m.kind, from: m.from[li], description: m.d[li], notes: "", createdAt: inStamp(m.date), updatedAt: inStamp(m.date), goes: [], prices: [] }));
 }

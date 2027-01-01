@@ -37,6 +37,17 @@ describe("a priority for each part of a split", () => {
   });
 });
 
+describe("an amount that was added up", () => {
+  it("opens with its prices, a refund's too, and without them once it was changed elsewhere", () => {
+    const ds = { transactions: [], settings: { paymentMethods: ["Credit"] } } as unknown as Dataset;
+    expect(initialForm(ds, tx({ amount: 15.7, prices: [12.5, 3.2] }))).toMatchObject({ amount: "15.7", prices: [12.5, 3.2] });
+    expect(initialForm(ds, tx({ amount: -15.7, prices: [12.5, 3.2] }))).toMatchObject({ amount: "15.7", refund: true, prices: [12.5, 3.2] });
+    expect(initialForm(ds, tx({ amount: 20, prices: [12.5, 3.2] }))).toMatchObject({ amount: "20", prices: [] });
+    expect(initialForm(ds, tx({ amount: 20 })).prices).toEqual([]);
+    expect(initialForm(ds, null).prices).toEqual([]);
+  });
+});
+
 describe("a fixed cost, without asking", () => {
   const rent = { id: "s", name: "Rent", merchant: "Bow River Apartments", category: "Housing", amount: 1650, status: "active" } as Subscription;
   const typed = tx({ category: "Housing", merchant: "Bow River Apartments", amount: 1650 });

@@ -56,7 +56,7 @@ function tx(partial: Partial<Transaction> & Pick<Transaction, "date" | "amount" 
 }
 
 function moneyIn(date: string, amount: number, id = date): MoneyIn {
-  return { id, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [] };
+  return { id, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [], prices: [] };
 }
 
 function dataset(transactions: Transaction[], extra: Partial<Dataset> = {}): Dataset {

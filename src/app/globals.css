@@ -502,6 +502,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .ground text {
   fill: transparent !important;
 }
+/* what goes by months is moved over them (glide.ts) */
+.sweep-sum [data-months] {
+  visibility: hidden;
+}
 /*
  * A deleted ticket going through the shredder (entry/shredder.ts moves it): over the slot the ticket, cut off at
  * it; under it, its strips. Clipped with `clip`, not `hidden`: a box that could scroll would shift what's sticky.

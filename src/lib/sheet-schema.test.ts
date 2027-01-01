@@ -83,10 +83,10 @@ describe("sheet schema", () => {
       ],
       // camelCase kinds come back spelled the same (they used to read back as "other")
       moneyIn: [
-        { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z", goes: [] },
-        { id: "m3", date: "2026-12-04", amount: 1200, kind: "bonus", from: "Work", description: "", notes: "", createdAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", goes: [] },
-        { id: "m4", date: "2026-12-02", amount: 830.4, kind: "taxRefund", from: "CRA", description: "", notes: "", createdAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z", goes: [] },
-        { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z", goes: [{ category: "Leisure | fun: 50%", amount: 100.5 }, { category: "", amount: 49.5 }] },
+        { id: "m2", date: "2026-12-14", amount: 200, kind: "gift", from: "Grandma", description: "Christmas gift", notes: "", createdAt: "2026-12-14T10:00:00.000Z", updatedAt: "2026-12-14T10:00:00.000Z", goes: [], prices: [] },
+        { id: "m3", date: "2026-12-04", amount: 1200, kind: "bonus", from: "Work", description: "", notes: "", createdAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", goes: [], prices: [] },
+        { id: "m4", date: "2026-12-02", amount: 830.4, kind: "taxRefund", from: "CRA", description: "", notes: "", createdAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z", goes: [], prices: [] },
+        { id: "m1", date: "2026-11-30", amount: 450.75, kind: "sideJob", from: "", description: "Logo design", notes: "paid by e-transfer", createdAt: "2026-11-30T10:00:00.000Z", updatedAt: "2026-11-30T10:00:00.000Z", goes: [{ category: "Leisure | fun: 50%", amount: 100.5 }, { category: "", amount: 49.5 }], prices: [300, 75.5, 75.25] },
       ],
       settings: { ...defaultSettings("en"), reserve: 15000, checkInDay: 5, payday: "biweekly:2027-01-08", tourSeen: 1, paymentStyles: { Credit: { icon: "Gift", color: "#d55181" } } },
     };

@@ -50,7 +50,7 @@ export const TABS = {
     // the unused column held "logs itself" (loans now always ask "were these paid?")
     headers: ["id", "kind", "name", "category", "subcategory", "merchant", "payment", "price", "downPayment", "rate", "payments", "amortization", "firstDate", "extras", "prepayments", "account", "(unused)", "countAsDebt", "status", "notes", "createdAt", "rateChanges", "endedOn"],
   },
-  moneyIn: { title: "Money in", headers: ["id", "date", "amount", "kind", "from", "description", "notes", "createdAt", "updatedAt", "goes"] },
+  moneyIn: { title: "Money in", headers: ["id", "date", "amount", "kind", "from", "description", "notes", "createdAt", "updatedAt", "goes", "prices"] },
 } as const;
 
 export type TabKey = keyof typeof TABS;
@@ -394,10 +394,11 @@ export function rowToMoneyIn(r: Row): MoneyIn | null {
     createdAt: str(cell("createdAt")),
     updatedAt: str(cell("updatedAt")),
     goes: cellToGoes(str(cell("goes"))),
+    prices: list(cell("prices")).map(num).filter((n) => n !== 0),
   };
 }
 
-export const moneyInToRow = (m: MoneyIn): Row => toRow("moneyIn", { ...m, goes: goesToCell(m.goes) });
+export const moneyInToRow = (m: MoneyIn): Row => toRow("moneyIn", { ...m, goes: goesToCell(m.goes), prices: m.prices.join("|") });
 
 /** Settings are a list of keys and values. One that's missing, or that can't be right, stays as the app starts with. */
 export function rowsToSettings(rows: Row[], fallbackLocale: Locale): Settings {

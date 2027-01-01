@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asOf } from "./as-of";
 import { applyMutationToDataset } from "./data/reducer";
 import { buildDemoDataset } from "./demo";
 import { budgetStreak, effectiveBudget, incomeSplit, summarizeMonth } from "./finance";
@@ -9,6 +10,7 @@ import { commitments, hasPast, stopped } from "./plans";
 import { monthReview } from "./review";
 import type { Account, BudgetLine, Dataset, Mutation, Plan } from "./types";
 import { addMonths, lastDayOf, monthOf, monthRange, todayISO } from "./utils";
+import { worthAhead } from "./worth-ahead";
 import { yearReview } from "./year-review";
 
 /*
@@ -44,6 +46,8 @@ function past(d: Dataset) {
             differences: review.differences.rows.map((x) => [x.name, x.diff]),
             worth: worth.find((x) => x.month === m)?.total,
             reserve: accountsReserve(d, lastDayOf(m)),
+            // where it was heading then
+            ahead: (({ past, ahead, moves, saving, ends }) => ({ past, ahead, moves, saving, ends: ends.map((e) => [e.month, e.plan.id, e.monthly]) }))(worthAhead(asOf(d, lastDayOf(m)), 5, 7, lastDayOf(m))),
             loans: monthDays(d, m, today).filter((x) => x.kind === "loan" && x.state === "paid").map((x) => [x.name, x.amount]),
           },
         ];

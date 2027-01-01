@@ -8,6 +8,7 @@ import { useMutate } from "@/lib/data/hooks";
 import type { EntryPrefill } from "@/lib/entry-link";
 import { useI18n } from "@/lib/i18n";
 import { goesDraft, goesOf, NO_GOES, shareOut, type GoesDraft } from "@/lib/money-goes";
+import { keptPrices, pricesOf } from "@/lib/split";
 import type { MoneyIn, MoneyInKind } from "@/lib/types";
 import { useUi } from "@/lib/ui-store";
 import { amountText, isValidISODate, parseAmount, round2, todayISO, uid } from "@/lib/utils";
@@ -16,6 +17,8 @@ import { unshredTicket } from "./shredder";
 
 export interface MoneyInDraft {
   amount: string;
+  /** what it was added up from, when it was */
+  prices: number[];
   date: string;
   kind: MoneyInKind;
   from: string;
@@ -25,8 +28,8 @@ export interface MoneyInDraft {
 }
 
 function moneyInDraft(entry: MoneyIn | null, prefill: EntryPrefill | null): MoneyInDraft {
-  if (entry) return { amount: amountText(entry.amount), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes, goes: goesDraft(entry) };
-  const blank: MoneyInDraft = { amount: "", date: todayISO(), kind: "gift", from: "", description: "", notes: "", goes: NO_GOES };
+  if (entry) return { amount: amountText(entry.amount), prices: keptPrices(pricesOf(entry)), date: entry.date, kind: entry.kind, from: entry.from, description: entry.description, notes: entry.notes, goes: goesDraft(entry) };
+  const blank: MoneyInDraft = { amount: "", prices: [], date: todayISO(), kind: "gift", from: "", description: "", notes: "", goes: NO_GOES };
   return prefill?.moneyIn ? { ...blank, amount: prefill.amount, date: prefill.date, from: prefill.merchant } : blank;
 }
 
@@ -51,7 +54,7 @@ export function useMoneyIn({ editing, draft, prefill }: {
     /** the entry it's about: its old amount isn't counted twice in the preview */
     id: editing?.id ?? draft?.id,
     change: (patch: Partial<MoneyInDraft>) => {
-      setValue((v) => ({ ...v, ...patch }));
+      setValue((v) => ({ ...v, ...("amount" in patch && { prices: [] }), ...patch }));
       if (patch.amount !== undefined) setError(undefined);
     },
     /** its id, or null when there's something missing */
@@ -79,6 +82,7 @@ export function useMoneyIn({ editing, draft, prefill }: {
         createdAt: editing?.createdAt || draft?.createdAt || now,
         updatedAt: now,
         goes: goesOf(value.goes, amount),
+        prices: keptPrices(value.prices),
       };
       mutate.mutate({ op: "upsertMoneyIn", entry }, { onFailure: () => reopenAfterFailure(t("err.review"), (open) => open({ editingIn: editing, draftIn: entry })) });
       toast.success(editing ? t("in.updated") : t("in.saved"), {

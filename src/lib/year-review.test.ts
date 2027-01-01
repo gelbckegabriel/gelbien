@@ -28,7 +28,7 @@ function tx(date: string, amount: number, category: string, extra: Partial<Trans
 }
 
 const account: Account = { id: "a1", name: "Savings", institution: "", type: "savings", color: "#199e70", archived: false, notes: "", depreciation: 0, hadBefore: false };
-const gift: MoneyIn = { id: "m1", date: "2026-03-10", amount: 200, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [] };
+const gift: MoneyIn = { id: "m1", date: "2026-03-10", amount: 200, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes: [], prices: [] };
 
 function dataset(transactions: Transaction[], extra: Partial<Dataset> = {}): Dataset {
   return {

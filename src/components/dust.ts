@@ -182,11 +182,14 @@ export function marksOf(side: HTMLElement, view: Box, between?: { page: Element;
   const fontOf = (style: CSSStyleDeclaration) => `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
 
   const readIcon = (svg: SVGSVGElement, r: DOMRect, clip: Clip, alpha: number) => {
-    // a chart's labels
+    // a chart's labels (one that goes by months is moved by itself, with them: glide.ts)
+    const byMonths = svg.querySelector("[data-months]");
     for (const text of svg.querySelectorAll("text, tspan")) {
+      if (byMonths?.contains(text)) continue;
       const style = getComputedStyle(text);
       for (const node of text.childNodes) if (node instanceof Text && node.data.trim()) readText(node, style, fontOf(style), clip, alpha * Number(style.opacity), style.fill);
     }
+    if (byMonths) return;
     if (isLarge(r)) {
       // the ids of its colours are other ones each time it's put on the page
       if (!empty(meet(r, clip))) marks.push({ key: ["chart", svg.innerHTML.replace(/(id="|url\(#)[^")]*/g, "$1"), near(x(r.left)), near(y(r.top)), near(r.width), near(r.height)].join("|"), of: svg, dust: false, chart: true, becomes: nameOf(svg), at: { left: x(r.left), top: y(r.top), right: x(r.right), bottom: y(r.bottom) }, draw: () => {} });

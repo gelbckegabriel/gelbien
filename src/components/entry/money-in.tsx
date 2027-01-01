@@ -10,11 +10,11 @@ import { MONEY_IN_KINDS, type Dataset, type MoneyIn, type MoneyInKind } from "@/
 import { cn, isValidISODate, monthOf, parseAmount, round2, sum, todayISO } from "@/lib/utils";
 import { ExtraSplit } from "../extra-split";
 import { Textarea } from "../ui/form";
-import { AmountField } from "./amount";
 import { DateField, TextField } from "./cells";
 import { Detail, Extras } from "./extras";
 import { GoesField, GoesLines } from "./goes-to";
 import { Picker, type StripHandle } from "./picker";
+import { SumAmount } from "./sum-amount";
 import { Ticket } from "./ticket";
 import type { MoneyInDraft } from "./use-money-in";
 
@@ -61,7 +61,7 @@ export function MoneyInTicket({
   const preview = useMemo(() => {
     if (!(amount > 0)) return null;
     const others = ds.moneyIn.filter((m) => m.id !== editingId);
-    const entry: MoneyIn = { id: "preview", date: `${month}-01`, amount: round2(amount), kind: "other", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes };
+    const entry: MoneyIn = { id: "preview", date: `${month}-01`, amount: round2(amount), kind: "other", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes, prices: [] };
     const [before, after] = [others, [...others, entry]].map((moneyIn) => {
       const s = summarizeMonth({ ...ds, moneyIn }, month);
       return { s, ...s.cover };
@@ -121,16 +121,19 @@ export function MoneyInTicket({
         wide={wide}
         name={t(`in.kind.${value.kind}`)}
         amount={
-          <AmountField
+          <SumAmount
             ref={amountRef}
             id="in-amount"
-            aria-label={t("form.amount")}
             value={value.amount}
-            onChange={(v) => onChange({ amount: v })}
+            prices={value.prices}
+            onChange={onChange}
+            item={{ value: value.kind, name: t(`in.kind.${value.kind}`), ...MONEY_IN_LOOK[value.kind] }}
+            wide={wide}
+            phone={swipe}
             size={wide ? "5.75rem" : "3.25rem"}
             invalid={!!error}
             className="text-extra"
-            data-autofocus={autoFocus ? "" : undefined}
+            autoFocus={autoFocus}
           />
         }
         notes={error && <p className={cn("text-xs text-bad", wide ? "pt-4" : "pt-2.5")}>{error}</p>}

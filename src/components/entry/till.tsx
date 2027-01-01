@@ -29,6 +29,7 @@ export function Till({
   onActive,
   onPlace,
   above,
+  alone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,6 +46,8 @@ export function Till({
   onPlace: (to: PriceTo, typed: number[], changing: PriceAt | null) => void;
   /** what has to stay in view over it: the purchase's total */
   above: React.RefObject<HTMLElement | null>;
+  /** it isn't a split: there's only one thing to put prices in, and no categories to pick */
+  alone?: boolean;
 }) {
   const { t, f } = useI18n();
   const reduce = useReducedMotion();
@@ -140,7 +143,7 @@ export function Till({
     const frame = requestAnimationFrame(() => {
       const bar = above.current;
       const page = bar?.closest(".overflow-y-auto");
-      const total = bar?.closest("[data-entry]")?.querySelector("#amount");
+      const total = bar?.closest("[data-entry]")?.querySelector("#amount, #in-amount");
       const till = box.current?.closest<HTMLElement>(".drawer");
       if (!bar || !page || !total || !till) return;
       const under = bar.getBoundingClientRect().bottom + 14 - (window.innerHeight - till.offsetHeight);
@@ -164,7 +167,7 @@ export function Till({
           {t("split.putIn", { name: look.name, amount: f.money(partTotal(lit)) })}
         </p>
         {/* two rows of them at most: then they scroll, the next row peeking out */}
-        <div role="group" aria-label={t("split.title")} className="grid max-h-[158px] grid-cols-4 gap-2 overflow-y-auto overscroll-contain short:max-h-[140px] tiny:max-h-[84px]">
+        {!alone && <div role="group" aria-label={t("split.title")} className="grid max-h-[158px] grid-cols-4 gap-2 overflow-y-auto overscroll-contain short:max-h-[140px] tiny:max-h-[84px]">
           {tiles.map((p) => {
             const item = itemOf(p);
             const on = p.key === lit.key;
@@ -194,11 +197,11 @@ export function Till({
               <span className="max-w-full truncate px-1 text-[12.5px] leading-none">{t("split.another")}</span>
             </button>
           </PickAll>
-        </div>
+        </div>}
 
         {/* everything in it so far; its height never changes, so nothing moves under a finger */}
         <div ref={tape} role="group" aria-label={t("split.prices", { name: look.name })} className="mt-2.5 flex h-[62px] flex-wrap content-start items-center gap-x-1 gap-y-1.5 overflow-y-auto overscroll-contain tiny:h-7">
-          {prices.length === 0 && <p className="w-full self-center pt-5 text-center text-[13px] text-ink-3 tiny:pt-1">{t("split.tillHint")}</p>}
+          {prices.length === 0 && <p className="w-full self-center pt-5 text-center text-[13px] text-ink-3 tiny:pt-1">{t(alone ? "sum.tillHint" : "split.tillHint")}</p>}
           {runsOf(prices).map((run) => (
             <Price key={run.at} run={run} write={write} changing={run.at === at?.at} onClick={() => change(run.at)} />
           ))}

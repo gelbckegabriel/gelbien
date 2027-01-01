@@ -65,7 +65,7 @@ export interface Transaction {
   group: string;
   /** The subscription / recurring bill this expense pays; "" otherwise */
   billId: string;
-  /** What the amount was added up from, when it was (a part of a split): each price as typed, a discount below zero */
+  /** What the amount was added up from, when it was: each price as typed, a discount below zero */
   prices: number[];
 }
 
@@ -93,6 +93,8 @@ export interface MoneyIn {
   updatedAt: string;
   /** where it goes, adding up to the amount; empty: by itself (see money-goes.ts) */
   goes: MoneyGoes[];
+  /** What the amount was added up from, when it was, as in an expense ([] for a single amount) */
+  prices: number[];
 }
 
 /** A part of some money in, and the category it's for ("": to be saved) */

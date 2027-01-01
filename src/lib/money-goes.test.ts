@@ -7,7 +7,7 @@ import { cellToGoes, extraSources, goesDraft, goesOf, goesToCell, moneyUse, newL
 import { monthReview } from "./review";
 import type { Dataset, MoneyGoes, MoneyIn, Transaction } from "./types";
 
-const entry = (amount: number, goes: MoneyGoes[] = [], date = "2026-11-12"): MoneyIn => ({ id: `in${amount}${date}`, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes });
+const entry = (amount: number, goes: MoneyGoes[] = [], date = "2026-11-12"): MoneyIn => ({ id: `in${amount}${date}`, date, amount, kind: "gift", from: "", description: "", notes: "", createdAt: "", updatedAt: "", goes, prices: [] });
 const to = (category: string, amount: number): MoneyGoes => ({ category, amount });
 
 describe("what money in does", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { newPart, overTotal, partTotal, placePrices, sumOfParts, withoutPart, withPrices, withRest, type PriceAt, type Split, type SplitPart, type SplitTotal } from "@/lib/split";
+import { keptPrices, newPart, overTotal, partTotal, placePrices, sumOfParts, withoutPart, withPrices, withRest, type PriceAt, type Split, type SplitPart, type SplitTotal } from "@/lib/split";
 import type { Priority } from "@/lib/types";
 import type { PriceTo } from "./till";
 
@@ -14,7 +14,7 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
   /** another part is about to be the one that's on */
   onSwitch: () => void;
   /** back to a single category: what's left of it */
-  onMerged: (one: { amount: string; category: string; subcategory: string; what: string; priority?: Priority }) => void;
+  onMerged: (one: { amount: string; prices: number[]; category: string; subcategory: string; what: string; priority?: Priority }) => void;
 }) {
   const [parts, setParts] = useState(initial);
   // the purchase's total while it's known (one part takes the rest)
@@ -44,7 +44,8 @@ export function useSplit({ initial, onFixed, onSwitch, onMerged }: {
     if (!left) return;
     const first = left.find((p) => p.category) ?? left[0];
     const sum = sumOfParts(left);
-    onMerged({ amount: total ? total.text : sum ? String(sum) : "", category: first.category, subcategory: first.subcategory, what: first.what, priority: first.priority });
+    // all of their prices, when that's what it adds up to
+    onMerged({ amount: total ? total.text : sum ? String(sum) : "", prices: total ? [] : keptPrices(left.flatMap((p) => p.prices)), category: first.category, subcategory: first.subcategory, what: first.what, priority: first.priority });
     setParts(null);
     setTotal(null);
     setMissing(new Set());

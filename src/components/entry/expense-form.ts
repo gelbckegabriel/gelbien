@@ -3,12 +3,14 @@ import { RECEIPT_FIELDS, type ReceiptField, type ReceiptResult } from "@/lib/ai/
 import { looksLikeBill } from "@/lib/bill-match";
 import { suggestFromHistory } from "@/lib/finance";
 import { readLocal } from "@/lib/local";
-import { keptPrices, partTotal, type SplitPart } from "@/lib/split";
+import { keptPrices, partTotal, pricesOf, type SplitPart } from "@/lib/split";
 import { PRIORITIES, type Dataset, type ExpenseType, type Mutation, type Priority, type Subscription, type Transaction } from "@/lib/types";
 import { addTo, amountText, isValidISODate, normalize, parseAmount, round2, todayISO, uid } from "@/lib/utils";
 
 export interface FormState {
   amount: string;
+  /** what it was added up from, when it was ([] for one amount, and while it's split) */
+  prices: number[];
   refund: boolean;
   date: string;
   category: string;
@@ -31,11 +33,12 @@ export const LAST_PAYMENT_KEY = "gelbien.lastPayment";
 export function initialForm(ds: Dataset, from: Transaction | null): FormState {
   if (from) {
     const { date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl } = from;
-    return { amount: amountText(Math.abs(from.amount)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl };
+    return { amount: amountText(Math.abs(from.amount)), prices: keptPrices(pricesOf(from)), refund: from.amount < 0, date, category, subcategory, description, merchant, payment, priority, recurring, notes, receiptUrl };
   }
   const methods = ds.settings.paymentMethods;
   return {
     amount: "",
+    prices: [],
     refund: false,
     date: todayISO(),
     category: "",

@@ -15,6 +15,7 @@ export function AmountField({
   size,
   share,
   readOnly,
+  sums,
   invalid,
   className,
   ref,
@@ -27,6 +28,8 @@ export function AmountField({
   /** how much of its box it may take, with something beside it (0–1) */
   share?: number;
   readOnly?: boolean;
+  /** it can be added up: what's typed may have a + in it, or × for several of the same */
+  sums?: boolean;
   invalid?: boolean;
   className?: string;
   ref?: Ref<HTMLInputElement>;
@@ -71,7 +74,7 @@ export function AmountField({
             readOnly={readOnly}
             placeholder={placeholder}
             aria-invalid={invalid || undefined}
-            onChange={(e) => onChange(e.target.value.replace(/[^\d.,\-]/g, ""))}
+            onChange={(e) => onChange(e.target.value.replace(sums ? /[^\d.,\-+×x*]/gi : /[^\d.,\-]/g, ""))}
             onFocus={() => setTyping(!readOnly)}
             onBlur={() => setTyping(false)}
             className={cn("absolute inset-0 w-full min-w-0 bg-transparent p-0 caret-gold outline-none [letter-spacing:inherit] placeholder:text-ink placeholder:opacity-30", !typing && "opacity-0", readOnly && "pointer-events-none")}

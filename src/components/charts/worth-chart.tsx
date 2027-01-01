@@ -1,7 +1,7 @@
 "use client";
 
-import { useId } from "react";
 import { useI18n } from "@/lib/i18n";
+import type { MonthScene, SceneMark } from "@/lib/month-scene";
 import { namesBeside, ticksBetween } from "@/lib/plot";
 import { usePointed } from "@/lib/use-pointed";
 import { useSize } from "@/lib/use-size";
@@ -9,6 +9,7 @@ import { clamp, cn } from "@/lib/utils";
 import type { WorthAhead } from "@/lib/worth-ahead";
 import { CardBody, PointCard } from "./chart-card";
 import { BAD, GOOD, INK } from "./kit";
+import { MonthDrawing } from "./month-drawing";
 
 const BRIGHT = "#f3d894";
 /** the months' names, and the marks' line under them */
@@ -34,9 +35,8 @@ export interface WorthMark {
  * range around it (worth-ahead.ts). Between the lowest and the highest, not from zero: it's how it moves that's
  * looked at. Under the months, what's paid off in them.
  */
-export function WorthChart({ past, ahead, marks, written, className }: Pick<WorthAhead, "past" | "ahead"> & { marks: WorthMark[]; written: (n: number) => string; className?: string }) {
+export function WorthChart({ past, ahead, ended, marks, written, className }: Pick<WorthAhead, "past" | "ahead"> & { /** it isn't today that it's at, but the end of a month that's over */ ended?: boolean; marks: WorthMark[]; written: (n: number) => string; className?: string }) {
   const { t, f } = useI18n();
-  const id = useId().replace(/[^\w-]/g, "");
   const [box, { width, height }] = useSize<HTMLDivElement>();
   const { at, setAt, leave } = usePointed(box);
   const now = past.length - 1;
@@ -58,12 +58,6 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
   const step = (width - left - right) / Math.max(1, count);
   const x = (i: number) => left + i * step;
   const y = (v: number) => (hi === lo ? (TOP + base) / 2 : TOP + (1 - (v - floor) / (hi - floor)) * Math.max(1, base - TOP));
-  const line = (points: { i: number; v: number }[]) => points.map((p, k) => `${k ? "L" : "M"}${x(p.i).toFixed(1)} ${y(p.v).toFixed(1)}`).join("");
-
-  const was = past.map((p, i) => ({ i, v: p.total }));
-  const today = was[now];
-  const next = [today, ...ahead.map((p, k) => ({ i: now + 1 + k, v: p.total }))];
-  const likely = [today, ...ahead.map((p, k) => ({ i: now + 1 + k, v: p.high })), ...ahead.map((p, k) => ({ i: now + 1 + k, v: p.low })).reverse()];
   const went = past[now].total >= past[0].total ? GOOD : BAD;
   const goes = last.total >= past[now].total ? GOOD : BAD;
 
@@ -71,6 +65,70 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
   const every = [1, 2, 3, 4, 6].find((n) => step * n >= 36) ?? 6;
   const signs = marks.map((m) => ({ ...m, x: x(all.findIndex((p) => p.month === m.month)), label: t("dash.nw.paidOff", { name: m.name }) }));
   const placed = namesBeside(signs.map((s) => ({ x: s.x, width: wide(s.label, 10) + 6 })), MARK, width);
+
+  // what each month has, so that it's told apart when the months change (MonthDrawing)
+  const months: SceneMark[] = lines.flatMap((v): SceneMark[] => [
+    { kind: "rule", key: `rule ${v}`, y: y(v), color: INK.grid },
+    { kind: "scale", key: `scale ${v}`, x: left - 10, y: y(v) + 4, text: f.moneyCompact(v), color: INK.muted },
+  ]);
+  const was = past.map((p) => ({ month: p.month, y: y(p.total) }));
+  const today = was[now];
+  if (now > 0) months.push({ kind: "area", key: "was under", color: went, alpha: [0.26, 0.03], points: was.map((p) => ({ month: p.month, top: p.y, bottom: base })) });
+  if (ahead.length) {
+    months.push(
+      { kind: "area", key: "range", color: goes, alpha: 0.13, points: [{ month: today.month, top: today.y, bottom: today.y }, ...ahead.map((p) => ({ month: p.month, top: y(p.high), bottom: y(p.low) }))] },
+      { kind: "stem", key: "now", month: today.month, y: TOP - 8, to: base, color: "#ffffff2e", dash: "2 4" },
+    );
+  }
+  if (now > 0) months.push({ kind: "line", key: "was", color: went, width: 2.5, points: was });
+  if (ahead.length) months.push({ kind: "line", key: "next", color: goes, width: 2.3, dash: "1 6", points: [today, ...ahead.map((p) => ({ month: p.month, y: y(p.total) }))] });
+  for (const p of was.slice(0, -1)) months.push({ kind: "dot", key: `was ${p.month}`, month: p.month, y: p.y, r: 3, fill: went });
+  // where it ends, and how much that is beside it
+  if (ahead.length && !narrow)
+    months.push(
+      { kind: "label", key: `end ${last.month}`, high: true, month: last.month, dx: 12, y: y(last.total) - 2, anchor: "start", size: 11.5, text: f.monthYear(last.month), color: INK.muted },
+      { kind: "label", key: `ending ${last.month}`, high: true, month: last.month, dx: 12, y: y(last.total) + 13, anchor: "start", size: 13, weight: 600, text: ending, color: INK.primary },
+    );
+  if (ahead.length) months.push({ kind: "dot", key: `end dot ${last.month}`, month: last.month, y: y(last.total), r: 4.5, fill: INK.surface, stroke: goes, width: 2.2 });
+  months.push({ kind: "dot", key: "today", month: today.month, y: today.y, r: 5.5, fill: BRIGHT, stroke: INK.surface, width: 2.5 });
+  all.forEach((p, k) => {
+    if ((k - now) % every) return;
+    // the ones at the ends stay inside
+    const anchor = k === 0 && now > 0 ? "start" : k === count && count > 0 && right < 20 ? "end" : "middle";
+    const year = !narrow && p.month.endsWith("-01") ? ` ’${p.month.slice(2, 4)}` : "";
+    months.push({
+      kind: "label",
+      key: `month ${p.month}`,
+      month: p.month,
+      dx: anchor === "start" ? -5 : anchor === "end" ? 6 : 0,
+      y: base + 18,
+      anchor,
+      size: 11,
+      text: k === now && !ended ? t("dash.nw.now") : f.monthShort(p.month) + year,
+      weight: k === now ? 600 : 400,
+      color: k === now ? BRIGHT : INK.muted,
+    });
+  });
+  signs.forEach((s, k) => {
+    const line = height - MARK - 3;
+    const key = `${s.month} ${s.name}`;
+    months.push({ kind: "dot", key, month: s.month, y: line, r: MARK - 0.5, fill: s.color, fillAlpha: 0.15, stroke: s.color, width: 1, tick: true });
+    const side = placed[k] === "after" ? 1 : -1;
+    if (placed[k]) months.push({ kind: "label", key: `${key} paid`, month: s.month, dx: side * (MARK + 5), y: line + 4, anchor: side > 0 ? "start" : "end", size: 11.5, text: s.label, color: INK.muted });
+  });
+  const [lowest, highest] = [y(floor), y(hi)];
+  const scene: MonthScene = {
+    from: all[0].month,
+    to: last.month,
+    x: left,
+    step,
+    unit: hi === lo ? 0 : (lowest - highest) / (hi - floor),
+    zero: hi === lo ? 0 : lowest + (floor * (lowest - highest)) / (hi - floor),
+    left,
+    right: width - right,
+    foot: base,
+    marks: months,
+  };
 
   const point = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -92,7 +150,7 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
       ref={box}
       role="img"
       tabIndex={0}
-      aria-label={ahead.length ? t("dash.nw.aria", { now: written(past[now].total), amount: ending, month: f.monthYear(last.month) }) : t("nw.title")}
+      aria-label={ahead.length ? t(ended ? "dash.nw.ariaThen" : "dash.nw.aria", { now: written(past[now].total), amount: ending, month: f.monthYear(last.month), ...(ended && { date: f.monthYear(past[now].month) }) }) : t("nw.title")}
       onPointerMove={point}
       onPointerDown={point}
       {...leave}
@@ -101,65 +159,7 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
     >
       {width > 0 && height > 0 && (
         <svg width={width} height={height} className="tabular absolute inset-0 block" aria-hidden>
-          <defs>
-            <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0" stopColor={went} stopOpacity="0.26" />
-              <stop offset="1" stopColor={went} stopOpacity="0.03" />
-            </linearGradient>
-          </defs>
-          {lines.map((v) => (
-            <g key={v}>
-              <path d={`M${left} ${y(v)}H${width - right}`} stroke={INK.grid} />
-              <text x={left - 10} y={y(v) + 4} textAnchor="end" fontSize="11" fill={INK.muted}>
-                {f.moneyCompact(v)}
-              </text>
-            </g>
-          ))}
-          {now > 0 && <path d={`${line(was)}L${x(now)} ${base}L${x(0)} ${base}Z`} fill={`url(#${id})`} />}
-          {ahead.length > 0 && <path d={`${line(likely)}Z`} fill={goes} fillOpacity="0.13" />}
-          {ahead.length > 0 && <path d={`M${x(now)} ${TOP - 8}V${base}`} stroke="#ffffff2e" strokeDasharray="2 4" />}
-          {now > 0 && <path d={line(was)} fill="none" stroke={went} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
-          {ahead.length > 0 && <path d={line(next)} fill="none" stroke={goes} strokeWidth="2.3" strokeDasharray="1 6" strokeLinecap="round" />}
-          {was.slice(0, -1).map((p) => (
-            <circle key={p.i} cx={x(p.i)} cy={y(p.v)} r="3" fill={went} />
-          ))}
-          {ahead.length > 0 && <circle cx={x(count)} cy={y(last.total)} r="4.5" fill={INK.surface} stroke={goes} strokeWidth="2.2" />}
-          <circle cx={x(now)} cy={y(past[now].total)} r="5.5" fill={BRIGHT} stroke={INK.surface} strokeWidth="2.5" />
-          {!narrow && ahead.length > 0 && (
-            <>
-              <text x={x(count) + 12} y={y(last.total) - 2} fontSize="11.5" fill={INK.muted}>
-                {f.monthYear(last.month)}
-              </text>
-              <text x={x(count) + 12} y={y(last.total) + 13} fontSize="13" fontWeight="600" fill={INK.primary}>
-                {ending}
-              </text>
-            </>
-          )}
-          {all.map((p, k) => {
-            if ((k - now) % every) return null;
-            // the ones at the ends stay inside
-            const anchor = k === 0 && now > 0 ? "start" : k === count && now + ahead.length > 0 && right < 20 ? "end" : "middle";
-            const year = !narrow && p.month.endsWith("-01") ? ` ’${p.month.slice(2, 4)}` : "";
-            return (
-              <text key={p.month} x={x(k) + (anchor === "start" ? -5 : anchor === "end" ? 6 : 0)} y={base + 18} textAnchor={anchor} fontSize="11" fontWeight={k === now ? 600 : 400} fill={k === now ? BRIGHT : INK.muted}>
-                {k === now ? t("dash.nw.now") : f.monthShort(p.month) + year}
-              </text>
-            );
-          })}
-          {signs.map((s, k) => {
-            const line = height - MARK - 3;
-            return (
-              <g key={`${s.month} ${s.name}`}>
-                <circle cx={s.x} cy={line} r={MARK - 0.5} fill={s.color} fillOpacity="0.15" stroke={s.color} />
-                <path d={`M${s.x - 3} ${line}l2.2 2.4 4-4.6`} fill="none" stroke={s.color} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                {placed[k] && (
-                  <text x={s.x + (placed[k] === "after" ? 1 : -1) * (MARK + 5)} y={line + 4} textAnchor={placed[k] === "after" ? "start" : "end"} fontSize="11.5" fill={INK.muted}>
-                    {s.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          <MonthDrawing name="worth" scene={scene} />
           {i !== null && (
             <>
               <path d={`M${x(i)} ${y(all[i].total)}V${base}`} stroke="#ffffff40" />
@@ -171,7 +171,7 @@ export function WorthChart({ past, ahead, marks, written, className }: Pick<Wort
       {i !== null && width > 0 && (
         <PointCard box={box} at={{ x: x(i), y: y(all[i].total) }}>
           <CardBody
-            title={i === now ? t("dash.fc.today") : f.monthLong(all[i].month)}
+            title={i === now && !ended ? t("dash.fc.today") : f.monthLong(all[i].month)}
             total={written(all[i].total)}
             rows={
               then
